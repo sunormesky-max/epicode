@@ -27,6 +27,28 @@
 
 Epicode 是一个开源的智能体记忆服务。检索走 BM25 加 HNSW。记忆另有四面体放置，用于聚集和可视化，另外还有知识图谱、有效期窗口，以及给跨会话回忆用的 MCP 接口。放置层不是检索索引。
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/landing.webp" alt="Epicode 首页——给 AI 一个永不遗忘的记忆" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.webp" alt="工作空间总览：记忆数、簇、知识图谱与 30 天增长趋势" width="49%" />
+  <img src="docs/screenshots/quickstart.webp" alt="快速上手指南：注册、存入记忆、语义搜索" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/api-reference.webp" alt="API 文档：可筛选的 REST 端点目录" width="49%" />
+  <img src="docs/screenshots/smrp.webp" alt="SMRP 协议：结构化记忆响应协议" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/l0-active-inference.webp" alt="L0 主动推理：记忆驱动意志的三大支柱" width="49%" />
+</p>
+
+<p align="center"><sub>截图来自在线服务 <a href="https://epicode.cn">epicode.cn</a>。</sub></p>
+
 ## 快速开始
 
 用 Docker Compose 本地启动是最快的方式：
