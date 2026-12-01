@@ -10,41 +10,36 @@
 
 ## Core architecture (verified facts)
 - Tetrahedral memory space: memories live in a continuous 3D space; similar concepts auto-cluster; near-vertex memories merge.
+- 4D space (v2.15): every memory also carries a log₂-compressed time coordinate w = log₂(1 + days since the space's birth), so eras are geometry. Distances use dκ² = |Δxyz|² + (κ·Δw)² (κ = 0 degenerates exactly onto the 3D space; graduated default κ = 1). Cells are regular 5-cells that share exactly 0, 1 or 5 vertices (T1′); a cluster's address is (layer, era-band).
 - Hub topology: a hollow-cylinder hub with six semantic layers (Identity, Cycle, Service, Cognitive, Relation, Instinct); activation spreads Hebbian-style over this topology.
 - Dual-loop cognition: inner loop = subconscious (never stops; dream-cycle consolidation, decay, fission); outer loop = conscious (episodic focus, will, action, feedback).
-- L0 Protocol (active inference): generates drive signals (`intent_type`: warn/suggest/explore/constrain/request/share) with evidence memory IDs, urgency, and lifecycle status. Consume through `GET /api/v1/drive/inbox`, MCP `drive_inbox`, or ticket-authenticated SSE.
+- L0 Protocol (active inference): generates drive signals (`intent_type`: warn/suggest/explore/constrain/request/share) with evidence memory IDs, urgency, and lifecycle status. Consume through `GET /api/v1/drive/inbox`, MCP `drive(operation="inbox")`, or ticket-authenticated SSE.
 - SMRP (Structured Memory Response Protocol) v1.0 Final: transport-independent structured memory responses with tier, retrieval source, optional topology, and an envelope. Skills are exposed separately through the skill APIs/tools.
-- Retrieval: modes exact / semantic / graph(+PPR diffusion) / hybrid / auto / fusion. Graph expands hybrid-search seeds with KG-PPR; auto routes temporal/aggregation queries to graph and other queries to semantic; fusion combines semantic and graph+PPR rankings. Mem0-style dialogue-aware reconciliation for memory updates.
+- Retrieval: the account default (no `mode`) ranks by the 4D channel (`space4`: text→label bridge, era-proximal seeds, spatial PPR) and lets hybrid fill only the tail — recall never drops below the pre-4D floor, and a query that bridges to no label goes straight to hybrid. Explicit modes: exact / semantic / graph(+PPR diffusion) / hybrid / auto / fusion / space4 (pure 4D, empty when nothing bridges). Mem0-style dialogue-aware reconciliation for memory updates.
 - Stack: React 19 + Vite 7 frontend; Rust + Axum + SQLite + ONNX backend; SSE real-time stream; Docker/K8s deployable; MIT open source at github.com/sunormesky-max/epicode.
 
 ## Onboarding an agent via MCP — REQUIRED identity ritual
 After connecting to the MCP endpoint, a fresh account CANNOT use memory tools until the identity ritual completes. This is by design (birth process). Do exactly this:
 1. initialize (standard MCP handshake; server speaks protocol 2025-11-25)
-2. identity_step(step=1, value="<name>")
-3. identity_step(step=2, value="<mission>")
-4. identity_step(step=3, value="<creator>")
-5. identity_step(step=4, value="<personality>")  (optional)
-6. identity_step(step=5, value="<language>")    (optional)
-7. identity_finalize() — awakens the space; memory tools now work. (Existing identity: identity_confirm instead of steps 2–7.)
-8. epicode_handshake(agent_id="<your id>") — returns the canonical Executor Manual in `system_skill.content` (also `skill_get("epicode-system")`). READ IT FIRST: step-by-step onboarding, memory lifecycle (forget vs purge), task loop, action stack (claim/heartbeat/complete with done_when_evidence), drive, and the full tool checklist.
-9. ctx_load(project, task) + enforced_rules(project), then work.
+2. identity(operation="step", step=1, value="<name>")
+3. identity(operation="step", step=2, value="<mission>")
+4. identity(operation="step", step=3, value="<creator>")
+5. identity(operation="step", step=4, value="<personality>")  (optional)
+6. identity(operation="step", step=5, value="<language>")    (optional)
+7. identity(operation="finalize") — awakens the space; memory tools now work. (Existing identity: identity(operation="confirm", name, mission, author) instead of steps 2–7.)
+8. system(operation="handshake", agent_id="<your id>") — returns the canonical Executor Manual in `system_skill.content` (also `skill_get("epicode-system")`). READ IT FIRST: step-by-step onboarding, memory lifecycle (forget vs purge), task loop, action stack (claim/heartbeat/complete with done_when_evidence), drive, and the full tool checklist.
+9. context(operation="load", project, task) + system(operation="rules", project), then work.
 The initialize response reports identity.confirmed=false and the next expected step; follow it.
 
 ## MCP endpoint
 - URL: https://epicode.cn/api/mcp  Header: X-API-Key: tm-...
-- The available tool catalog is runtime data; call MCP `tools/list` rather than relying on a hard-coded count. Representative tools include:
-  memory_create, memory_search, memory_recall, memory_get, memory_list, memory_update, memory_delete,
-  ctx_load, ctx_save, pattern_learn, pattern_recall, decision_record, bug_memory, session_summary,
-  space_stats, dream_cycle, knowledge_relations, concepts, context_observe,
-  identity_confirm, identity_step, identity_finalize,
-  skill_execute, skill_feedback, skills_sync, skill_auto_extract, feedback_submit, enforced_rules, project_list,
-  embedding_diagnostic, embedding_migrate, kg_quality, doc_import, memory_export, session_list, memory_restore, memory_forget, drive_inbox, drive_ack, memory_improve
+- The catalog is 13 family tools covering 70 operations. A call names the family and picks the operation with `operation`; the other arguments are that operation's own params: {"name":"memory","arguments":{"operation":"search","query":"…","limit":5}}. Families: memory (create/get/list/search/recall/wander/ask/update/delete/forget/restore/export/improve/propose_actions), action (goals, planning, claim/heartbeat/complete, control), task (start/check/status/alert/complete), skill (get/execute/feedback/auto_extract/sync), identity (confirm/step/finalize), drive (inbox/ack/to_actions), context (load/save/observe/card_get/card_set), worker (register/unregister/list), pattern (learn/recall), workspace (projects/sessions/session_summary), library (search/import/list), space (stats/concepts/relations/kg_quality), system (rules/bug/decision/dream/feedback/embedding_diagnostic/embedding_migrate/handshake). Each family's `operation` description lists every operation with its params — call MCP `tools/list` for the authoritative schemas. The flat names these map to (memory_search, task_start, …) stay callable but are no longer listed.
 
 ## REST API (base https://epicode.cn/api, auth: X-API-Key header)
 - POST /register {user_id, password, plan?} — invite-code or admin gated; returns tm-* API key
 - POST /v1/login {user_id, password} — session cookie
 - POST /v1/remember {content, labels?} — write a memory
-- POST /v1/search {query, mode: exact|semantic|graph|hybrid|auto|fusion} — search
+- POST /v1/search {query, mode?: default|hybrid|exact|semantic|graph|auto|fusion|space4} — search (mode omitted = account default = 4D ranking with hybrid backfill)
 - GET /v1/memories/:id, PUT /v1/memories/:id, POST /v1/memories/:id/forget (recoverable), DELETE /v1/memories/:id (permanent purge, = MCP memory_delete)
 - GET /v1/stats, GET /v1/timeline — statistics and timeline
 - POST /v1/stream/ticket — mint a short-lived, single-use SSE ticket using the session cookie or X-API-Key.
@@ -77,6 +72,11 @@ The initialize response reports identity.confirmed=false and the next expected s
 - Knowledge-graph health: density 100/100, orphan 0.0%, 49.4 relations/memory, relation strength 0.835, export(800 nodes) 50ms
 - SMRP op latency (ms, loopback vs 2026-06 public): space_stats 4(81), memory_get 5(80), knowledge_relations 5(79), memory_search 52(144), memory_create 216(282)
 - Honest negatives: rule-based router tested and REJECTED (auto 55.0%, worse than every fixed mode); preference extraction unsolved for retrieval-only eval.
+- 4D vs production retrieval — the S1 verdict (2026-12-01, production engine, one account of ~3.1k memories):
+  - L2, time-anchored synthetic queries, 5 seeds × n=200: Δ nDCG(4D − hybrid) = +0.036 / +0.131 / +0.138 / +0.112 / +0.105 (mean ≈ +0.10), 5/5 significant, weakest seed's lower bound +0.006.
+  - L1, 109 real queries judged by three independent blind LLM judges (not humans): 4D preferred 74 : 28 (no majority 7), two-sided sign test p = 6e-6, inter-judge agreement 89.9–97.2%.
+  - __SPACE4_LATENCY__
+  - Caveats: LLM-judged, single account, synthetic time anchors; the earlier "Δ≈+0.14" figure came from a shadow engine and was superseded by the production-engine recheck above.
 
 ## Site map — organized by YOUR access logic
 If you fetch without executing JavaScript (most agents), read ONLY this layer:
@@ -94,5 +94,5 @@ Do NOT fetch /#/... routes: they are hash routes of a JS single-page app; every 
 Numbers reproduced verbatim from measured runs on /#/benchmarks. This file is the machine-facing source of truth; human pages may lag.
 
 ## LIVE DATA (always fetch this instead of trusting doc numbers)
-GET https://epicode.cn/api/stats/public → {"total_users":…,"total_memories":…,"total_skills":…,"total_mcp_tools":…}
+GET https://epicode.cn/api/stats/public → {"total_users":…,"total_memories":…,"total_skills":…,"total_mcp_tools":…,"total_mcp_operations":…} (v2.15: 13 family tools, 70 operations)
 All counts in this file are snapshots of their measurement date. For any current figure, fetch the endpoint above. This is the structural fix for stale-number drift.

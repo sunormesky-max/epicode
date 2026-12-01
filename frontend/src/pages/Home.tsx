@@ -156,7 +156,8 @@ function HeroSection() {
         if (controller.signal.aborted) return;
         const users = d.total_users ?? 0;
         const memories = d.total_memories ?? 0;
-        const tools = d.total_mcp_tools ?? 0;
+        // v2.15 lists 13 family tools over 70 operations; the headline number is the operations
+        const tools = d.total_mcp_operations ?? d.total_mcp_tools ?? 0;
         const fmt = (n: number) => n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
         setStats({ users: fmt(users), memories: fmt(memories), tools: tools > 0 ? String(tools) : '...' });
       })

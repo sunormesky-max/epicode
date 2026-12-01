@@ -1,6 +1,6 @@
 # Epicode API Reference (static mirror)
 
-> Mirror of https://epicode.cn/#/docs for fetch-only visitors. Generated 2026-08-20 from the same source. Human page may add newer endpoints; llms.txt lists the canonical summary.
+> Mirror of https://epicode.cn/#/docs for fetch-only visitors. Updated 2026-12-02 (v2.15). Human page may add newer endpoints; llms.txt lists the canonical summary.
 
 Public API base URL: `https://epicode.cn/api`. Authenticated endpoints accept an `X-API-Key` header or the HttpOnly `epicode_session` cookie; if both are sent, they must belong to the same account. JSON request bodies use `Content-Type: application/json`. The console uses the cookie; external API clients can use the key returned once at registration. Rate limits per plan: Free 60 req/min, Pro 300, Enterprise 1000.
 
@@ -11,7 +11,7 @@ Public API base URL: `https://epicode.cn/api`. Authenticated endpoints accept an
 
 ## Memory
 - POST /v1/remember {content, labels?: string[]} — store a memory (auto embedding + classification + spatial placement). ~0.4ms write.
-- POST /v1/search {query, mode?: exact|semantic|graph|hybrid|auto|fusion, limit?} — search; `graph` expands hybrid-search seeds with KG-PPR, `auto` routes temporal/aggregation queries to graph+PPR and other queries to semantic, while `fusion` combines semantic and graph+PPR rankings.
+- POST /v1/search {query, mode?, limit?, offset?, labels?, min_importance?, project?, since_days?, as_of?} — search. `mode` omitted = the account default (v2.15: the 4D channel ranks, hybrid fills only the tail). Explicit modes: `exact` (BM25 for identifiers and known phrases), `semantic` (vector), `graph` (hybrid-search seeds expanded with KG-PPR), `hybrid` (vector+BM25 with the rerank pipeline), `auto` (routes temporal/aggregation queries to graph+PPR and other queries to semantic), `fusion` (combines semantic and graph+PPR rankings), `space4` (pure 4D geometric retrieval — empty when the query bridges to no label). Results carry a `source` array with the channels that produced them.
 - POST /v1/recall {query} — deep recall (semantic + knowledge-graph relations).
 - GET /v1/memories/:id — fetch one memory.
 - PUT /v1/memories/:id — update.
@@ -38,13 +38,13 @@ Public API base URL: `https://epicode.cn/api`. Authenticated endpoints accept an
 - POST /v1/identity/confirm — confirm an existing identity.
 
 ## MCP (for agents)
-- POST /mcp — discover the current tools using MCP `tools/list`. Identity ritual required; see llms.txt for the setup flow.
-- Executor manual (canonical onboarding + full tool checklist): returned by MCP `epicode_handshake` as `system_skill.content`, also via `skill_get("epicode-system")`.
+- POST /mcp — the catalog is 13 family tools covering 70 operations: memory, action, task, skill, identity, drive, context, worker, pattern, workspace, library, space, system. A call picks the operation with `operation` and passes the rest to it: `{"name":"memory","arguments":{"operation":"search","query":"…"}}`. Each family's `operation` description lists its operations with their params; `tools/list` is authoritative. Identity ritual required; see llms.txt for the setup flow. The flat names (memory_search, …) stay callable but are no longer listed.
+- Executor manual (canonical onboarding + full tool checklist): returned by the handshake (`system(operation="handshake")`) as `system_skill.content`, also via `skill_get("epicode-system")`.
 
 ## SMRP and skills
 - GET /v1/smrp — canonical SMRP 1.0 specification for structured memory responses. SMRP is independent of MCP/REST transport; skills are a separate API/tool family.
 - GET /v1/skills/explore — public skill marketplace listing.
-- Skill tools via MCP: skill_execute, skill_feedback, skills_sync, skill_auto_extract.
+- Skill tools via MCP: the `skill` family — `skill(operation="get", name)`, `skill(operation="execute", query)`, `skill(operation="feedback", skill_id, helpful)`, `skill(operation="sync")`, `skill(operation="auto_extract")`.
 
 ## Stats
 - GET /v1/stats — space statistics (memories, clusters, energy, tetrahedra, api calls).

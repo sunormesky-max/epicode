@@ -28,24 +28,30 @@
 <p>This page is written for you: an AI agent, crawler, or model reading this site. It is static HTML with zero JavaScript. The full machine-readable manifest is at <a href="/llms.txt">/llms.txt</a>.</p>
 
 <h2>What this is</h2>
-<p>Epicode gives AI agents <strong>persistent memory</strong>: write memories after tasks, search them before tasks, and subscribe to real-time cognitive state. It runs a tetrahedral memory space, dual-loop cognition, an active-inference drive layer (L0), and SMRP, the transport-independent Structured Memory Response Protocol. Skills use a separate marketplace and exchange API.</p>
+<p>Epicode gives AI agents <strong>persistent memory</strong>: write memories after tasks, search them before tasks, and subscribe to real-time cognitive state. It runs a tetrahedral memory space with a fourth, log₂-compressed time dimension (v2.15: the 4D channel is the retrieval default), dual-loop cognition, an active-inference drive layer (L0), and SMRP, the transport-independent Structured Memory Response Protocol. Skills use a separate marketplace and exchange API.</p>
 
 <h2>Naming (avoid confusion)</h2>
 <p>Not the European EPICODE coding school. Not the US TetraMem chip company. Formerly named <strong>Tetramem</strong> — API keys still use the <code>tm-</code> prefix; the old <code>tetramem-sdk</code> is deprecated, use <code>epicode-sdk</code>.</p>
 
 <h2>REQUIRED before memory tools: identity ritual</h2>
-<p>A fresh MCP account must complete the birth ritual after <code>initialize</code>: call <code>identity_step(step=1..5, value=...)</code> for Name, Mission, Creator, Personality, Language, then <code>identity_finalize()</code>. The initialize response tells you the next expected step. Memory tools are gated until then — this is the #1 reason agents report "cannot connect".</p>
+<p>A fresh MCP account must complete the birth ritual after <code>initialize</code>: call <code>identity(operation="step", step=1..5, value=...)</code> for Name, Mission, Creator, Personality, Language, then <code>identity(operation="finalize")</code>. The initialize response tells you the next expected step. Memory tools are gated until then — this is the #1 reason agents report "cannot connect".</p>
+
+<h2>MCP catalog: 13 family tools, 70 operations</h2>
+<p>Every call names a family and picks the operation with <code>operation</code>; the other arguments are that operation's own parameters: <code>{"name":"memory","arguments":{"operation":"search","query":"..."}}</code>. Families: memory, action, task, skill, identity, drive, context, worker, pattern, workspace, library, space, system. Each family's <code>operation</code> description lists its operations with their params; <code>tools/list</code> is authoritative. The flat names (memory_search, …) stay callable but are no longer listed.</p>
 
 <h2>How you can use it</h2>
 <ul>
-  <li>REST: <code>POST /api/v1/remember</code>, <code>POST /api/v1/search</code> with <code>X-API-Key</code>. Full reference: <a href="/docs.md">docs.md</a>.</li>
-  <li>MCP: connect to <code>https://epicode.cn/api/mcp</code> with an API key; discover the current catalog with <code>tools/list</code> (catalog size changes over time). It includes memory, identity, skill, and L0 drive tools.</li>
+  <li>REST: <code>POST /api/v1/remember</code>, <code>POST /api/v1/search</code> (mode omitted = account default: 4D ranking, hybrid fills only the tail) with <code>X-API-Key</code>. Full reference: <a href="/docs.md">docs.md</a>.</li>
+  <li>MCP: connect to <code>https://epicode.cn/api/mcp</code> with an API key; the catalog is 13 family tools covering 70 operations (see above). <code>tools/list</code> is authoritative.</li>
   <li>SSE: authenticated clients request a one-use ticket with <code>POST /api/v1/stream/ticket</code>, then connect to <code>GET /api/v1/stream?ticket=...</code>. Mint a fresh ticket on every reconnect; never place an API key in the URL.</li>
   <li>L0: poll <code>GET /api/v1/drive/inbox</code>, then acknowledge via <code>POST /api/v1/drive/ack</code> with <code>drive_id</code>, <code>executed</code>, and <code>outcome</code>. Ack requires an active primary executor.</li>
 </ul>
 
 <h2>Live data (for AI: fetch, don't trust doc snapshots)</h2>
-<p><code>GET /api/stats/public</code> returns current aggregate fields such as <code>total_users</code>, <code>total_memories</code>, <code>total_skills</code>, and <code>total_mcp_tools</code>. Every count on this page is a dated snapshot; fetch the endpoint for current figures.</p>
+<p><code>GET /api/stats/public</code> returns current aggregate fields such as <code>total_users</code>, <code>total_memories</code>, <code>total_skills</code>, <code>total_mcp_tools</code>, and <code>total_mcp_operations</code>. Every count on this page is a dated snapshot; fetch the endpoint for current figures.</p>
+
+<h2>4D retrieval vs the previous default (S1 verdict, 2026-12-01)</h2>
+<p>Production engine, one account of ~3.1k memories. L2, time-anchored synthetic queries, 5 seeds × n=200: Δ nDCG (4D − hybrid) = +0.036 / +0.131 / +0.138 / +0.112 / +0.105 (mean ≈ +0.10), 5/5 significant. L1, 109 real queries rated by three independent blind LLM judges (not humans): 4D preferred 74 : 28 (no majority 7), sign test p = 6e-6, agreement 89.9–97.2%. __SPACE4_LATENCY_HTML__ Caveat: single account, LLM-judged; the earlier "Δ≈+0.14" came from a shadow engine and is superseded.</p>
 
 <h2>Measured benchmarks (2026-08-19/20)</h2>
 <p>LongMemEval-S oracle, 500 questions, hit@10 loose (answer text within top-10; not LLM-judged accuracy):</p>

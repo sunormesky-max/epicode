@@ -89,6 +89,17 @@ Instinct layer port → External polyhedron cluster → Same port returns
 
 This cyclic propagation ensures that activation spreads through related memories while maintaining a predictable flow pattern. Pulses strengthen connections along their path, implementing a form of Hebbian learning. Edges are only created when similarity exceeds 0.2, preventing BFS-scan artifacts from consuming the per-node edge budget.
 
+### The Fourth Dimension: Time
+
+Since v2.15 the retrieval default runs over a **4D space** maintained next to the 3D one. Every memory keeps its semantic position `xyz` and gains a time coordinate `w = log₂(1 + days since the space's birth t₀)`: one unit of `w` is one doubling of age (Weber–Fechner resolution), so "last week" and "last month" are different eras while the 3D topology stays untouched. Distances use the anisotropic metric `dκ² = |Δxyz|² + (κ·Δw)²`; at `κ = 0` it degenerates exactly onto the 3D space, which is how the rollout started losslessly. The graduated default is `κ = 1`.
+
+- **Cells** — regular 5-cells (pentachora) replace tetrahedra. Same-orientation cells share exactly 0, 1 or 5 vertices (theorem T1′), so "shares a vertex" remains an all-or-nothing cluster edge.
+- **Addresses** — topics live in the hub's six layers, eras in `w`-bands; a cluster's home is a (layer, band) crossing of a 6×W port lattice.
+- **Retrieval (`space4`)** — query text → label bridge (longest-first match against the account's label vocabulary) → the slice valid at `as_of` → era-proximal seeds → personalized PageRank over the vertex-sharing graph → fusion. The **account default** ranks by space4 and lets hybrid fill only the tail, so recall never drops below the pre-4D floor; a query that bridges to no label goes straight to hybrid. Every explicit mode (`hybrid`, `exact`, `semantic`, `graph`, `auto`, `fusion`, `space4`) stays available.
+- **Lifecycle** — the 3D space remains the system of record; the 4D mirror is rebuilt from it on start and follows creates, label changes and removals in-process. `space_stats` reports the structural census (era purity, cluster sharing).
+
+Evidence: the S1 verdict on the [Benchmarks](benchmarks.md) page — multi-seed time-anchored nDCG and a triple-blind judge comparison on real queries.
+
 ## Neural Architecture
 
 Epicode implements a complete neuroscience-inspired architecture mapping brain regions to computational modules. All mechanisms below are in production (v2.7.0, November 2026).
@@ -159,7 +170,7 @@ Read-heavy operations (search, recall, stats) acquire read locks. Write operatio
 
 ### Search Read Path
 
-BM25 document frequencies and tokenized documents are cached against a per-space searchable-memory revision. Inserts, deletes, and content or alias edits invalidate the cache; warm HNSW and label-index searches fetch only candidate memories by ID rather than cloning the full space. The existing bounded no-candidate fallback and exact-mode full fallback remain in place. Scoring, filters, and SMRP payloads are unchanged.
+BM25 document frequencies and tokenized documents are cached against a per-space searchable-memory revision. Inserts, deletes, and content or alias edits invalidate the cache; warm HNSW and label-index searches fetch only candidate memories by ID rather than cloning the full space. The existing bounded no-candidate fallback and exact-mode full fallback remain in place. Scoring, filters, and SMRP payloads are unchanged. The mode-aware path (`SearchMode`) is what the scheduler calls for every explicit mode and for the account default; `space4` honours the same bitemporal, superseded and caller filters as the other channels.
 
 ### Event-Driven Communication
 

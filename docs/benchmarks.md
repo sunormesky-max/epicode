@@ -112,6 +112,26 @@ The extremely high vertex sharing rate demonstrates effective physical clusterin
 
 ---
 
+## 4D Retrieval vs the Previous Default (S1 verdict, 2026-12-01)
+
+Since v2.15 the account default ranks by the 4D channel (`space4`: text→label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph) and lets hybrid fill only the tail. Before graduating it, the 4D ranking was compared against the previous production default on one production account (~3.1k memories) with the production engine.
+
+**L2 — time-anchored synthetic queries.** Queries are generated from a memory's own labels with an explicit time anchor ("before X", "around era Y"); relevance is the time-anchored ideal ranking; metric is nDCG. Five sampling seeds, n = 200 each, bootstrap CIs:
+
+| seed | 7 | 11 | 23 | 37 | 51 |
+|------|---|----|----|----|----|
+| Δ nDCG (4D − hybrid) | +0.036 | +0.131 | +0.138 | +0.112 | +0.105 |
+
+Mean ≈ +0.10, 5/5 significant; the weakest seed's lower bound is +0.006. The gain concentrates in era-sensitive queries — the whole point of the time axis.
+
+**L1 — real queries, blind judges.** 109 real queries from the account's recall log, top-5 from both systems shown anonymised (α/β, hash-randomised) to three independent LLM judges who never saw each other's verdicts. Majority preference: **4D 74 : 28** (no majority 7), two-sided sign test **p = 6e-6**, inter-judge agreement 89.9–97.2%. This is an LLM-judged comparison, not a human one; it is recorded as such.
+
+__SPACE4_LATENCY_MD__
+
+**Honest notes.** Single account; the production corpus has been static since 2026-11-18, so "wait for more data" was not an option and multi-seed replay plus real-query judging replaced it. An earlier figure of "Δ ≈ +0.14" was measured with a shadow engine and is superseded by the production-engine recheck above (switching engines changed 4D results on 73/109 queries). Recovering the ≈0.035 lost on time-anchored nDCG is open tuning work (port-seeding jitter, the anchor's port-distance term).
+
+---
+
 ## MCP End-to-End Test
 
 A realistic coding session was simulated with 26 requests covering a full workflow: new session → work → save → end → new session → load.
