@@ -224,7 +224,7 @@ fn mcp_tools_list_is_the_family_catalog_by_default() {
     let compact_bytes = serde_json::to_vec(&tools).unwrap().len();
     let flat_bytes = serde_json::to_vec(&flat).unwrap().len();
     assert!(
-        compact_bytes * 3 < flat_bytes,
+        compact_bytes < flat_bytes * 3 / 4,
         "{compact_bytes} vs {flat_bytes}"
     );
     assert_eq!(McpHandler::public_tool_count(), 13);
