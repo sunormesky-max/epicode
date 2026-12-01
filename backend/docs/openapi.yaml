@@ -723,11 +723,17 @@ paths:
       summary: MCP JSON-RPC endpoint
       description: |
         Model Context Protocol endpoint for AI agent integration.
-        Discover the current tool catalog with the MCP tools/list method. The catalog
-        includes memory, identity, skill, project, and L0 drive operations. HTTP callers
-        authenticate with X-API-Key and send one JSON-RPC request per POST. Request and
-        response messages are limited to 1 MiB. Successful tool results include the SMRP
-        envelope as structuredContent and retain its JSON text in content[0].text.
+        Discover the current tool catalog with the MCP tools/list method: 13
+        family tools (memory, action, task, skill, identity, drive, context,
+        worker, pattern, workspace, library, space, system) covering 70
+        operations. Call a family with `operation` plus that operation's params,
+        e.g. {"name":"memory","arguments":{"operation":"search","query":"..."}}.
+        The flat tool names these map to (memory_search, ...) remain callable but
+        are no longer listed; EPICODE_MCP_CATALOG=full restores the flat listing.
+        HTTP callers authenticate with X-API-Key and send one JSON-RPC request
+        per POST. Request and response messages are limited to 1 MiB. Successful
+        tool results include the SMRP envelope as structuredContent and retain
+        its JSON text in content[0].text.
       security:
         - ApiKeyAuth: []
       requestBody:

@@ -95,12 +95,18 @@ pub struct McpHandler {
     role_gate: Option<crate::engine::user_manager::UserRole>,
     /// Explicit grant set. When set, it overrides role.can for tool checks.
     custom_permissions: Option<Vec<String>>,
+    /// What `tools/list` shows: the compact family catalog (default) or the
+    /// flat registry (`EPICODE_MCP_CATALOG=full`). Either way every flat tool
+    /// name stays callable.
+    catalog_profile: CatalogProfile,
 }
 
 mod annotations;
 mod catalog;
 mod dispatch;
 mod handlers;
+
+pub use catalog::{CatalogProfile, Family, FAMILIES};
 
 #[cfg(test)]
 mod tests;
@@ -137,6 +143,7 @@ impl McpHandler {
             quota: None,
             role_gate: None,
             custom_permissions: None,
+            catalog_profile: CatalogProfile::from_env(),
         }
     }
 
@@ -690,7 +697,14 @@ impl McpHandler {
             quota: None,
             role_gate: None,
             custom_permissions: None,
+            catalog_profile: CatalogProfile::from_env(),
         }
+    }
+
+    /// List the flat registry instead of the family catalog.
+    pub fn with_catalog_profile(mut self, profile: CatalogProfile) -> Self {
+        self.catalog_profile = profile;
+        self
     }
 
     /// A01: 注入子账户角色门(主账户/本地不调用=全权)

@@ -89,7 +89,8 @@ fn mcp_initialize() {
 #[test]
 fn mcp_tools_list() {
     let eng = isolated_engine();
-    let h = McpHandler::new(Arc::new(eng));
+    // the flat registry — what EPICODE_MCP_CATALOG=full lists
+    let h = McpHandler::new(Arc::new(eng)).with_catalog_profile(CatalogProfile::Full);
     let resp = h.handle(McpRequest {
         jsonrpc: "2.0".into(),
         id: Some(serde_json::json!(2)),
@@ -198,8 +199,141 @@ fn mcp_tools_list() {
 }
 
 #[test]
-fn mcp_role_gate_classifies_every_advertised_tool() {
+fn mcp_tools_list_is_the_family_catalog_by_default() {
     let h = McpHandler::new(Arc::new(isolated_engine()));
+    let listed = h.handle(McpRequest {
+        jsonrpc: "2.0".into(),
+        id: Some(serde_json::json!(1)),
+        method: "tools/list".into(),
+        params: None,
+    });
+    let tools = listed.result.unwrap()["tools"].as_array().unwrap().clone();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, FAMILIES.iter().map(|f| f.name).collect::<Vec<_>>());
+    assert_eq!(names.len(), 13);
+    let flat = McpHandler::tool_catalog()["tools"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        flat.iter()
+            .all(|t| !names.contains(&t["name"].as_str().unwrap())),
+        "family names never collide with flat tools"
+    );
+    // a fraction of the registry it replaces — that is the point
+    let compact_bytes = serde_json::to_vec(&tools).len();
+    let flat_bytes = serde_json::to_vec(&flat).len();
+    assert!(
+        compact_bytes * 3 < flat_bytes,
+        "{compact_bytes} vs {flat_bytes}"
+    );
+    assert_eq!(McpHandler::public_tool_count(), 13);
+
+    // every op is spelled out with the params its flat tool takes
+    let memory = tools.iter().find(|t| t["name"] == "memory").unwrap();
+    let op = &memory["inputSchema"]["properties"]["operation"];
+    assert_eq!(op["enum"].as_array().unwrap().len(), 14);
+    let op_text = op["description"].as_str().unwrap();
+    assert!(op_text.contains("`search` → memory_search"), "{op_text}");
+    assert!(op_text.contains("Params: query*, limit"), "{op_text}");
+    assert_eq!(
+        memory["inputSchema"]["required"],
+        serde_json::json!(["operation"])
+    );
+    // annotations are folded from the ops: memory writes, space only reads
+    assert_eq!(memory["annotations"]["readOnlyHint"], false);
+    let space = tools.iter().find(|t| t["name"] == "space").unwrap();
+    assert_eq!(space["annotations"]["readOnlyHint"], true);
+}
+
+#[test]
+fn family_calls_run_the_flat_tool_and_gates_see_the_operation() {
+    use crate::engine::user_manager::UserRole;
+    let engine = Arc::new(isolated_engine());
+    confirm_test_identity(&McpHandler::new(Arc::clone(&engine)));
+    let call = |h: &McpHandler, name: &str, args: serde_json::Value| {
+        h.handle(McpRequest {
+            jsonrpc: "2.0".into(),
+            id: Some(serde_json::json!(1)),
+            method: "tools/call".into(),
+            params: Some(serde_json::json!({ "name": name, "arguments": args })),
+        })
+    };
+    let h = McpHandler::new(Arc::clone(&engine));
+    // write through the family, read through the flat name and back
+    let created = call(
+        &h,
+        "memory",
+        serde_json::json!({ "operation": "create", "content": "a family call creates a memory",
+                            "labels": ["family"] }),
+    );
+    assert_eq!(
+        created.result.unwrap()["structuredContent"]["protocol"]["tool"],
+        "memory_create",
+        "{created:?}"
+    );
+    let via_family = call(
+        &h,
+        "memory",
+        serde_json::json!({ "operation": "search", "query": "family call", "limit": 3 }),
+    );
+    assert_eq!(
+        via_family.result.unwrap()["structuredContent"]["protocol"]["tool"],
+        "memory_search"
+    );
+    let via_flat = call(
+        &h,
+        "memory_search",
+        serde_json::json!({ "query": "family call", "limit": 3 }),
+    );
+    assert_eq!(
+        via_flat.result.unwrap()["structuredContent"]["protocol"]["tool"],
+        "memory_search"
+    );
+
+    // errors name what to do
+    let missing_op = call(&h, "memory", serde_json::json!({ "query": "x" }));
+    let err = missing_op.error.unwrap();
+    assert_eq!(err.code, -32602);
+    assert!(
+        err.message.contains("`operation` is required"),
+        "{}",
+        err.message
+    );
+    let bad_op = call(&h, "task", serde_json::json!({ "operation": "nope" }));
+    let err = bad_op.error.unwrap();
+    assert_eq!(err.code, -32602);
+    assert!(
+        err.message.contains("unknown operation `nope`"),
+        "{}",
+        err.message
+    );
+
+    // the role gate judges the operation, not the family
+    let viewer = McpHandler::new(engine).with_role_gate(UserRole::Viewer);
+    let denied = call(
+        &viewer,
+        "memory",
+        serde_json::json!({ "operation": "create", "content": "not yours", "labels": ["x"] }),
+    );
+    assert_eq!(denied.result.unwrap()["isError"], true, "{denied:?}");
+    let allowed = call(
+        &viewer,
+        "space",
+        serde_json::json!({ "operation": "stats" }),
+    );
+    let allowed = allowed.result.unwrap();
+    assert_ne!(allowed["isError"], true, "{allowed:?}");
+    assert_eq!(
+        allowed["structuredContent"]["protocol"]["tool"],
+        "space_stats"
+    );
+}
+
+#[test]
+fn mcp_role_gate_classifies_every_advertised_tool() {
+    // every flat tool behind the family catalog carries an explicit permission
+    let h = McpHandler::new(Arc::new(isolated_engine())).with_catalog_profile(CatalogProfile::Full);
     let listed = h.handle(McpRequest {
         jsonrpc: "2.0".into(),
         id: Some(serde_json::json!(1)),
@@ -791,7 +925,7 @@ async fn mcp_memory_search_returns_content() {
 async fn mcp_skills_sync_manifest_paginates_by_default() {
     let mut eng = Engine::new();
     eng.start();
-    let h = McpHandler::new(Arc::new(eng));
+    let h = McpHandler::new(Arc::new(eng)).with_catalog_profile(CatalogProfile::Full);
     for step in 1..=5 {
         let val = if step == 1 { "SkillsAgent" } else { "test" };
         let raw = format!(
@@ -1284,7 +1418,7 @@ async fn spike_s2_blocks_require_flag_and_roundtrip() {
 
     let mut eng = Engine::new();
     eng.start();
-    let h = McpHandler::new(Arc::new(eng));
+    let h = McpHandler::new(Arc::new(eng)).with_catalog_profile(CatalogProfile::Full);
     // Promoted: listed and callable without EPICODE_MEMCARD.
     let list_off = h.process_json(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
     assert!(list_off.contains("blocks_get") && list_off.contains("blocks_set"));
@@ -1305,7 +1439,7 @@ async fn spike_s2_blocks_require_flag_and_roundtrip() {
     let _ = std::fs::create_dir_all(&tmp);
     let mut eng2 = Engine::with_data_dir(tmp);
     eng2.start();
-    let h2 = McpHandler::new(Arc::new(eng2));
+    let h2 = McpHandler::new(Arc::new(eng2)).with_catalog_profile(CatalogProfile::Full);
     for step in 1..=5 {
         let val = if step == 1 { "MemCardAgent" } else { "test" };
         let raw = format!(

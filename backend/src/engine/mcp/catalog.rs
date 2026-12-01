@@ -898,4 +898,354 @@ impl McpHandler {
         }
         result
     }
+
+    /// What `tools/list` advertises under a profile: the compact family
+    /// catalog by default, the flat registry under `EPICODE_MCP_CATALOG=full`.
+    pub fn advertised_catalog(profile: CatalogProfile) -> serde_json::Value {
+        match profile {
+            CatalogProfile::Full => Self::tool_catalog(),
+            CatalogProfile::Compact => Self::compact_catalog(&Self::tool_catalog()),
+        }
+    }
+
+    /// Derive the compact catalog from the flat registry: one tool per
+    /// [`Family`], `operation` selects the legacy tool and every other argument
+    /// is passed to it verbatim. Nothing is hand-written here, so a legacy tool
+    /// can never drift from its family entry.
+    pub fn compact_catalog(full: &serde_json::Value) -> serde_json::Value {
+        use std::collections::BTreeMap;
+        let by_name: BTreeMap<&str, &serde_json::Value> = full["tools"]
+            .as_array()
+            .expect("tools array")
+            .iter()
+            .map(|t| (t["name"].as_str().expect("tool name"), t))
+            .collect();
+        let mut result = full.as_object().cloned().unwrap_or_default();
+        let mut tools = Vec::with_capacity(FAMILIES.len());
+        for family in FAMILIES {
+            let mut op_lines = Vec::new();
+            let mut enum_values = Vec::new();
+            // param name → (ops sharing one schema, schema)
+            let mut params: BTreeMap<String, Vec<(String, serde_json::Value)>> = BTreeMap::new();
+            let mut read_only = true;
+            let mut idempotent = true;
+            let mut destructive = false;
+            let mut open_world = false;
+            let mut output_schema = None;
+            for (op, legacy) in family.ops {
+                let t = by_name.get(legacy).unwrap_or_else(|| {
+                    panic!("family {} op {op}: unknown tool {legacy}", family.name)
+                });
+                let required: Vec<&str> = t["inputSchema"]["required"]
+                    .as_array()
+                    .map(|r| r.iter().filter_map(|v| v.as_str()).collect())
+                    .unwrap_or_default();
+                let mut names: Vec<String> = Vec::new();
+                for (name, schema) in t["inputSchema"]["properties"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                {
+                    let slot = params.entry(name.clone()).or_default();
+                    match slot.iter_mut().find(|(_, s)| s == schema) {
+                        Some(entry) => entry.0.push(op.to_string()),
+                        None => slot.push((op.to_string(), schema.clone())),
+                    }
+                    names.push(if required.contains(&name.as_str()) {
+                        format!("{name}*")
+                    } else {
+                        name.clone()
+                    });
+                }
+                op_lines.push(format!(
+                    "- `{op}` → {legacy}: {} Params: {}",
+                    first_sentence(t["description"].as_str().unwrap_or("")),
+                    if names.is_empty() {
+                        "none".to_string()
+                    } else {
+                        names.join(", ")
+                    }
+                ));
+                enum_values.push(*op);
+                let ann = &t["annotations"];
+                read_only &= ann["readOnlyHint"].as_bool().unwrap_or(false);
+                idempotent &= ann["idempotentHint"].as_bool().unwrap_or(false);
+                destructive |= ann["destructiveHint"].as_bool().unwrap_or(false);
+                open_world |= ann["openWorldHint"].as_bool().unwrap_or(false);
+                output_schema.get_or_insert(t["outputSchema"].clone());
+            }
+            let mut properties = serde_json::Map::new();
+            for (name, groups) in params {
+                let description = groups
+                    .iter()
+                    .map(|(ops, schema)| {
+                        let d = schema["description"].as_str().unwrap_or("");
+                        if groups.len() == 1 {
+                            d.to_string()
+                        } else {
+                            format!("[{}] {d}", ops.join(", "))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let mut schema = groups[0].1.clone();
+                schema["description"] = serde_json::Value::String(description);
+                properties.insert(name, schema);
+            }
+            // `operation` rather than `op`: action_control takes an `op` of its own.
+            properties.insert(
+                "operation".into(),
+                serde_json::json!({
+                    "type": "string",
+                    "enum": enum_values,
+                    "description": format!(
+                        "One operation per call (`*` marks required params):\n{}",
+                        op_lines.join("\n")
+                    )
+                }),
+            );
+            tools.push(serde_json::json!({
+                "name": family.name,
+                "description": format!(
+                    "{}. Call it with `operation` plus that operation's params. The flat tool names it maps to \
+                     (e.g. {}) stay callable for existing clients but are no longer listed.",
+                    family.summary,
+                    family.ops[0].1
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": ["operation"]
+                },
+                "outputSchema": output_schema,
+                "annotations": {
+                    "readOnlyHint": read_only,
+                    "destructiveHint": destructive,
+                    "idempotentHint": idempotent,
+                    "openWorldHint": open_world
+                }
+            }));
+        }
+        result.insert("tools".into(), serde_json::Value::Array(tools));
+        serde_json::Value::Object(result)
+    }
+
+    /// A call to a family tool resolves to its legacy tool with `operation`
+    /// stripped. `Ok(None)` = not a family name (a legacy tool or unknown).
+    pub fn resolve_family_call(
+        name: &str,
+        args: &serde_json::Value,
+    ) -> Result<Option<(&'static str, serde_json::Value)>, String> {
+        let Some(family) = FAMILIES.iter().find(|f| f.name == name) else {
+            return Ok(None);
+        };
+        let ops = || {
+            family
+                .ops
+                .iter()
+                .map(|(o, _)| *o)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut rest = args.as_object().cloned().unwrap_or_default();
+        let Some(op) = rest
+            .remove("operation")
+            .and_then(|v| v.as_str().map(String::from))
+        else {
+            return Err(format!("`operation` is required (one of: {})", ops()));
+        };
+        match family.ops.iter().find(|(o, _)| *o == op) {
+            Some((_, legacy)) => Ok(Some((legacy, serde_json::Value::Object(rest)))),
+            None => Err(format!(
+                "unknown operation `{op}` for `{name}` (one of: {})",
+                ops()
+            )),
+        }
+    }
 }
+
+/// First sentence of a legacy description, capped — the one-liner in an op list.
+fn first_sentence(text: &str) -> String {
+    let cut = text
+        .find(". ")
+        .or_else(|| text.find('\n'))
+        .unwrap_or(text.len());
+    let mut s = text[..cut].trim().trim_end_matches('.').to_string();
+    if s.chars().count() > 160 {
+        s = s.chars().take(157).collect::<String>() + "…";
+    }
+    s
+}
+
+/// How the catalog is listed. Compact is the v2.15 default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogProfile {
+    Compact,
+    Full,
+}
+
+impl CatalogProfile {
+    pub fn from_env() -> Self {
+        match std::env::var("EPICODE_MCP_CATALOG").as_deref() {
+            Ok("full") => CatalogProfile::Full,
+            _ => CatalogProfile::Compact,
+        }
+    }
+}
+
+/// One consolidated tool: a family of legacy tools dispatched by `op`.
+pub struct Family {
+    pub name: &'static str,
+    pub summary: &'static str,
+    /// `(op, legacy tool)` — every legacy tool of the registry, exactly once.
+    pub ops: &'static [(&'static str, &'static str)],
+}
+
+/// The 70 flat tools as 13 families. Order is the listing order.
+pub const FAMILIES: &[Family] = &[
+    Family {
+        name: "memory",
+        summary: "Memory lifecycle over the 4D space — write, read, search (account default: 4D ranking with hybrid backfill), associations and maintenance",
+        ops: &[
+            ("create", "memory_create"),
+            ("get", "memory_get"),
+            ("list", "memory_list"),
+            ("search", "memory_search"),
+            ("recall", "memory_recall"),
+            ("wander", "memory_wander"),
+            ("ask", "memory_ask"),
+            ("update", "memory_update"),
+            ("delete", "memory_delete"),
+            ("forget", "memory_forget"),
+            ("restore", "memory_restore"),
+            ("export", "memory_export"),
+            ("improve", "memory_improve"),
+            ("propose_actions", "memory_propose_actions"),
+        ],
+    },
+    Family {
+        name: "action",
+        summary: "Distributed action protocol — goals, planning, assignment, claims, heartbeats and completion across workers",
+        ops: &[
+            ("list", "action_list"),
+            ("planner_status", "action_planner_status"),
+            ("planner_run", "action_planner_run"),
+            ("goal_create", "action_goal_create"),
+            ("goal_prove", "action_goal_prove"),
+            ("goal_list", "action_goal_list"),
+            ("control", "action_control"),
+            ("claim", "action_claim"),
+            ("heartbeat", "action_heartbeat"),
+            ("complete", "action_complete"),
+            ("assign", "action_assign"),
+            ("dispatch", "action_dispatch"),
+        ],
+    },
+    Family {
+        name: "task",
+        summary: "Task sessions with time budgets — start, check, status, alerts and completion",
+        ops: &[
+            ("start", "task_start"),
+            ("check", "task_check"),
+            ("status", "task_status"),
+            ("alert", "task_alert"),
+            ("complete", "task_complete"),
+        ],
+    },
+    Family {
+        name: "skill",
+        summary: "Skill library — read and execute skills, give feedback, extract new skills, sync the registry",
+        ops: &[
+            ("get", "skill_get"),
+            ("execute", "skill_execute"),
+            ("feedback", "skill_feedback"),
+            ("auto_extract", "skill_auto_extract"),
+            ("sync", "skills_sync"),
+        ],
+    },
+    Family {
+        name: "identity",
+        summary: "The identity ritual — confirm, step through, finalize the system's identity",
+        ops: &[
+            ("confirm", "identity_confirm"),
+            ("step", "identity_step"),
+            ("finalize", "identity_finalize"),
+        ],
+    },
+    Family {
+        name: "drive",
+        summary: "Personality will — the drive inbox, acknowledgements, and turning drives into actions",
+        ops: &[
+            ("inbox", "drive_inbox"),
+            ("ack", "drive_ack"),
+            ("to_actions", "drive_to_actions"),
+        ],
+    },
+    Family {
+        name: "context",
+        summary: "Working context — save and load session context, observe it, read and write MemCard cards",
+        ops: &[
+            ("load", "ctx_load"),
+            ("save", "ctx_save"),
+            ("observe", "context_observe"),
+            ("card_get", "blocks_get"),
+            ("card_set", "blocks_set"),
+        ],
+    },
+    Family {
+        name: "worker",
+        summary: "Worker registry of the action protocol",
+        ops: &[
+            ("register", "worker_register"),
+            ("unregister", "worker_unregister"),
+            ("list", "worker_list"),
+        ],
+    },
+    Family {
+        name: "pattern",
+        summary: "Enforced patterns — learn from failures, recall what applies",
+        ops: &[("learn", "pattern_learn"), ("recall", "pattern_recall")],
+    },
+    Family {
+        name: "workspace",
+        summary: "Projects and sessions",
+        ops: &[
+            ("projects", "project_list"),
+            ("sessions", "session_list"),
+            ("session_summary", "session_summary"),
+        ],
+    },
+    Family {
+        name: "library",
+        summary: "The shared document library — arXiv corpus and imported documents",
+        ops: &[
+            ("search", "library_search"),
+            ("import", "doc_import"),
+            ("list", "doc_list"),
+        ],
+    },
+    Family {
+        name: "space",
+        summary: "Read-only views of the 4D space — statistics, concepts, knowledge relations, graph quality",
+        ops: &[
+            ("stats", "space_stats"),
+            ("concepts", "concepts"),
+            ("relations", "knowledge_relations"),
+            ("kg_quality", "kg_quality"),
+        ],
+    },
+    Family {
+        name: "system",
+        summary: "Governance and diagnostics — enforced rules, bug memory, decisions, dream cycle, feedback, embedding tools, handshake",
+        ops: &[
+            ("rules", "enforced_rules"),
+            ("bug", "bug_memory"),
+            ("decision", "decision_record"),
+            ("dream", "dream_cycle"),
+            ("feedback", "feedback_submit"),
+            ("embedding_diagnostic", "embedding_diagnostic"),
+            ("embedding_migrate", "embedding_migrate"),
+            ("handshake", "epicode_handshake"),
+        ],
+    },
+];
