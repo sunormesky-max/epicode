@@ -2,6 +2,8 @@
 
 This document describes the core HTTP endpoints and MCP tools exposed by the Epicode memory system. For the complete OpenAPI specification, see `backend/docs/openapi.yaml`.
 
+> **MCP catalog (v2.15).** `tools/list` advertises 13 family tools covering the 70 operations: call a family with `operation` plus that operation's params, e.g. `memory(operation="search", query="...")` or `task(operation="start", description, budget_minutes)`. The flat names used throughout this document (`memory_search`, `task_start`, …) are those operations and remain callable; they are no longer listed. `EPICODE_MCP_CATALOG=full` restores the flat listing. See [mcp-protocol.md](mcp-protocol.md) for the family table.
+
 ## Base URL
 
 Online deployments typically expose endpoints under the `/api/v1` public prefix. The Epicode backend itself serves the same endpoints under `/v1` directly; the included Nginx reverse proxy strips `/api` before forwarding traffic. Local deployments may also call the backend directly at `http://localhost:9111` using the `/v1` paths.

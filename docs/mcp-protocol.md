@@ -6,9 +6,35 @@ This document details Epicode's integration with the Model Context Protocol (MCP
 
 The Model Context Protocol (MCP) is a standardized protocol that allows AI agents to discover and invoke tools exposed by external systems. Epicode exposes memory, identity, skill, project, and L0 drive tools. The live `tools/list` response is authoritative; the categories below are representative, not a fixed tool count.
 
+## Tool catalog: 13 family tools, 70 operations
+
+`tools/list` advertises one tool per family. A call names the family and picks the operation with `operation`; every other argument is passed to that operation unchanged, with the schema it always had:
+
+```json
+{"name":"memory","arguments":{"operation":"search","query":"deployment notes","limit":5}}
+```
+
+| Family | Operations |
+|--------|------------|
+| `memory` | create · get · list · search · recall · wander · ask · update · delete · forget · restore · export · improve · propose_actions |
+| `action` | list · planner_status · planner_run · goal_create · goal_prove · goal_list · control · claim · heartbeat · complete · assign · dispatch |
+| `task` | start · check · status · alert · complete |
+| `skill` | get · execute · feedback · auto_extract · sync |
+| `identity` | confirm · step · finalize |
+| `drive` | inbox · ack · to_actions |
+| `context` | load · save · observe · card_get · card_set |
+| `worker` | register · unregister · list |
+| `pattern` | learn · recall |
+| `workspace` | projects · sessions · session_summary |
+| `library` | search · import · list |
+| `space` | stats · concepts · relations · kg_quality |
+| `system` | rules · bug · decision · dream · feedback · embedding_diagnostic · embedding_migrate · handshake |
+
+The flat tool names these map to (`memory_search`, `task_start`, …) stay callable for existing clients but are no longer listed; `EPICODE_MCP_CATALOG=full` restores the flat listing. Each family's `operation` description spells out every operation with its parameters (`*` marks required ones). The description is generated from the registry at startup, so it cannot drift from what the server does. Role gates judge the operation, not the family.
+
 ## Executor Onboarding (start here)
 
-New agents/workers should follow the canonical **Executor Manual** ([`backend/system_skills/epicode_system_manual.md`](../backend/system_skills/epicode_system_manual.md)). The server returns the same text from `epicode_handshake` (`system_skill.content`), `skill_get("epicode-system")` and `GET /api/v1/agent-guide`. In short: `initialize` → `identity_step` ×5 + `identity_finalize` (or `identity_confirm`) → `epicode_handshake(agent_id)` → `ctx_load(project, task)` + `enforced_rules(project)` → work → `session_summary`. A CI test (`manual_rot`) keeps the manual in sync with the live tool catalog.
+New agents/workers should follow the canonical **Executor Manual** ([`backend/system_skills/epicode_system_manual.md`](../backend/system_skills/epicode_system_manual.md)). The server returns the same text from the handshake (`system_skill.content`), `skill_get("epicode-system")` and `GET /api/v1/agent-guide`. In short: `initialize` → `identity(operation="step")` ×5 + `identity(operation="finalize")` (or `confirm`) → `system(operation="handshake", agent_id)` → `context(operation="load", project, task)` + `system(operation="rules", project)` → work → `workspace(operation="session_summary", accomplished, next_steps)`. A CI test (`manual_rot`) keeps the manual in sync with the live tool catalog.
 
 ## Supported MCP Surfaces
 

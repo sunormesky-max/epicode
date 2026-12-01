@@ -1,4 +1,4 @@
-use super::McpHandler;
+use super::{Family, McpHandler, FAMILIES};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MANUAL: &str = "backend/system_skills/epicode_system_manual.md";
@@ -41,6 +41,7 @@ fn manual_files() -> Vec<String> {
 struct Catalog {
     tools: BTreeMap<String, BTreeSet<String>>,
     all_params: BTreeSet<String>,
+    families: BTreeMap<&'static str, &'static Family>,
 }
 
 fn catalog() -> Catalog {
@@ -54,7 +55,49 @@ fn catalog() -> Catalog {
         all_params.extend(props.iter().cloned());
         tools.insert(t["name"].as_str().unwrap().to_string(), props);
     }
-    Catalog { tools, all_params }
+    Catalog {
+        tools,
+        all_params,
+        families: FAMILIES.iter().map(|f| (f.name, f)).collect(),
+    }
+}
+
+/// Value of `name="v"` / `name: "v"` / `name=v` at depth 0 of an argument list.
+fn arg_value(args: &str, name: &str) -> Option<String> {
+    let mut depth = 0i32;
+    let mut quoted = false;
+    let mut cur = String::new();
+    let mut parts = Vec::new();
+    for c in args.chars() {
+        match c {
+            '"' | '\'' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            '(' | '[' | '{' if !quoted => {
+                depth += 1;
+                cur.push(c);
+            }
+            ')' | ']' | '}' if !quoted => {
+                depth -= 1;
+                cur.push(c);
+            }
+            ',' if depth == 0 && !quoted => {
+                parts.push(std::mem::take(&mut cur));
+            }
+            _ => cur.push(c),
+        }
+    }
+    parts.push(cur);
+    parts.iter().find_map(|p| {
+        let p = p.trim();
+        let rest = p.strip_prefix(name)?.trim_start();
+        let rest = rest
+            .strip_prefix('=')
+            .or_else(|| rest.strip_prefix(':'))?
+            .trim();
+        Some(rest.trim_matches(|c| c == '"' || c == '\'').to_string())
+    })
 }
 
 /// Prefixes of the MCP tool families: an identifier with one of these that
@@ -284,7 +327,37 @@ fn check_file(
     let strict = rel == MANUAL;
     let mut bad = Vec::new();
     for (name, args) in references(text) {
-        if let Some(props) = cat.tools.get(&name) {
+        if let Some(family) = cat.families.get(name.as_str()) {
+            // family call: `operation` names the flat tool, the other args belong to it
+            let Some(a) = args else { continue };
+            match arg_value(&a, "operation")
+                .as_deref()
+                .and_then(|op| family.ops.iter().find(|(o, _)| *o == op))
+            {
+                Some((op, flat)) => {
+                    let props = cat
+                        .tools
+                        .get(*flat)
+                        .unwrap_or_else(|| panic!("{flat} missing from the registry"));
+                    for p in arg_names(&a, strict) {
+                        if p != "operation" && !props.contains(&p) {
+                            bad.push(format!(
+                                "{rel}: {name}(operation={op}, {p}) — no such parameter on {flat}"
+                            ));
+                        }
+                    }
+                }
+                None => bad.push(format!(
+                    "{rel}: {name}({a}) — `operation` missing or not one of: {}",
+                    family
+                        .ops
+                        .iter()
+                        .map(|(o, _)| *o)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            }
+        } else if let Some(props) = cat.tools.get(&name) {
             if let Some(a) = args {
                 for p in arg_names(&a, strict) {
                     if !props.contains(&p) {
@@ -368,15 +441,26 @@ fn canonical_manual_covers_catalog_and_version() {
         semver.is_empty(),
         "hard-coded versions in manual: {semver:?}"
     );
-    let missing: Vec<String> = catalog()
-        .tools
-        .keys()
-        .filter(|t| !src.contains(&format!("`{t}`")))
-        .cloned()
+    // The manual is written against the family catalog: every family is named,
+    // and every op it offers appears as a backticked op.
+    let missing_families: Vec<&str> = FAMILIES
+        .iter()
+        .map(|f| f.name)
+        .filter(|f| !src.contains(&format!("`{f}`")) && !src.contains(&format!("{f}(")))
         .collect();
     assert!(
-        missing.is_empty(),
-        "manual checklist misses tools: {missing:?}"
+        missing_families.is_empty(),
+        "manual checklist misses families: {missing_families:?}"
+    );
+    let missing_ops: Vec<String> = FAMILIES
+        .iter()
+        .flat_map(|f| f.ops.iter().map(move |(op, _)| (f.name, *op)))
+        .filter(|(_, op)| !src.contains(&format!("`{op}`")))
+        .map(|(f, op)| format!("{f}.{op}"))
+        .collect();
+    assert!(
+        missing_ops.is_empty(),
+        "manual checklist misses ops: {missing_ops:?}"
     );
     let served = McpHandler::system_manual();
     assert!(!served.contains("{{"), "unsubstituted placeholder");

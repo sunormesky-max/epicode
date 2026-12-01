@@ -117,7 +117,7 @@ impl McpHandler {
     }
 
     pub(in crate::engine::mcp) fn tools_list(&self, id: Option<serde_json::Value>) -> McpResponse {
-        let result = Self::tool_catalog();
+        let result = Self::advertised_catalog(self.catalog_profile);
         McpResponse {
             jsonrpc: "2.0".into(),
             id,
@@ -126,9 +126,10 @@ impl McpHandler {
         }
     }
 
-    /// Number of MCP tools advertised by tools/list.
+    /// Number of MCP tools advertised by tools/list (the compact family
+    /// catalog by default).
     pub fn public_tool_count() -> usize {
-        Self::tool_catalog()["tools"]
+        Self::advertised_catalog(CatalogProfile::from_env())["tools"]
             .as_array()
             .map_or(0, |tools| tools.len())
     }
@@ -164,11 +165,21 @@ impl McpHandler {
             None => return self.error(id, -32602, "missing params"),
         };
 
-        let name = params["name"].as_str().unwrap_or("");
-        let args = params
+        let raw_name = params["name"].as_str().unwrap_or("");
+        let raw_args = params
             .get("arguments")
             .cloned()
             .unwrap_or(serde_json::Value::Null);
+
+        // A family tool (compact catalog) resolves to its legacy tool here, so
+        // the role gate, identity gate, dispatch and the response envelope all
+        // see the operation that actually runs.
+        let (name, args) = match Self::resolve_family_call(raw_name, &raw_args) {
+            Ok(Some((legacy, rest))) => (legacy.to_string(), rest),
+            Ok(None) => (raw_name.to_string(), raw_args),
+            Err(msg) => return self.error(id, -32602, &msg),
+        };
+        let name = name.as_str();
 
         // Subaccount role gate: an unmapped tool is denied until it is explicitly
         // classified above. Owners and local handlers have no role gate.

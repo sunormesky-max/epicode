@@ -1,4 +1,4 @@
-use super::McpHandler;
+use super::{CatalogProfile, McpHandler, FAMILIES};
 use std::collections::BTreeSet;
 
 fn repo_file(rel: &str) -> String {
@@ -85,25 +85,111 @@ fn registry_dispatch_permission_annotation_agree() {
 
 #[test]
 fn schemas_are_well_formed() {
-    for t in McpHandler::tool_catalog()["tools"].as_array().unwrap() {
-        let n = t["name"].as_str().unwrap();
-        let schema = &t["inputSchema"];
-        assert_eq!(schema["type"], "object", "{n}: inputSchema.type");
-        let props = schema["properties"].as_object();
-        for r in schema["required"].as_array().into_iter().flatten() {
-            let r = r.as_str().unwrap();
-            assert!(
-                props.is_some_and(|p| p.contains_key(r)),
-                "{n}: required `{r}` not in properties"
-            );
+    for profile in [CatalogProfile::Full, CatalogProfile::Compact] {
+        for t in McpHandler::advertised_catalog(profile)["tools"]
+            .as_array()
+            .unwrap()
+        {
+            let n = t["name"].as_str().unwrap();
+            let schema = &t["inputSchema"];
+            assert_eq!(schema["type"], "object", "{n}: inputSchema.type");
+            let props = schema["properties"].as_object();
+            for r in schema["required"].as_array().into_iter().flatten() {
+                let r = r.as_str().unwrap();
+                assert!(
+                    props.is_some_and(|p| p.contains_key(r)),
+                    "{n}: required `{r}` not in properties"
+                );
+            }
         }
     }
 }
 
+/// The compact catalog is a pure re-indexing of the flat registry: every flat
+/// tool sits in exactly one family, family names never collide with flat
+/// names, and ops are unique inside a family.
+#[test]
+fn families_partition_the_registry() {
+    let full = names(&McpHandler::tool_catalog());
+    let family_names: BTreeSet<&str> = FAMILIES.iter().map(|f| f.name).collect();
+    assert_eq!(family_names.len(), FAMILIES.len(), "duplicate family names");
+    let mut covered: BTreeSet<&str> = BTreeSet::new();
+    for family in FAMILIES {
+        let mut ops = BTreeSet::new();
+        for (op, legacy) in family.ops {
+            assert!(
+                full.iter().any(|t| t == legacy),
+                "family {} op {op}: unknown tool {legacy}",
+                family.name
+            );
+            assert!(
+                !family_names.contains(legacy),
+                "family {} collides with the flat tool {legacy}",
+                family.name
+            );
+            assert!(covered.insert(legacy), "{legacy} sits in two families");
+            assert!(ops.insert(op), "family {}: duplicate op {op}", family.name);
+        }
+    }
+    let missing: Vec<_> = full
+        .iter()
+        .filter(|t| !covered.contains(t.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "flat tools without a family: {missing:?}"
+    );
+    // the selector key must stay free: no flat tool may take an `operation`
+    for t in McpHandler::tool_catalog()["tools"].as_array().unwrap() {
+        assert!(
+            t["inputSchema"]["properties"].get("operation").is_none(),
+            "{} takes an `operation` param, which the family selector reserves",
+            t["name"]
+        );
+    }
+}
+
+#[test]
+fn family_calls_resolve_to_the_flat_tools() {
+    let (legacy, rest) = McpHandler::resolve_family_call(
+        "memory",
+        &serde_json::json!({ "operation": "search", "query": "x", "limit": 3 }),
+    )
+    .unwrap()
+    .expect("memory is a family");
+    assert_eq!(legacy, "memory_search");
+    assert_eq!(rest, serde_json::json!({ "query": "x", "limit": 3 }));
+    assert!(
+        McpHandler::resolve_family_call("memory_search", &serde_json::json!({}))
+            .unwrap()
+            .is_none()
+    );
+    // action_control brings its own `op` — the selector must not shadow it
+    let (legacy, rest) = McpHandler::resolve_family_call(
+        "action",
+        &serde_json::json!({ "operation": "control", "action_id": 1, "op": "pause" }),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(legacy, "action_control");
+    assert_eq!(rest, serde_json::json!({ "action_id": 1, "op": "pause" }));
+    let err = McpHandler::resolve_family_call("memory", &serde_json::json!({ "query": "x" }))
+        .unwrap_err();
+    assert!(err.contains("`operation` is required"), "{err}");
+    let err = McpHandler::resolve_family_call("task", &serde_json::json!({ "operation": "nope" }))
+        .unwrap_err();
+    assert!(err.contains("unknown operation `nope`"), "{err}");
+}
+
 #[test]
 fn advertised_catalog_matches_registry() {
-    let public = names(&McpHandler::tool_catalog());
+    // what clients see: the compact family catalog
+    let public = names(&McpHandler::advertised_catalog(CatalogProfile::Compact));
     assert_eq!(McpHandler::public_tool_count(), public.len());
+    assert!(
+        public.len() < names(&McpHandler::tool_catalog()).len(),
+        "the default listing must be the compact one"
+    );
 
     let disc: serde_json::Value =
         serde_json::from_str(&repo_file(".well-known/mcp/discovery.json")).expect("discovery.json");
@@ -114,7 +200,7 @@ fn advertised_catalog_matches_registry() {
     );
     // Full-object equality: descriptions, input schemas (params/defaults/enums)
     // and annotations must match too — names alone let schemas drift.
-    let live = McpHandler::tool_catalog();
+    let live = McpHandler::advertised_catalog(CatalogProfile::Compact);
     for (d, l) in disc["tools"]
         .as_array()
         .unwrap()
@@ -180,7 +266,7 @@ fn regenerate_discovery_manifest() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.well-known/mcp/discovery.json");
     let mut disc: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    disc["tools"] = McpHandler::tool_catalog()["tools"]
+    disc["tools"] = McpHandler::advertised_catalog(CatalogProfile::Compact)["tools"]
         .as_array()
         .unwrap()
         .iter()
