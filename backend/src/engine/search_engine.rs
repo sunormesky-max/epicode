@@ -919,7 +919,17 @@ fn search_space4(
         return Ok(Vec::new());
     }
     let now = chrono::Utc::now().timestamp();
-    let hits = mirror.search_labels(&q_labels, now, k);
+    // A time-anchored request slices the space at its own `as_of`: the era
+    // proximity of the seeds is measured against the moment the question is
+    // about, and cells that did not exist yet stay out of the slice. Slicing
+    // at "now" and filtering afterwards threw that away (and emptied most
+    // historical queries) — the 109 real S1 queries overlapped the shadow
+    // engine's ranking on 2.15 of their top 5 until this was fixed.
+    let as_of = filters
+        .and_then(|f| f.as_of)
+        .filter(|t| *t > 0)
+        .unwrap_or(now);
+    let hits = mirror.search_labels(&q_labels, as_of, k);
     let now_filter = now;
     let mut out: Vec<ScoredWithMatch> = Vec::with_capacity(hits.len());
     for (id, score) in hits {

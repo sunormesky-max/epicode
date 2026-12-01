@@ -1787,6 +1787,66 @@ mod space4_live_tests {
     }
 
     #[test]
+    fn space4_slices_the_space_at_the_requests_as_of() {
+        // the mirror's anchor is 2026-01-01; three notes on one label in
+        // different eras, all valid today
+        let (_space, gateway, mirror) = live_gateway();
+        mirror.set_live(true);
+        let (t0, day) = (1_767_225_600_i64, 86_400_i64);
+        let early = gateway
+            .create_memory_with_time(
+                "deployment notes written early",
+                vec!["deploy".into()],
+                t0 + 10 * day,
+            )
+            .unwrap()
+            .id;
+        let mid = gateway
+            .create_memory_with_time(
+                "deployment notes written mid-year",
+                vec!["deploy".into()],
+                t0 + 100 * day,
+            )
+            .unwrap()
+            .id;
+        let late = gateway
+            .create_memory_with_time(
+                "deployment notes written much later",
+                vec!["deploy".into()],
+                t0 + 300 * day,
+            )
+            .unwrap()
+            .id;
+        let search_at = |as_of: i64| {
+            gateway
+                .search_filtered_with_mode(
+                    "deploy",
+                    5,
+                    Some(&SearchFilters {
+                        mode: SearchMode::Space4,
+                        as_of: Some(as_of),
+                        ..Default::default()
+                    }),
+                )
+                .unwrap()
+        };
+        // anchored just after the early note: era proximity puts it first,
+        // the mid note (valid then, a different era) behind, the late note
+        // (not yet born) out. Slicing at "now" instead would rank mid first.
+        let hits = search_at(t0 + 12 * day);
+        assert_eq!(
+            hits.iter().map(|h| h.0).collect::<Vec<_>>(),
+            vec![early, mid],
+            "{hits:?}"
+        );
+        assert_eq!(hits[0].4, vec!["space4"]);
+        // anchored near the late note: it is the era-proximate seed now
+        let hits = search_at(t0 + 301 * day);
+        assert_eq!(hits[0].0, late, "{hits:?}");
+        assert!(hits.iter().any(|h| h.0 == early), "{hits:?}");
+    }
+
+    #[test]
     fn relabel_and_removal_follow_the_record_into_the_mirror() {
         let (space, gateway, mirror) = live_gateway();
         mirror.set_live(true);
