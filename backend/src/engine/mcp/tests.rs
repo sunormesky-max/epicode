@@ -234,8 +234,13 @@ fn mcp_tools_list_is_the_family_catalog_by_default() {
     let op = &memory["inputSchema"]["properties"]["operation"];
     assert_eq!(op["enum"].as_array().unwrap().len(), 14);
     let op_text = op["description"].as_str().unwrap();
-    assert!(op_text.contains("`search` → memory_search"), "{op_text}");
-    assert!(op_text.contains("Params: query*, limit"), "{op_text}");
+    let search_line = op_text
+        .lines()
+        .find(|l| l.starts_with("- `search` → memory_search"))
+        .unwrap_or_default();
+    assert!(search_line.contains("Params: "), "{op_text}");
+    assert!(search_line.contains(" query*"), "{search_line}");
+    assert!(search_line.contains(" mode,"), "{search_line}");
     assert_eq!(
         memory["inputSchema"]["required"],
         serde_json::json!(["operation"])
