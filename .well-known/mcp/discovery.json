@@ -372,7 +372,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Search personal memories and inspect ranked evidence with tier and retrieval provenance. Use memory_recall for associative context or memory_ask for a synthesized answer. Supports pagination and exact, semantic, graph, auto, fusion, and space4 modes.",
+      "description": "Search personal memories and inspect ranked evidence with tier and retrieval provenance. Use memory_recall for associative context or memory_ask for a synthesized answer. Supports pagination and default, hybrid, exact, semantic, graph, auto, fusion, and space4 modes.",
       "inputSchema": {
         "properties": {
           "as_of": {
@@ -395,9 +395,10 @@
             "type": "number"
           },
           "mode": {
-            "default": "hybrid",
-            "description": "Search mode: hybrid (vector+BM25 blend), exact (pure BM25 for identifiers and known phrases), semantic (vector similarity), graph (hybrid-search seeds expanded/reranked with knowledge-graph PPR), auto (routes temporal/aggregation queries to graph and other queries to semantic), fusion (reciprocal-rank fusion of semantic and graph results), space4 (4D geometric retrieval: text→label bridge, era-proximal seeds, spatial PPR over the vertex-sharing graph; requires the space4 grey dial, falls back to hybrid when off).",
+            "default": "default",
+            "description": "Search mode. default (also when omitted): the account default — on 4D-enabled accounts (v2.15+) space4 ranks and hybrid only backfills the tail, otherwise hybrid. hybrid (vector+BM25 blend with the rerank/boost pipeline), exact (pure BM25 for identifiers and known phrases), semantic (vector similarity), graph (hybrid-search seeds expanded/reranked with knowledge-graph PPR), auto (routes temporal/aggregation queries to graph and other queries to semantic), fusion (reciprocal-rank fusion of semantic and graph results), space4 (pure 4D geometric retrieval: text→label bridge, era-proximal seeds, spatial PPR over the vertex-sharing graph; empty when the query bridges to no label; hybrid when 4D is off for the account).",
             "enum": [
+              "default",
               "hybrid",
               "exact",
               "semantic",
@@ -501,17 +502,22 @@
           "depth": {
             "default": "medium",
             "description": "Association tier: shallow=3 hops τ0.1 (convergent), medium=8 hops τ0.4, deep=16 hops τ0.7 (divergent), free=agent-chosen steps (default 24, max 64) τ0.8.",
-            "enum": ["shallow", "medium", "deep", "free"],
+            "enum": [
+              "shallow",
+              "medium",
+              "deep",
+              "free"
+            ],
             "type": "string"
           },
-          "far_jumps": {
-            "description": "Spectral far-jump budget: when local edges exhaust, project the current node onto SR grid codes and teleport to a distant unvisited region (chain edge type 'FarJump'). Tier defaults: shallow 0 / medium 1 / deep 2 / free 2.",
+          "era_jumps": {
+            "description": "Era-jump budget: when local edges exhaust, jump directly to an unvisited same-topic memory exactly one time band away (Δw≈±1) — no graph edge required (edge type 'EraJump'). Tier default: 2 for era strategy, 0 otherwise.",
             "maximum": 4,
             "minimum": 0,
             "type": "integer"
           },
-          "era_jumps": {
-            "description": "Era-jump budget: when local edges exhaust, jump directly to an unvisited same-topic memory exactly one time band away (Δw≈±1) — no graph edge required (edge type 'EraJump'). Tier default: 2 for era strategy, 0 otherwise.",
+          "far_jumps": {
+            "description": "Spectral far-jump budget: when local edges exhaust, project the current node onto SR grid codes and teleport to a distant unvisited region (chain edge type 'FarJump'). Tier defaults: shallow 0 / medium 1 / deep 2 / free 2.",
             "maximum": 4,
             "minimum": 0,
             "type": "integer"
@@ -537,7 +543,13 @@
           "strategy": {
             "default": "strongest",
             "description": "What counts as 'interesting' next: strongest edge, novel cold memories (low access count = surprise), temporal timeline (Precedes), contradiction tension (Contradicts), or era-depth (each hop prefers moving exactly one log2 time band, Δw≈±1 — walking the geological strata of a topic).",
-            "enum": ["strongest", "novel", "temporal", "contradict", "era"],
+            "enum": [
+              "strongest",
+              "novel",
+              "temporal",
+              "contradict",
+              "era"
+            ],
             "type": "string"
           },
           "temperature": {
