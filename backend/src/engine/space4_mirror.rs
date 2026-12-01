@@ -293,7 +293,7 @@ impl Space4Mirror {
                 // lazy anchoring — t0 = now keeps w ≈ 0 until then.
                 chrono::Utc::now().timestamp()
             });
-        let mut mirror = Self::build(space, kappa, t0);
+        let mirror = Self::build(space, kappa, t0);
         mirror.set_live(enabled == "live");
         tracing::info!(
             "[S4-mirror] dial={} ({} channel)",

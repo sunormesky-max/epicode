@@ -1709,7 +1709,7 @@ mod port_reservation_tests {
 #[cfg(test)]
 mod space4_live_tests {
     use super::*;
-    use crate::engine::search_engine::SearchMode;
+    use crate::engine::search_engine::{SearchFilters, SearchMode};
     use crate::engine::space4_mirror::Space4Mirror;
 
     fn live_gateway() -> (Arc<Space>, GatewayCenter, Arc<Space4Mirror>) {
@@ -1723,7 +1723,7 @@ mod space4_live_tests {
     fn default_search(
         gateway: &GatewayCenter,
         query: &str,
-    ) -> Vec<super::super::search_engine::ScoredWithMatch> {
+    ) -> Vec<crate::engine::search_engine::ScoredWithMatch> {
         gateway.search_filtered_with_mode(query, 5, None).unwrap()
     }
 
@@ -1758,18 +1758,29 @@ mod space4_live_tests {
         assert!(hits.iter().all(|h| h.4 == vec!["hybrid"]), "{hits:?}");
 
         // explicit modes are still honoured next to the live default
-        let mut f = super::super::search_engine::SearchFilters::default();
-        f.mode = SearchMode::Space4;
         let pure = gateway
-            .search_filtered_with_mode("proxy", 5, Some(&f))
+            .search_filtered_with_mode(
+                "proxy",
+                5,
+                Some(&SearchFilters {
+                    mode: SearchMode::Space4,
+                    ..Default::default()
+                }),
+            )
             .unwrap();
         assert!(
             pure.is_empty(),
             "pure space4 is empty when nothing bridges: {pure:?}"
         );
-        f.mode = SearchMode::Hybrid;
         let hybrid = gateway
-            .search_filtered_with_mode("rust", 5, Some(&f))
+            .search_filtered_with_mode(
+                "rust",
+                5,
+                Some(&SearchFilters {
+                    mode: SearchMode::Hybrid,
+                    ..Default::default()
+                }),
+            )
             .unwrap();
         assert!(hybrid.iter().all(|h| h.4.is_empty()));
         drop(space);
@@ -1777,7 +1788,7 @@ mod space4_live_tests {
 
     #[test]
     fn relabel_and_removal_follow_the_record_into_the_mirror() {
-        let (_space, gateway, mirror) = live_gateway();
+        let (space, gateway, mirror) = live_gateway();
         mirror.set_live(true);
         let id = gateway
             .create_memory("deployment notes for the exporter", vec!["rust".into()])
@@ -1805,6 +1816,8 @@ mod space4_live_tests {
             "old label only reaches it through hybrid backfill: {hits:?}"
         );
 
+        // the caller owns the record (space), the hook owns the indexes and the mirror
+        space.remove_tetrahedron(id).unwrap();
         gateway.on_tetra_removed(id, &["python".to_string()]);
         let hits = default_search(&gateway, "python");
         assert!(hits.iter().all(|h| h.0 != id), "{hits:?}");
