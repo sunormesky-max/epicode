@@ -57,7 +57,7 @@ Epicode 是一个开源的智能体记忆服务。检索走 BM25 加 HNSW。记�
 git clone https://github.com/sunormesky-max/epicode.git
 cd epicode/deploy
 cp .env.example .env
-# 编辑 .env，填入 DEEPSEEK_API_KEY 和其他密钥
+# 编辑 .env，填入 LLM_API_KEY 和其他密钥
 docker compose up --build -d
 ```
 
@@ -135,7 +135,7 @@ cargo test --all-targets
 ```bash
 cd deploy
 cp .env.example .env
-# 填写 DEEPSEEK_API_KEY、EPICODE_ADMIN_KEY、EPICODE_MASTER_KEY
+# 填写 LLM_API_KEY、EPICODE_ADMIN_KEY、EPICODE_MASTER_KEY
 docker compose up --build -d
 ```
 
