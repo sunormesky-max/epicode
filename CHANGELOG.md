@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.0](https://github.com/sunormesky-max/epicode/compare/v2.14.0...v2.15.0) (2026-12-01)
+
+
+### Features
+
+* **mcp:** 13 family tools over the 70 flat tools as the listed catalog ([#412](https://github.com/sunormesky-max/epicode/issues/412)) ([4ff03a9](https://github.com/sunormesky-max/epicode/commit/4ff03a949538d1ea33288ea4898e6432e0e82d64))
+* **search:** 4D live profile - space4 as the account default with hybrid backfill ([#398](https://github.com/sunormesky-max/epicode/issues/398)) ([#411](https://github.com/sunormesky-max/epicode/issues/411)) ([b49ccf6](https://github.com/sunormesky-max/epicode/commit/b49ccf651b1120ff45efcaf718ddaf744ef81ce9))
+
 ## [2.14.0](https://github.com/sunormesky-max/epicode/compare/v2.13.1...v2.14.0) (2026-12-01)
 
 
