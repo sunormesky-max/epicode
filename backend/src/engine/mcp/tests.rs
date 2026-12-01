@@ -221,8 +221,8 @@ fn mcp_tools_list_is_the_family_catalog_by_default() {
         "family names never collide with flat tools"
     );
     // a fraction of the registry it replaces — that is the point
-    let compact_bytes = serde_json::to_vec(&tools).len();
-    let flat_bytes = serde_json::to_vec(&flat).len();
+    let compact_bytes = serde_json::to_vec(&tools).unwrap().len();
+    let flat_bytes = serde_json::to_vec(&flat).unwrap().len();
     assert!(
         compact_bytes * 3 < flat_bytes,
         "{compact_bytes} vs {flat_bytes}"
@@ -266,10 +266,11 @@ fn family_calls_run_the_flat_tool_and_gates_see_the_operation() {
         "memory",
         serde_json::json!({ "operation": "create", "content": "a family call creates a memory",
                             "labels": ["family"] }),
-    );
+    )
+    .result
+    .unwrap();
     assert_eq!(
-        created.result.unwrap()["structuredContent"]["protocol"]["tool"],
-        "memory_create",
+        created["structuredContent"]["protocol"]["tool"], "memory_create",
         "{created:?}"
     );
     let via_family = call(
@@ -315,8 +316,10 @@ fn family_calls_run_the_flat_tool_and_gates_see_the_operation() {
         &viewer,
         "memory",
         serde_json::json!({ "operation": "create", "content": "not yours", "labels": ["x"] }),
-    );
-    assert_eq!(denied.result.unwrap()["isError"], true, "{denied:?}");
+    )
+    .result
+    .unwrap();
+    assert_eq!(denied["isError"], true, "{denied:?}");
     let allowed = call(
         &viewer,
         "space",

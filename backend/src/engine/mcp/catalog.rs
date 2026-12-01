@@ -925,8 +925,9 @@ impl McpHandler {
         for family in FAMILIES {
             let mut op_lines = Vec::new();
             let mut enum_values = Vec::new();
-            // param name → (ops sharing one schema, schema)
-            let mut params: BTreeMap<String, Vec<(String, serde_json::Value)>> = BTreeMap::new();
+            // param name → groups of (ops sharing one schema, schema)
+            let mut params: BTreeMap<String, Vec<(Vec<String>, serde_json::Value)>> =
+                BTreeMap::new();
             let mut read_only = true;
             let mut idempotent = true;
             let mut destructive = false;
@@ -949,7 +950,7 @@ impl McpHandler {
                     let slot = params.entry(name.clone()).or_default();
                     match slot.iter_mut().find(|(_, s)| s == schema) {
                         Some(entry) => entry.0.push(op.to_string()),
-                        None => slot.push((op.to_string(), schema.clone())),
+                        None => slot.push((vec![op.to_string()], schema.clone())),
                     }
                     names.push(if required.contains(&name.as_str()) {
                         format!("{name}*")
