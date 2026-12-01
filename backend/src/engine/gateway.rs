@@ -1817,11 +1817,11 @@ mod space4_live_tests {
             )
             .unwrap()
             .id;
-        let search_at = |as_of: i64| {
+        let search_at = |as_of: i64, k: usize| {
             gateway
                 .search_filtered_with_mode(
                     "deploy",
-                    5,
+                    k,
                     Some(&SearchFilters {
                         mode: SearchMode::Space4,
                         as_of: Some(as_of),
@@ -1830,20 +1830,22 @@ mod space4_live_tests {
                 )
                 .unwrap()
         };
-        // anchored just after the early note: era proximity puts it first,
-        // the mid note (valid then, a different era) behind, the late note
-        // (not yet born) out. Slicing at "now" instead would rank mid first.
-        let hits = search_at(t0 + 12 * day);
+        // anchored just after the early note, room for one: only that note
+        // existed then, so it is the hit. Slicing at "now" instead would rank
+        // the late note first and the as_of filter would leave nothing.
+        let hits = search_at(t0 + 12 * day, 1);
         assert_eq!(
             hits.iter().map(|h| h.0).collect::<Vec<_>>(),
-            vec![early, mid],
+            vec![early],
             "{hits:?}"
         );
         assert_eq!(hits[0].4, vec!["space4"]);
-        // anchored near the late note: it is the era-proximate seed now
-        let hits = search_at(t0 + 301 * day);
+        // anchored near the late note: it is the era-proximate seed now, and
+        // the two older notes are still in the slice, behind it
+        let hits = search_at(t0 + 301 * day, 5);
         assert_eq!(hits[0].0, late, "{hits:?}");
         assert!(hits.iter().any(|h| h.0 == early), "{hits:?}");
+        assert!(hits.iter().any(|h| h.0 == mid), "{hits:?}");
     }
 
     #[test]
