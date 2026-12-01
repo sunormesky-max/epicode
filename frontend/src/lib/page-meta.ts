@@ -22,7 +22,7 @@ const HOME: PageMeta = {
   },
   en: {
     title: 'Epicode — AI Memory Operating System',
-    description: 'Give AI an unforgettable memory: persistent memory, semantic search, knowledge graph, dual-loop cognition and skill exchange, via REST API and 13 MCP tools (70 operations).',
+    description: 'Give AI an unforgettable memory: 4D semantic search, knowledge graph, dual-loop cognition and skills, via REST API and 13 MCP tools (70 operations).',
   },
 };
 
