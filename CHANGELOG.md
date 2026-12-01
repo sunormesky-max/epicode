@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.1](https://github.com/sunormesky-max/epicode/compare/v2.15.0...v2.15.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **search:** space4 slices the space at the request's as_of, not at now ([#414](https://github.com/sunormesky-max/epicode/issues/414)) ([8c53af5](https://github.com/sunormesky-max/epicode/commit/8c53af5905ff640078a984fe1f8c64811b1ab8c2))
+
 ## [2.15.0](https://github.com/sunormesky-max/epicode/compare/v2.14.0...v2.15.0) (2026-12-01)
 
 
