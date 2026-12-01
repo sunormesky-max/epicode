@@ -27,6 +27,28 @@
 
 Epicode is an open-source memory service for AI agents. Retrieval is BM25 plus HNSW. Memories also have a tetrahedral placement used for clustering and visualization, a knowledge graph, validity windows, and an MCP endpoint for cross-session recall. Placement is not the retrieval index.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/landing.webp" alt="Epicode landing page — give AI an unforgettable memory" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.webp" alt="Workspace overview: memory count, clusters, knowledge graph and 30-day growth" width="49%" />
+  <img src="docs/screenshots/quickstart.webp" alt="Quick start guide: register, store a memory and search" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/api-reference.webp" alt="API reference: searchable REST endpoint catalog" width="49%" />
+  <img src="docs/screenshots/smrp.webp" alt="SMRP protocol: structured memory response protocol" width="49%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/l0-active-inference.webp" alt="L0 active inference: memory-driven agency in three pillars" width="49%" />
+</p>
+
+<p align="center"><sub>Screenshots of the live service at <a href="https://epicode.cn">epicode.cn</a>.</sub></p>
+
 ## Quick Start
 
 The fastest way to run Epicode locally is with Docker Compose:

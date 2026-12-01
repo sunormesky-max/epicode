@@ -1,0 +1,7 @@
+# Image assets are binary: never apply line-ending conversion or text diff.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
