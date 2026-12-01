@@ -399,6 +399,38 @@ impl SchedulerCenter {
         }
     }
 
+    /// 突破4 (#1189): 空结果沉淀 knowledge-gap 记忆, 下次相关检索时浮现提示知识空白。
+    /// 限流靠 content_hash 去重(相同 query 不重复创建)。
+    /// L1加固: 垃圾查询防护 —— 无CJK+无空格分词+长单块(密文/编码碎片)只记日志不入库,
+    /// 防客户端用垃圾查询批量制造knowledge-gap污染(实测教训: 密文查询会变成待学习条目)。
+    pub(in crate::engine::scheduler) fn record_knowledge_gap(&self, query: &str) {
+        if query.trim().is_empty() || query.len() >= 200 {
+            return;
+        }
+        let han = query
+            .chars()
+            .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
+            .count();
+        let words = query.split_whitespace().count();
+        let garbage = han == 0 && words <= 1 && query.chars().count() > 40;
+        if garbage {
+            tracing::warn!(
+                "[Search] knowledge-gap suppressed (garbage-like, len={}): {:?}",
+                query.chars().count(),
+                query.chars().take(12).collect::<String>()
+            );
+            return;
+        }
+        let gap_content = format!("[knowledge-gap] 待学习：{}", query);
+        let gap_labels = vec!["knowledge-gap".to_string(), "system".to_string()];
+        // 同步创建(低频:仅搜索完全无结果时触发)
+        let _ = self.gateway.create_memory(&gap_content, gap_labels);
+        tracing::info!(
+            "[Search] knowledge-gap recorded: {}",
+            query.chars().take(60).collect::<String>()
+        );
+    }
+
     pub fn api_search(
         &self,
         query: &str,
@@ -441,6 +473,38 @@ impl SchedulerCenter {
 
         // Phase 1 检索可信度重建: exact 模式走专用通道, 短路语义展开 + rerank + KG 扩展
         let mode = filters.map(|f| f.mode).unwrap_or_default();
+        // M10 (#398): 4D 通道——显式 `space4`, 以及档位为 live 时的账号默认。
+        // 4D 排序原样返回(S1 判决量的就是这个排序), 不经 Hybrid 的 rerank/boost 管线;
+        // 默认档不足 k 条由 Hybrid 回填尾部(见 search_engine::search_account_default)。
+        if mode == crate::engine::search_engine::SearchMode::Space4
+            || (mode == crate::engine::search_engine::SearchMode::Default
+                && self.gateway.space4_live())
+        {
+            let scored = self
+                .gateway
+                .search_filtered_with_mode(query, limit * 3, filters)?;
+            let (mut results, matched_by_map) = split_scored(scored);
+            // 与其他通道一致的治理硬过滤: 失效/隔离记忆默认不可见
+            results.retain(|(_, _, _, payload)| {
+                payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
+            });
+            if let Some(f) = filters {
+                results.retain(|(_, _, _, payload)| {
+                    crate::engine::search_engine::passes_filters_pub(payload, f)
+                });
+            }
+            results.truncate(limit);
+            // 默认档空结果与 Hybrid 一样沉淀 knowledge-gap; 显式 space4 的空结果是
+            // 纯 4D 语义(标签桥不到), 不记录。
+            if mode == crate::engine::search_engine::SearchMode::Default && results.is_empty() {
+                self.record_knowledge_gap(query);
+            }
+            let notes = SearchScoreNotes {
+                matched_by_map,
+                ..Default::default()
+            };
+            return Ok((results, notes));
+        }
         if mode == crate::engine::search_engine::SearchMode::Exact {
             // exact: 用原始 query, 不做 expand_query(否则精确 token 被同义词稀释)
             let scored = self
@@ -648,31 +712,8 @@ impl SchedulerCenter {
         // 搜索结果为空或极低质量时，自动记录一条 knowledge-gap 记忆。
         // 下次相关检索时，knowledge-gap 记忆会浮现，提示"这里存在知识空白"。
         // 设计来自大卫#1189。限流：靠 content_hash 去重(相同 query 不重复创建)。
-        if results.is_empty() && !query.trim().is_empty() && query.len() < 200 {
-            // L1加固: 垃圾查询防护 — 无CJK+无空格分词+长单块(密文/编码碎片)只记日志不入库,
-            // 防客户端用垃圾查询批量制造knowledge-gap污染(实测教训: 密文查询会变成待学习条目)
-            let han = query
-                .chars()
-                .filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c))
-                .count();
-            let words = query.split_whitespace().count();
-            let garbage = han == 0 && words <= 1 && query.chars().count() > 40;
-            if garbage {
-                tracing::warn!(
-                    "[Search] knowledge-gap suppressed (garbage-like, len={}): {:?}",
-                    query.chars().count(),
-                    query.chars().take(12).collect::<String>()
-                );
-            } else {
-                let gap_content = format!("[knowledge-gap] 待学习：{}", query);
-                let gap_labels = vec!["knowledge-gap".to_string(), "system".to_string()];
-                // 同步创建(低频:仅搜索完全无结果时触发)
-                let _ = self.gateway.create_memory(&gap_content, gap_labels);
-                tracing::info!(
-                    "[Search] knowledge-gap recorded: {}",
-                    query.chars().take(60).collect::<String>()
-                );
-            }
+        if results.is_empty() {
+            self.record_knowledge_gap(query);
         }
 
         // 骨架硬化：access_count 更新改为内存缓冲，不阻塞搜索热路径
@@ -1344,4 +1385,24 @@ impl SchedulerCenter {
         self.persist_tetra(id);
         Ok(())
     }
+}
+
+/// 5 元组(含 matched_by) → 调度层的 4 元组结果 + 逐条命中来源表。
+#[allow(clippy::type_complexity)]
+fn split_scored(
+    scored: Vec<crate::engine::search_engine::ScoredWithMatch>,
+) -> (
+    Vec<(TetraId, f64, f64, MemoryPayload)>,
+    std::collections::HashMap<TetraId, Vec<String>>,
+) {
+    let mut results: Vec<(TetraId, f64, f64, MemoryPayload)> = Vec::with_capacity(scored.len());
+    let mut matched_by_map: std::collections::HashMap<TetraId, Vec<String>> =
+        std::collections::HashMap::new();
+    for (id, sim, mass, payload, matched_by) in scored {
+        if !matched_by.is_empty() {
+            matched_by_map.insert(id, matched_by.iter().map(|s| s.to_string()).collect());
+        }
+        results.push((id, sim, mass, payload));
+    }
+    (results, matched_by_map)
 }

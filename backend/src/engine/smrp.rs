@@ -114,6 +114,7 @@ pub fn search_sources(mode: SearchMode, matched_by: Option<&[String]>) -> Vec<&'
                 "temporal" => Some("temporal"),
                 "rerank" => Some("rerank"),
                 "reasoning" => Some("reasoning"),
+                "space4" => Some("space4"),
                 _ => None,
             };
             if let Some(canonical) = canonical {
@@ -129,7 +130,7 @@ pub fn search_sources(mode: SearchMode, matched_by: Option<&[String]>) -> Vec<&'
 
     match mode {
         SearchMode::Exact => vec!["bm25"],
-        SearchMode::Hybrid => vec!["hybrid"],
+        SearchMode::Hybrid | SearchMode::Default => vec!["hybrid"],
         SearchMode::Semantic => vec!["vector"],
         SearchMode::Space4 => vec!["space4"],
         SearchMode::Graph | SearchMode::Auto | SearchMode::Fusion => Vec::new(),
@@ -140,6 +141,9 @@ pub fn search_score_base(mode: SearchMode) -> &'static str {
     match mode {
         SearchMode::Exact => "bm25_exact (no vector, no rerank)",
         SearchMode::Hybrid => "hybrid_vector_similarity + bm25 + intent_rerank",
+        SearchMode::Default => {
+            "account_default (live 4D: space4 ranking with hybrid backfill; otherwise hybrid)"
+        }
         SearchMode::Semantic => "vector_similarity",
         SearchMode::Graph => "graph_mode (hybrid seeds + available knowledge_graph_ppr)",
         SearchMode::Auto => "auto_routed_semantic_or_graph_mode",

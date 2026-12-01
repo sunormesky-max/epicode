@@ -241,8 +241,11 @@ pub struct SearchCtx<'a> {
 /// Phase 1 检索可信度重建:搜索模式控制评分通道
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchMode {
-    /// 默认: 向量 + BM25 混合(现有行为, 向后兼容)
+    /// 账号默认(请求未指定 mode)。M10 (#398): 4D 档位为 `live` 时由 space4 通道排序、
+    /// Hybrid 只回填尾部(召回下限与 4D 出现前相同); 档位为 mirror/off 时即 Hybrid。
     #[default]
+    Default,
+    /// 向量 + BM25 混合(显式指定时的行为, 向后兼容)
     Hybrid,
     /// 纯 BM25×10, alias 置顶, 不向量回填, 短路语义展开与 rerank
     /// 用于精确 token 检索: 搜索结构化标识符/自身内容/已知短语
@@ -257,8 +260,9 @@ pub enum SearchMode {
     /// 规则路由失败(55.0%)后的正确答案——不预测类型, 直接取两模式之长
     Fusion,
     /// S4 M6 (#398): 4D 几何检索——文本→标签桥 → as_of 切片 → era 邻近种子
-    /// → 空间 PPR(顶点共享图) → 融合。需要 space4_enabled="mirror" 灰度档;
-    /// 未开启时退回 Hybrid。S1 判决: n=1000 多种子 5/5 显著优于生产 (#369)。
+    /// → 空间 PPR(顶点共享图) → 融合。需要 space4_enabled 为 mirror 或 live;
+    /// 未开启时退回 Hybrid, 标签桥为空时返回空(显式模式的纯语义)。
+    /// S1 判决: n=1000 多种子 5/5 显著优于生产 (#369)。
     Space4,
 }
 
@@ -272,6 +276,7 @@ impl SearchMode {
             "auto" => SearchMode::Auto,
             "fusion" => SearchMode::Fusion,
             "space4" => SearchMode::Space4,
+            "default" => SearchMode::Default,
             _ => SearchMode::Hybrid,
         }
     }
@@ -364,7 +369,7 @@ pub struct SearchFilters {
     pub since_ts: Option<i64>,
     pub until_ts: Option<i64>,
     pub project: Option<String>,
-    /// Phase 1: 搜索模式(默认 Hybrid 向后兼容)
+    /// Phase 1: 搜索模式(默认 SearchMode::Default = 账号默认, 见 SearchMode)
     pub mode: SearchMode,
     /// Phase 1: 严格过滤模式 — 只返回精确匹配过滤条件的结果, 不做语义回填
     pub strict_filter: bool,
@@ -827,20 +832,73 @@ pub fn search_with_mode(
                 search_semantic(ctx, query, k, vector, filters)
             }
         }
-        SearchMode::Hybrid => {
-            let results = search(ctx, query, k, vector, filters)?;
-            Ok(results
-                .into_iter()
-                .map(|(id, s, m, p)| (id, s, m, p, Vec::new()))
-                .collect())
-        }
+        SearchMode::Hybrid => search_hybrid_scored(ctx, query, k, vector, filters),
+        SearchMode::Default => search_account_default(ctx, query, k, vector, filters),
         SearchMode::Space4 => search_space4(ctx, query, k, filters),
     }
 }
 
+/// Hybrid 的 5 元组投影(不带 matched_by: 来源由 SMRP 按模式给出)。
+fn search_hybrid_scored(
+    ctx: &SearchCtx,
+    query: &str,
+    k: usize,
+    vector: Option<&crate::engine::vector::VectorLayer>,
+    filters: Option<&SearchFilters>,
+) -> Result<Vec<ScoredWithMatch>, String> {
+    let results = search(ctx, query, k, vector, filters)?;
+    Ok(results
+        .into_iter()
+        .map(|(id, s, m, p)| (id, s, m, p, Vec::new()))
+        .collect())
+}
+
+/// M10 (#398): 账号默认通道。4D 档位为 `live` 时先走 space4 排序, 不足 k 条
+/// (标签桥不到、或 4D 切片里本就少) 再由 Hybrid 回填尾部——召回下限与 4D 出现前
+/// 完全一致; 档位为 mirror/off 时就是原来的 Hybrid。
+fn search_account_default(
+    ctx: &SearchCtx,
+    query: &str,
+    k: usize,
+    vector: Option<&crate::engine::vector::VectorLayer>,
+    filters: Option<&SearchFilters>,
+) -> Result<Vec<ScoredWithMatch>, String> {
+    if !ctx.space4_mirror.is_some_and(|m| m.live()) {
+        return search_hybrid_scored(ctx, query, k, vector, filters);
+    }
+    let primary = search_space4(ctx, query, k, filters)?;
+    if primary.len() >= k {
+        return Ok(primary);
+    }
+    let backfill = search(ctx, query, k, vector, filters)?;
+    Ok(backfill_after(primary, backfill, k))
+}
+
+/// 保留 4D 排序在前, 追加 Hybrid 里尚未出现的命中(来源标 hybrid), 截断到 k。
+pub(crate) fn backfill_after(
+    primary: Vec<ScoredWithMatch>,
+    backfill: Vec<(TetraId, f64, f64, MemoryPayload)>,
+    k: usize,
+) -> Vec<ScoredWithMatch> {
+    let mut seen: std::collections::HashSet<TetraId> = primary.iter().map(|r| r.0).collect();
+    let mut out = primary;
+    for (id, score, mass, payload) in backfill {
+        if out.len() >= k {
+            break;
+        }
+        if seen.insert(id) {
+            out.push((id, score, mass, payload, vec!["hybrid"]));
+        }
+    }
+    out.truncate(k);
+    out
+}
+
 /// S4 M6: the 4D geometric retrieval channel. Text→label bridge → mirror
 /// slice/seed/PPR/fusion → payloads resolved from the 3D system of record.
-/// Falls back to Hybrid when the grey dial is off (no mirror attached).
+/// Falls back to Hybrid when the dial is off (no mirror attached); a query that
+/// bridges to no label yields an empty result (the explicit mode is pure 4D —
+/// the account default backfills it, see `search_account_default`).
 fn search_space4(
     ctx: &SearchCtx,
     query: &str,
@@ -866,11 +924,12 @@ fn search_space4(
     let mut out: Vec<ScoredWithMatch> = Vec::with_capacity(hits.len());
     for (id, score) in hits {
         // The 3D space stays the system of record: apply the same
-        // bitemporal/superseded filters the other channels honor.
+        // bitemporal/superseded filters the other channels honor, and the
+        // caller's labels/importance/project/time filters like they do.
         if let Some(t) = ctx.space.get_tetrahedron(id) {
             let expired = t.data.valid_to.is_some_and(|v| v <= now_filter);
             let superseded = t.data.labels.iter().any(|l| l == "superseded");
-            if expired || superseded {
+            if expired || superseded || !passes_filters(&t, filters) {
                 continue;
             }
             out.push((id, score, t.mass, t.data, vec!["space4"]));
@@ -2189,12 +2248,51 @@ mod search_mode_tests {
 
     #[test]
     fn public_search_modes_parse_to_their_implemented_variants() {
+        assert_eq!(SearchMode::default(), SearchMode::Default);
+        assert_eq!(SearchMode::from_str_lossy("default"), SearchMode::Default);
         assert_eq!(SearchMode::from_str_lossy("hybrid"), SearchMode::Hybrid);
         assert_eq!(SearchMode::from_str_lossy("exact"), SearchMode::Exact);
         assert_eq!(SearchMode::from_str_lossy("semantic"), SearchMode::Semantic);
         assert_eq!(SearchMode::from_str_lossy("graph"), SearchMode::Graph);
         assert_eq!(SearchMode::from_str_lossy("auto"), SearchMode::Auto);
         assert_eq!(SearchMode::from_str_lossy("fusion"), SearchMode::Fusion);
+        assert_eq!(SearchMode::from_str_lossy("space4"), SearchMode::Space4);
+    }
+
+    #[test]
+    fn live_default_keeps_4d_ranking_and_backfills_only_the_tail() {
+        use super::backfill_after;
+        let payload = |id: TetraId| MemoryPayload {
+            content: format!("mem-{id}"),
+            ..MemoryPayload::default()
+        };
+        let primary = vec![(7u64, 0.9, 1.0, payload(7), vec!["space4"])];
+        let backfill = vec![
+            (7u64, 0.8, 1.0, payload(7)), // already ranked by 4D
+            (3u64, 0.7, 1.0, payload(3)),
+            (9u64, 0.6, 1.0, payload(9)),
+            (5u64, 0.5, 1.0, payload(5)),
+        ];
+        let merged = backfill_after(primary, backfill, 3);
+        assert_eq!(
+            merged.iter().map(|r| r.0).collect::<Vec<_>>(),
+            vec![7, 3, 9],
+            "4D first, then unseen hybrid hits in their order, capped at k"
+        );
+        assert_eq!(merged[0].4, vec!["space4"]);
+        assert_eq!(merged[1].4, vec!["hybrid"]);
+        assert_eq!(merged[1].1, 0.7, "backfill keeps its own hybrid score");
+        // a full 4D page needs no backfill
+        let full = vec![
+            (1u64, 0.9, 1.0, payload(1), vec!["space4"]),
+            (2u64, 0.8, 1.0, payload(2), vec!["space4"]),
+        ];
+        let merged = backfill_after(full.clone(), vec![(3u64, 0.1, 1.0, payload(3))], 2);
+        assert_eq!(merged.len(), 2);
+        assert!(merged.iter().all(|r| r.0 != 3));
+        // nothing to add leaves the primary page as is
+        let merged = backfill_after(full, Vec::new(), 5);
+        assert_eq!(merged.len(), 2);
     }
 
     #[test]

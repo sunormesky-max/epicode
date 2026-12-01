@@ -288,8 +288,9 @@ impl Engine {
             space.reseed_ports();
         }
 
-        // S4 M5a (#398): grey dial — in-process Space4 mirror (None unless
-        // space4_enabled == "mirror"). Built by replaying the loaded space.
+        // S4 M5a/M10 (#398): in-process Space4 mirror (None unless
+        // space4_enabled is "mirror" (opt-in channel) or "live" (default
+        // channel)). Built by replaying the loaded space.
         let space4_mirror = self::space4_mirror::Space4Mirror::from_storage_dials(&storage, &space);
         if report.tetras_loaded > 0 {
             // S1破案: 构造调用栈 (临时诊断, 定位幽灵加载触发者)

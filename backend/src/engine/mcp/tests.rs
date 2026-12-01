@@ -134,6 +134,17 @@ fn mcp_tools_list() {
     assert!(search_modes
         .iter()
         .any(|mode| mode.as_str() == Some("fusion")));
+    // M10: the account default is a first-class mode, 4D ranks it on live accounts
+    assert!(search_modes
+        .iter()
+        .any(|mode| mode.as_str() == Some("default")));
+    assert!(search_modes
+        .iter()
+        .any(|mode| mode.as_str() == Some("space4")));
+    assert_eq!(
+        memory_search["inputSchema"]["properties"]["mode"]["default"],
+        "default"
+    );
 
     let drive_inbox = tools
         .iter()

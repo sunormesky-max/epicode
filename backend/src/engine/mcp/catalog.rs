@@ -126,7 +126,7 @@ impl McpHandler {
                     },
                     {
                         "name": "memory_search",
-                    "description": "Search personal memories and inspect ranked evidence with tier and retrieval provenance. Use memory_recall for associative context or memory_ask for a synthesized answer. Supports pagination and exact, semantic, graph, auto, fusion, and space4 modes.",
+                    "description": "Search personal memories and inspect ranked evidence with tier and retrieval provenance. Use memory_recall for associative context or memory_ask for a synthesized answer. Supports pagination and default, hybrid, exact, semantic, graph, auto, fusion, and space4 modes.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -138,7 +138,7 @@ impl McpHandler {
                             "project": { "type": "string", "description": "Filter: project name" },
                             "since_days": { "type": "integer", "description": "Filter: only memories from the last N days" },
                             "as_of": { "type": "integer", "description": "Temporal query (unix seconds): return only memories valid at that moment (valid_from <= as_of < valid_to). Ask historical questions like 'where did they live last month' without current facts overriding." },
-                            "mode": { "type": "string", "enum": ["hybrid", "exact", "semantic", "graph", "auto", "fusion", "space4"], "default": "hybrid", "description": "Search mode: hybrid (vector+BM25 blend), exact (pure BM25 for identifiers and known phrases), semantic (vector similarity), graph (hybrid-search seeds expanded/reranked with knowledge-graph PPR), auto (routes temporal/aggregation queries to graph and other queries to semantic), fusion (reciprocal-rank fusion of semantic and graph results), space4 (4D geometric retrieval: text→label bridge, era-proximal seeds, spatial PPR over the vertex-sharing graph; requires the space4 grey dial, falls back to hybrid when off)." },
+                            "mode": { "type": "string", "enum": ["default", "hybrid", "exact", "semantic", "graph", "auto", "fusion", "space4"], "default": "default", "description": "Search mode. default (also when omitted): the account default — on 4D-enabled accounts (v2.15+) space4 ranks and hybrid only backfills the tail, otherwise hybrid. hybrid (vector+BM25 blend with the rerank/boost pipeline), exact (pure BM25 for identifiers and known phrases), semantic (vector similarity), graph (hybrid-search seeds expanded/reranked with knowledge-graph PPR), auto (routes temporal/aggregation queries to graph and other queries to semantic), fusion (reciprocal-rank fusion of semantic and graph results), space4 (pure 4D geometric retrieval: text→label bridge, era-proximal seeds, spatial PPR over the vertex-sharing graph; empty when the query bridges to no label; hybrid when 4D is off for the account)." },
                             "strict_filter": { "type": "boolean", "default": false, "description": "Phase 1: strict filter mode — no semantic backfill, only return exact filter matches. Combine with mode=exact for database-like lookups." },
                             "verbosity": { "type": "string", "enum": ["full", "slim"], "default": "full", "description": "Spike S1: 'slim' returns compact items[]+why+budget_spent (no tiers/sections/results duplicates); retains valid + timestamp fields when present. Also enabled by EPICODE_SLIM_ENVELOPE=1." }
                         },

@@ -1,56 +1,61 @@
-//! S4 M5a (#398): the in-process Space4 mirror.
+//! S4 M5a/M10 (#398): the in-process Space4 mirror.
 //!
-//! Grey-dial `space4_enabled = "mirror"`: the 3D `Space` stays the system of
+//! Dial `space4_enabled = "mirror"`: the 3D `Space` stays the system of
 //! record (placement, search, KG, storage untouched — zero hot-path change),
 //! while every successful create is projected into a same-process
-//! [`Space4`]. Unlike the external S1 shadow (a separate binary re-reading
-//! SQLite every 6h), this mirror lives next to the engine, so the upcoming
-//! M6 retrieval channel can read it with zero cross-process sync.
+//! [`Space4`]; `mode=space4` is opt-in only. Dial `"live"` (the v2.15 default
+//! once the account graduated) additionally makes this mirror the account's
+//! default retrieval channel. Unlike the external S1 shadow (a separate
+//! binary re-reading SQLite every 6h), this mirror lives next to the engine,
+//! so the M6 retrieval channel can read it with zero cross-process sync.
 //!
 //! Lifecycle: built by replaying all tetrahedrons once (3k cells < 1s at
-//! ~4400 cells/s), then incrementally fed creates/removes. Updates and
-//! relocations are not mirrored incrementally — they self-heal on the next
-//! restart replay; between restarts the mirror may hold stale copies of a
-//! few moved cells (acceptable for mirror-mode stats and M6 ranking
-//! experiments, documented deviation).
+//! ~4400 cells/s), then incrementally fed creates, removals and label changes
+//! (a relabel re-projects the cell — labels decide layer/band, so a stale
+//! cell would be retrievable by its old labels only). Content-only updates
+//! need no mirror write: payloads are resolved from the 3D record at search
+//! time. Relocations that do not change labels self-heal on the next restart
+//! replay (documented deviation).
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 
 use crate::domain::space::Space;
 use crate::domain::space4::{CellPayload, PentaId, Rng, Space4, SpaceStats};
-use crate::domain::tetra::{TetraId, Tetrahedron};
+use crate::domain::tetra::{MemoryPayload, TetraId, Tetrahedron};
 
-/// Normalization shared with storage M3 (`normalized_valid_from`).
-fn normalized_valid_from(t: &Tetrahedron) -> i64 {
-    if t.data.valid_from > 0 {
-        t.data.valid_from
-    } else {
-        t.data.timestamp
+/// Project a production payload into the 4D cell payload. Layer resolves
+/// through the authoritative `CylinderLayer::from_labels` at insert time
+/// (inside Space4), matching the 3D placement's own routing.
+fn project_payload(data: &MemoryPayload) -> CellPayload {
+    CellPayload {
+        labels: data.labels.clone(),
+        importance: data.importance,
+        valid_from: if data.valid_from > 0 {
+            data.valid_from
+        } else {
+            data.timestamp
+        },
+        valid_until: data.valid_to,
+        expired_at: data.expired_at,
+        layer: None,
     }
 }
 
-/// Project a production tetrahedron into the 4D cell payload. Layer resolves
-/// through the authoritative `CylinderLayer::from_labels` at insert time
-/// (inside Space4), matching the 3D placement's own routing.
 fn project(t: &Tetrahedron) -> CellPayload {
-    CellPayload {
-        labels: t.data.labels.clone(),
-        importance: t.data.importance,
-        valid_from: normalized_valid_from(t),
-        valid_until: t.data.valid_to,
-        expired_at: t.data.expired_at,
-        layer: None,
-    }
+    project_payload(&t.data)
 }
 
 pub struct Space4Mirror {
     space: Space4,
     rng: Mutex<Rng>,
-    /// 3D tetra id → 4D cell id (mirrored creates only; replay rebuilds it).
+    /// 3D tetra id → 4D cell id (every mirrored cell; replay rebuilds it).
     ids: Mutex<HashMap<TetraId, PentaId>>,
+    /// `space4_enabled == "live"`: the account's default retrieval channel.
+    live: AtomicBool,
 }
 
 impl Space4Mirror {
@@ -61,6 +66,7 @@ impl Space4Mirror {
             space: Space4::new(kappa, t0_secs),
             rng: Mutex::new(Rng::new(0x5EED_0004)),
             ids: Mutex::new(HashMap::new()),
+            live: AtomicBool::new(false),
         };
         let tetras = space.all_tetrahedrons();
         let mut rng = mirror.rng.lock();
@@ -97,13 +103,24 @@ impl Space4Mirror {
         Some(pid)
     }
 
-    /// Mirror a removal (forget/tombstone sweep). Unknown ids are ignored —
-    /// replay-born mappings are not tracked cell-by-cell.
+    /// Mirror a removal (forget/tombstone sweep). Unknown ids are ignored.
     pub fn mirror_remove(&self, tetra_id: TetraId) -> bool {
         match self.ids.lock().remove(&tetra_id) {
             Some(pid) => self.space.remove_penta(pid),
             None => false,
         }
+    }
+
+    /// Mirror a label change: drop the old cell and re-project the payload
+    /// under its new labels (M10 — keeps the live channel retrievable by the
+    /// labels a memory carries now, not the ones it was created with).
+    pub fn mirror_relabel(&self, tetra_id: TetraId, payload: &MemoryPayload) -> Option<PentaId> {
+        self.mirror_remove(tetra_id);
+        let mut rng = self.rng.lock();
+        let pid = self.space.create_full(project_payload(payload), &mut rng)?;
+        drop(rng);
+        self.ids.lock().insert(tetra_id, pid);
+        Some(pid)
     }
 
     /// Register a recall for retention stretching (M6 ranking hook).
@@ -252,19 +269,22 @@ impl Space4Mirror {
     }
 
     /// Build from the storage meta dials installed by S4 M3:
-    /// `space4_enabled == "mirror"` → Some (replayed), anything else → None.
+    /// `space4_enabled` `"mirror"` (opt-in channel) or `"live"` (account
+    /// default channel) → Some (replayed, `live` flag set accordingly),
+    /// anything else → None. κ comes from `space4_kappa`; the graduated
+    /// default is 1.0 (the S1-validated coupling).
     pub fn from_storage_dials(
         storage: &crate::engine::storage::StorageManager,
         space: &Space,
     ) -> Option<Arc<Self>> {
         let enabled = storage.get_meta("space4_enabled").unwrap_or_default();
-        if enabled != "mirror" {
+        if enabled != "mirror" && enabled != "live" {
             return None;
         }
         let kappa: f64 = storage
             .get_meta("space4_kappa")
             .and_then(|s| s.parse().ok())
-            .unwrap_or(0.0);
+            .unwrap_or(1.0);
         let t0: i64 = storage
             .get_meta("space_t0_secs")
             .and_then(|s| s.parse().ok())
@@ -273,7 +293,23 @@ impl Space4Mirror {
                 // lazy anchoring — t0 = now keeps w ≈ 0 until then.
                 chrono::Utc::now().timestamp()
             });
-        Some(Arc::new(Self::build(space, kappa, t0)))
+        let mirror = Self::build(space, kappa, t0);
+        mirror.set_live(enabled == "live");
+        tracing::info!(
+            "[S4-mirror] dial={} ({} channel)",
+            enabled,
+            if mirror.live() { "default" } else { "opt-in" }
+        );
+        Some(Arc::new(mirror))
+    }
+
+    /// Is this mirror the account's default retrieval channel?
+    pub fn live(&self) -> bool {
+        self.live.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_live(&self, on: bool) {
+        self.live.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -408,6 +444,56 @@ mod tests {
                 .unwrap_or(false),
             "search touches its hits"
         );
+    }
+
+    #[test]
+    fn relabel_reprojects_the_cell_under_its_new_labels() {
+        let space = seeded_space();
+        let mirror = Space4Mirror::build(&space, 1.0, T0);
+        let as_of = T0 + 12 * 86_400;
+
+        for id in [3u64, 4] {
+            let payload = tetra(id, &["ai"], 10).data;
+            let pid = mirror.mirror_relabel(id, &payload).expect("relabel lands");
+            assert_eq!(mirror.penta_of(id), Some(pid));
+        }
+        assert_eq!(mirror.stats().pentas, 6, "one cell out, one cell in");
+
+        let hits = mirror.search_labels(&["ai".to_string()], as_of, 5);
+        assert!(
+            hits.iter().any(|(id, _)| *id == 3 || *id == 4),
+            "findable by the new label: {hits:?}"
+        );
+        let old = mirror.search_labels(&["topic-3".to_string()], as_of, 5);
+        assert!(
+            old.iter().all(|(id, _)| *id != 3),
+            "not by the label it dropped: {old:?}"
+        );
+    }
+
+    #[test]
+    fn storage_dials_off_mirror_live() {
+        let dir = std::env::temp_dir().join(format!("epicode-s4-dials-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let storage = crate::engine::storage::StorageManager::new(&dir).unwrap();
+        let space = seeded_space();
+
+        storage.set_meta("space4_enabled", "off").unwrap();
+        assert!(Space4Mirror::from_storage_dials(&storage, &space).is_none());
+        storage.set_meta("space4_enabled", "bogus").unwrap();
+        assert!(Space4Mirror::from_storage_dials(&storage, &space).is_none());
+
+        storage.set_meta("space4_enabled", "mirror").unwrap();
+        let opt_in = Space4Mirror::from_storage_dials(&storage, &space).expect("mirror dial");
+        assert!(!opt_in.live(), "mirror is the opt-in channel only");
+        assert_eq!(opt_in.stats().pentas, 6);
+
+        storage.set_meta("space4_enabled", "live").unwrap();
+        storage.set_meta("space4_kappa", "1.0").unwrap();
+        let live = Space4Mirror::from_storage_dials(&storage, &space).expect("live dial");
+        assert!(live.live(), "live is the account default channel");
+        assert_eq!(live.stats().pentas, 6);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
