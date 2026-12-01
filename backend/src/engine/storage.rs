@@ -173,6 +173,43 @@ fn ensure_space_t0(conn: &Connection) -> Result<Option<i64>, String> {
     ensure_space_t0_hinted(conn, None)
 }
 
+/// `EPICODE_SPACE4_LIVE=1`: the operator switch that makes 4D the default
+/// channel for every account of this deployment (M10, #398).
+pub fn space4_live_enabled() -> bool {
+    std::env::var("EPICODE_SPACE4_LIVE")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
+/// M10 (#398): one-time graduation of the grey dials to the live profile.
+///
+/// Only runs under `EPICODE_SPACE4_LIVE=1`. Accounts still on the grey seeds
+/// (`off`, or the opt-in `mirror`) move to `live`; κ moves from the degenerate
+/// seed `0.0` to the S1-validated `1.0`. Anything an operator set on purpose
+/// is left alone, and a later explicit choice sticks: the marker row makes the
+/// whole step run exactly once per database.
+fn graduate_space4_dials(conn: &Connection) -> Result<(), String> {
+    if !space4_live_enabled() {
+        return Ok(());
+    }
+    graduate_space4_dials_sql(conn)
+}
+
+/// The graduation statements themselves (no environment check) — idempotent
+/// through the marker row, so tests can drive them directly.
+fn graduate_space4_dials_sql(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "INSERT OR IGNORE INTO meta (key, value) VALUES ('space4_dial_v2', '0'); \
+         UPDATE meta SET value = 'live' WHERE key = 'space4_enabled' \
+             AND value IN ('off', 'mirror') \
+             AND (SELECT value FROM meta WHERE key = 'space4_dial_v2') = '0'; \
+         UPDATE meta SET value = '1.0' WHERE key = 'space4_kappa' AND value = '0.0' \
+             AND (SELECT value FROM meta WHERE key = 'space4_dial_v2') = '0'; \
+         UPDATE meta SET value = '1' WHERE key = 'space4_dial_v2' AND value = '0';",
+    )
+    .map_err(|e| format!("space4 dial graduation failed: {}", e))
+}
+
 /// S4 (#398 M3): core_w 迁移 + 灰度旋钮 meta 初始化 + backfill。
 /// 幂等且自愈：每次启动重算 core_w 与期望不符的行（纯缓存列，整数秒字段是真相）。
 fn ensure_space4_core_w(conn: &Connection) -> Result<(), String> {
@@ -184,6 +221,7 @@ fn ensure_space4_core_w(conn: &Connection) -> Result<(), String> {
          INSERT OR IGNORE INTO meta (key, value) VALUES ('space4_enabled', 'off');",
     )
     .map_err(|e| format!("space4 meta init failed: {}", e))?;
+    graduate_space4_dials(conn)?;
 
     let t0 = match ensure_space_t0(conn)? {
         Some(t) => t,
@@ -3498,6 +3536,73 @@ mod s4_core_w_tests {
                 "core_w mismatch for id {row_id}: {w} vs {expect}"
             );
         }
+    }
+
+    // ---- M10 (#398): one-time graduation of the dials to the live profile ----
+
+    #[test]
+    fn space4_dials_graduate_once_and_later_choices_stick() {
+        let dir = tmp_dir("space4_graduate");
+        let storage = StorageManager::new(&dir).unwrap();
+        {
+            let conn = storage.conn.lock();
+            // the grey seeds as v2.14 leaves them
+            assert_eq!(
+                read_meta_raw(&conn, "space4_enabled").as_deref(),
+                Some("off")
+            );
+            assert_eq!(read_meta_raw(&conn, "space4_kappa").as_deref(), Some("0.0"));
+            graduate_space4_dials_sql(&conn).unwrap();
+            assert_eq!(
+                read_meta_raw(&conn, "space4_enabled").as_deref(),
+                Some("live")
+            );
+            assert_eq!(read_meta_raw(&conn, "space4_kappa").as_deref(), Some("1.0"));
+            assert_eq!(read_meta_raw(&conn, "space4_dial_v2").as_deref(), Some("1"));
+            // a deliberate choice after graduation is never touched again
+            conn.execute(
+                "UPDATE meta SET value = 'off' WHERE key = 'space4_enabled'",
+                params![],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE meta SET value = '0.5' WHERE key = 'space4_kappa'",
+                params![],
+            )
+            .unwrap();
+            graduate_space4_dials_sql(&conn).unwrap();
+            assert_eq!(
+                read_meta_raw(&conn, "space4_enabled").as_deref(),
+                Some("off")
+            );
+            assert_eq!(read_meta_raw(&conn, "space4_kappa").as_deref(), Some("0.5"));
+        }
+        // ...not even across a reopen
+        let storage = StorageManager::new(&dir).unwrap();
+        let conn = storage.conn.lock();
+        assert_eq!(
+            read_meta_raw(&conn, "space4_enabled").as_deref(),
+            Some("off")
+        );
+        assert_eq!(read_meta_raw(&conn, "space4_kappa").as_deref(), Some("0.5"));
+    }
+
+    #[test]
+    fn space4_graduation_moves_mirror_to_live_but_keeps_a_tuned_kappa() {
+        let dir = tmp_dir("space4_graduate_mirror");
+        let storage = StorageManager::new(&dir).unwrap();
+        let conn = storage.conn.lock();
+        conn.execute_batch(
+            "UPDATE meta SET value = 'mirror' WHERE key = 'space4_enabled'; \
+             UPDATE meta SET value = '0.7' WHERE key = 'space4_kappa';",
+        )
+        .unwrap();
+        graduate_space4_dials_sql(&conn).unwrap();
+        assert_eq!(
+            read_meta_raw(&conn, "space4_enabled").as_deref(),
+            Some("live")
+        );
+        assert_eq!(read_meta_raw(&conn, "space4_kappa").as_deref(), Some("0.7"));
     }
 
     #[test]

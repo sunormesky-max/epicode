@@ -110,6 +110,11 @@ impl GatewayCenter {
         self.space4_mirror.read().as_ref().map(|m| m.stats())
     }
 
+    /// M10 (#398): is the in-process 4D mirror this account's default channel?
+    pub fn space4_live(&self) -> bool {
+        self.space4_mirror.read().as_ref().is_some_and(|m| m.live())
+    }
+
     pub fn invalidate_placement_cache(&self) {
         self.index.invalidate_placement_cache();
     }
@@ -1010,8 +1015,9 @@ impl GatewayCenter {
 
     /// Phase 1 检索可信度重建: 带模式的搜索(返回 5-tuple 含 matched_by)
     ///
-    /// mode 从 filters 里提取(未传 filters 时默认 Hybrid)。
-    /// exact 模式走 search_exact 纯 BM25 通道, 其他模式走老 search()。
+    /// mode 从 filters 里提取(未传 filters 时为账号默认 SearchMode::Default:
+    /// 4D 档位 live → space4 排序 + Hybrid 回填, 否则 Hybrid)。
+    /// exact 模式走 search_exact 纯 BM25 通道, 其他模式走各自通道。
     /// L1相2b: 创建路径专用去重检索 — 纯向量topK(HNSW knn+过期过滤), 不走BM25/KG全混合管线。
     /// 每条写入的内嵌去重不该花1.2s混合检索; 精确重复已有content_hash索引拦截。
     pub fn search_vector_only(
@@ -1475,6 +1481,15 @@ impl GatewayCenter {
 
     pub fn update_label_index(&self, id: TetraId, old_labels: &[String], new_labels: &[String]) {
         self.index.update_label_index(id, old_labels, new_labels);
+        // M10 (#398): labels decide a cell's layer/band — re-project it so the
+        // live 4D channel finds the memory by the labels it carries now.
+        if let Some(mirror) = self.space4_mirror.read().as_ref() {
+            if let Some(t) = self.space.get_tetrahedron(id) {
+                let mut payload = t.data.clone();
+                payload.labels = new_labels.to_vec();
+                mirror.mirror_relabel(id, &payload);
+            }
+        }
     }
 
     pub fn remove_from_label_index(&self, id: TetraId, labels: &[String]) {
@@ -1526,6 +1541,10 @@ impl GatewayCenter {
         self.index.remove_dirty(id);
         self.index.invalidate_placement_cache();
         self.search.invalidate_df_cache();
+        // M10 (#398): drop the cell from the live 4D mirror with its record.
+        if let Some(mirror) = self.space4_mirror.read().as_ref() {
+            mirror.mirror_remove(id);
+        }
     }
 }
 
@@ -1575,7 +1594,7 @@ mod port_reservation_tests {
     use crate::domain::cylinder::CylinderLayer;
     use crate::engine::bus::EventBus;
 
-    fn test_gateway() -> (Arc<Space>, GatewayCenter) {
+    pub(super) fn test_gateway() -> (Arc<Space>, GatewayCenter) {
         let space = Arc::new(Space::new());
         let bus = EventBus::new(16);
         let tx = bus.sender();
@@ -1684,5 +1703,111 @@ mod port_reservation_tests {
         assert_ne!(first_tetra.vertex_ids, second_tetra.vertex_ids);
         assert!(space.neighbors_of(first.id).contains(&second.id));
         assert_eq!(space.port_stats().0, 1);
+    }
+}
+
+#[cfg(test)]
+mod space4_live_tests {
+    use super::*;
+    use crate::engine::search_engine::SearchMode;
+    use crate::engine::space4_mirror::Space4Mirror;
+
+    fn live_gateway() -> (Arc<Space>, GatewayCenter, Arc<Space4Mirror>) {
+        // the mirror is attached before the creates so the incremental hooks run
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let mirror = Arc::new(Space4Mirror::build(&space, 1.0, 1_767_225_600));
+        gateway.attach_space4_mirror(Arc::clone(&mirror));
+        (space, gateway, mirror)
+    }
+
+    fn default_search(
+        gateway: &GatewayCenter,
+        query: &str,
+    ) -> Vec<super::super::search_engine::ScoredWithMatch> {
+        gateway.search_filtered_with_mode(query, 5, None).unwrap()
+    }
+
+    #[test]
+    fn live_dial_ranks_by_space4_and_backfills_with_hybrid() {
+        let (space, gateway, mirror) = live_gateway();
+        let rust = gateway
+            .create_memory("rust deploy script proxy notes", vec!["rust".into()])
+            .unwrap()
+            .id;
+        let _ident = gateway
+            .create_memory("identity of david the assistant", vec!["identity".into()])
+            .unwrap()
+            .id;
+        assert_eq!(mirror.stats().pentas, 2, "both creates mirrored");
+
+        // dial off: the account default is plain hybrid (no provenance tags)
+        assert!(!gateway.space4_live());
+        let hits = default_search(&gateway, "rust");
+        assert!(hits.iter().all(|h| h.4.is_empty()), "{hits:?}");
+
+        // dial live: a bridged query is ranked by the 4D channel
+        mirror.set_live(true);
+        assert!(gateway.space4_live());
+        let hits = default_search(&gateway, "rust");
+        assert!(!hits.is_empty(), "bridged query must retrieve");
+        assert_eq!(hits[0].0, rust, "{hits:?}");
+        assert_eq!(hits[0].4, vec!["space4"]);
+        // ...and an unbridged query falls back to hybrid, tagged as such
+        let hits = default_search(&gateway, "proxy");
+        assert!(hits.iter().any(|h| h.0 == rust), "{hits:?}");
+        assert!(hits.iter().all(|h| h.4 == vec!["hybrid"]), "{hits:?}");
+
+        // explicit modes are still honoured next to the live default
+        let mut f = super::super::search_engine::SearchFilters::default();
+        f.mode = SearchMode::Space4;
+        let pure = gateway
+            .search_filtered_with_mode("proxy", 5, Some(&f))
+            .unwrap();
+        assert!(
+            pure.is_empty(),
+            "pure space4 is empty when nothing bridges: {pure:?}"
+        );
+        f.mode = SearchMode::Hybrid;
+        let hybrid = gateway
+            .search_filtered_with_mode("rust", 5, Some(&f))
+            .unwrap();
+        assert!(hybrid.iter().all(|h| h.4.is_empty()));
+        drop(space);
+    }
+
+    #[test]
+    fn relabel_and_removal_follow_the_record_into_the_mirror() {
+        let (_space, gateway, mirror) = live_gateway();
+        mirror.set_live(true);
+        let id = gateway
+            .create_memory("deployment notes for the exporter", vec!["rust".into()])
+            .unwrap()
+            .id;
+
+        // not yet findable through 4D by a label it does not carry
+        let before = default_search(&gateway, "python");
+        assert!(before.iter().all(|h| h.0 != id) || before.iter().any(|h| h.4 == vec!["hybrid"]));
+
+        gateway.update_label_index(id, &["rust".to_string()], &["python".to_string()]);
+        let hits = default_search(&gateway, "python");
+        let via_4d = hits
+            .iter()
+            .find(|h| h.0 == id)
+            .expect("relabelled memory is a hit");
+        assert_eq!(
+            via_4d.4,
+            vec!["space4"],
+            "now ranked by the 4D channel: {hits:?}"
+        );
+        let hits = default_search(&gateway, "rust");
+        assert!(
+            hits.iter().all(|h| h.0 != id || h.4 == vec!["hybrid"]),
+            "old label only reaches it through hybrid backfill: {hits:?}"
+        );
+
+        gateway.on_tetra_removed(id, &["python".to_string()]);
+        let hits = default_search(&gateway, "python");
+        assert!(hits.iter().all(|h| h.0 != id), "{hits:?}");
+        assert_eq!(mirror.stats().pentas, 0, "the cell left with its record");
     }
 }
