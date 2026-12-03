@@ -170,6 +170,27 @@ test("allows the exact current Rust exception but rejects a different locked ver
   );
 });
 
+test("names a yanked crate instead of failing on its missing advisory object", () => {
+  const report = cargoReport();
+  report.vulnerabilities = { found: false, count: 0, list: [] };
+  report.warnings = {
+    yanked: [{ advisory: null, package: { name: "pin-project-lite", version: "0.2.17" } }],
+  };
+
+  assert.throws(
+    () =>
+      evaluateAuditReport({
+        ecosystem: "cargo",
+        report,
+        scope: cargoScope,
+        auditExitCode: 1,
+        auditPolicy: policy(),
+        today: "2026-10-09",
+      }),
+    /Yanked crate pin-project-lite@0\.2\.17 in backend\/Cargo\.lock/,
+  );
+});
+
 test("rejects expired exceptions", () => {
   const report = cargoReport();
   const expiredPolicy = policy().exceptions.map((exception) => ({

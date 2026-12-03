@@ -342,6 +342,16 @@ function evaluateCargo(report, scope, exitCode, auditPolicy, today) {
   const blocking = [];
   for (const { item, kind } of findings) {
     requireRecord(item, `cargo ${kind} finding`);
+    // a yanked crate has no advisory object behind it — say which crate it
+    // is, instead of failing on the shape
+    if (kind === "yanked" && item.advisory === null) {
+      const packageInfo = requireRecord(item.package, "cargo yanked package");
+      throw new Error(
+        `Yanked crate ${requireString(packageInfo.name, "cargo yanked package name")}@` +
+          `${requireString(packageInfo.version, "cargo yanked package version")} in ${scope}: ` +
+          "bump the lockfile to a release that is not yanked",
+      );
+    }
     const advisory = requireRecord(item.advisory, `cargo ${kind} advisory`);
     const packageInfo = requireRecord(item.package, `cargo ${kind} package`);
     const finding = {
