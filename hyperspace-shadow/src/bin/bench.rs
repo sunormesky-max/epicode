@@ -83,11 +83,13 @@ fn run(args: &[String]) -> Result<(), Option<i32>> {
         return Err(Some(2));
     }
 
-    // Rebuild the κ=1 space exactly like the shadow (write-history order).
+    // Rebuild the κ=1 space exactly like the shadow (write-history order),
+    // under the same replay seed as the backend's in-process mirror, so that
+    // on the same records this space is the production one.
     let now = unix_now();
     let t0 = ingest::space_birth(&rows, now);
     let space = Space4::new(1.0, t0);
-    let mut rng = Rng::new(0xBE4C);
+    let mut rng = Rng::new(epicode::engine::space4_mirror::REPLAY_SEED);
     let mut pid_map: HashMap<u64, (u64, i64)> = HashMap::with_capacity(rows.len());
     for r in &rows {
         let payload = CellPayload {
