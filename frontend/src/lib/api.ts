@@ -840,7 +840,10 @@ export interface PublicStats {
   total_memories: number;
   total_skills: number;
   total_users: number;
+  /** Family tools listed by tools/list (13 since v2.15). */
   total_mcp_tools?: number;
+  /** Flat operations behind them (70 since v2.15). */
+  total_mcp_operations?: number;
 }
 
 export function getPublicStats(signal?: AbortSignal): Promise<PublicStats> {

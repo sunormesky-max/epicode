@@ -25,7 +25,7 @@
 
 ---
 
-Epicode 是一个开源的智能体记忆服务。检索走 BM25 加 HNSW。记忆另有四面体放置，用于聚集和可视化，另外还有知识图谱、有效期窗口，以及给跨会话回忆用的 MCP 接口。放置层不是检索索引。
+Epicode 是一个开源的智能体记忆服务。记忆存放在带第四维（log₂ 压缩时间轴）的四面体空间里；自 v2.15 起这个四维空间可以作为默认检索通道（时间感知的几何排序）——epicode.cn 上已是默认，自托管部署设置 `EPICODE_SPACE4_LIVE=1` 即可开启——BM25 + HNSW 混合搜索只补尾部，以前的每种模式仍可按需指定。另有知识图谱、有效期窗口，以及由 13 个家族工具组成的 MCP 接口，用于跨会话回忆。
 
 ## 界面预览
 
@@ -79,10 +79,10 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 
 ## 核心特性
 
-- **空间记忆** — 以三维空间中的正四面体存储记忆，实现自然聚簇。
-- **语义搜索** — BM25 + HNSW 混合搜索，支持自然语言查询。
+- **四维空间** — 记忆以五胞体放置在 (x, y, z, w) 中：语义拓扑加一条 log₂ 时间轴。查询 → 标签桥 → 时代邻近种子 → 顶点共享图上的空间 PPR，混合搜索只补尾部。在 epicode.cn 上，以及任何以 `EPICODE_SPACE4_LIVE=1` 启动的部署里，它是账号默认通道，`mode=space4` 返回纯 4D 排序；不开这个开关则检索行为不变。在一个生产账号上与原默认对比：时间锚定查询 nDCG 平均 +0.10（5/5 种子显著），真实查询由三位互不知情的 LLM 盲评给出 74 : 28——见 [Benchmarks](docs/benchmarks.md)。
+- **混合搜索** — BM25 + HNSW 负责补默认排序的尾部，并作为显式模式保留，与 exact、semantic、graph(+PPR)、auto、fusion 并列。
 - **知识图谱** — 自动关系提取，动态更新图谱。
-- **MCP 集成** — 通过 MCP `tools/list` 发现当前工具目录，涵盖记忆、身份、技能与 L0 意志通道。
+- **MCP 集成** — 13 个家族工具覆盖 70 个操作：调用家族并指定 `operation` 与该操作的参数（如 `memory` 的 `operation="search"`）。平铺工具名仍可调用。涵盖记忆、身份、技能与 L0 意志通道。
 - **L0 主动推理** — 携带证据的意志信号，支持 REST/MCP inbox 与执行回执。
 - **SMRP 协议** — 与传输层正交的结构化记忆响应，包含 tier、检索来源及可选拓扑/安置元数据。
 - **多租户 Cloud** — 用户管理、配额、邀请码和管理员控制。
@@ -108,7 +108,7 @@ AI 代理 → POST /api/v1/remember
 |------|------|
 | 前端 | React 19 · TypeScript · Vite 7 · Tailwind CSS |
 | 后端 | Rust · Axum · Tokio · SQLite · ONNX Runtime |
-| 搜索 | HNSW · BM25 · ONNX 嵌入 |
+| 搜索 | 四维空间 · HNSW · BM25 · ONNX 嵌入 |
 | 认知 | DeepSeek LLM API |
 | 防御 | Rust · nftables · firewalld · TCP 蜜罐 |
 | 部署 | Docker · Docker Compose · Kubernetes · Nginx |
@@ -145,7 +145,7 @@ docker compose up --build -d
 
 - [Architecture](docs/architecture.md) — 数据流、空间模型、并发模型（英文）。
 - [API Reference](docs/api-reference.md) — HTTP 端点与 MCP 工具（英文）。
-- [执行者手册](backend/system_skills/epicode_system_manual.md) — 智能体/worker 接入的唯一权威手册与完整工具清单（由 `epicode_handshake` 下发）。
+- [执行者手册](backend/system_skills/epicode_system_manual.md) — 智能体/worker 接入的唯一权威手册与完整工具清单（由握手下发）。
 - [MCP Protocol](docs/mcp-protocol.md) — SMRP 信封与代理集成（英文）。
 - [Configuration](docs/configuration.md) — 环境变量与密钥（英文）。
 - [Benchmarks](docs/benchmarks.md) — 性能数据与硬件需求（英文）。

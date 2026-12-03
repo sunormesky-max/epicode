@@ -25,7 +25,7 @@
 
 ---
 
-Epicode is an open-source memory service for AI agents. Retrieval is BM25 plus HNSW. Memories also have a tetrahedral placement used for clustering and visualization, a knowledge graph, validity windows, and an MCP endpoint for cross-session recall. Placement is not the retrieval index.
+Epicode is an open-source memory service for AI agents. Memories live in a tetrahedral space with a fourth, log₂-compressed time dimension; since v2.15 that 4D space can be the default retrieval channel (time-aware geometric ranking) — it is on epicode.cn, and a self-hosted deployment turns it on with `EPICODE_SPACE4_LIVE=1` — with BM25 + HNSW hybrid search filling the tail and every earlier mode still a request away. There is also a knowledge graph, validity windows, and an MCP endpoint of 13 family tools for cross-session recall.
 
 ## Screenshots
 
@@ -85,11 +85,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 
 ## Key Features
 
-- **Spatial placement** — memories can be placed as tetrahedrons for clustering and visualization. This is not the retrieval index.
-- **Semantic Search** — BM25 + HNSW hybrid search for natural-language retrieval.
+- **4D space** — memories are placed as 5-cells in (x, y, z, w): the semantic topology plus a log₂ time axis. Query → label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph, with hybrid search filling only the tail. On epicode.cn, and in any deployment started with `EPICODE_SPACE4_LIVE=1`, this is the account default and `mode=space4` returns the pure 4D ranking; without that switch retrieval is unchanged. Measured against the previous default on a production account: +0.10 mean nDCG on time-anchored queries (5/5 seeds) and 74 : 28 from three blind LLM judges on real queries — see [Benchmarks](docs/benchmarks.md).
+- **Hybrid Search** — BM25 + HNSW fills the tail of the default ranking and stays available as an explicit mode, next to exact, semantic, graph(+PPR), auto and fusion.
 - **Knowledge Graph** — automatic relationship extraction and dynamic graph updates.
 - **Temporal Validity** — every memory supports `valid_from` / `valid_until` windows and freshness decay scoring. This is a storage/filter feature, not a claim of parity with Zep/Graphiti on a shared benchmark.
-- **MCP Integration** — discover the current tool catalog with MCP `tools/list`, including memory, identity, skills, and L0 drive tools.
+- **MCP Integration** — 13 family tools covering 70 operations: call a family with `operation` and that operation's params (`memory` with `operation="search"`, …). Flat tool names stay callable. Includes memory, identity, skills, and L0 drive.
 - **L0 Active Inference** — evidence-backed drive signals with REST/MCP inbox and acknowledgement flows.
 - **SMRP Protocol** — transport-independent structured memory responses with tier, retrieval provenance, and optional topology/placement metadata.
 - **Multi-tenant Cloud** — user management, quotas, invite codes, and admin controls.
@@ -117,7 +117,7 @@ Read more in [docs/architecture.md](docs/architecture.md).
 |-------|--------------|
 | Frontend | React 19 · TypeScript · Vite 7 · Tailwind CSS |
 | Backend | Rust · Axum · Tokio · SQLite · ONNX Runtime |
-| Search | HNSW · BM25 · ONNX embeddings |
+| Search | 4D space · HNSW · BM25 · ONNX embeddings |
 | Cognition | DeepSeek LLM API |
 | Defense | Rust · nftables · firewalld · TCP honeypots |
 | Deployment | Docker · Docker Compose · Kubernetes · Nginx |
@@ -154,7 +154,7 @@ Visit `http://127.0.0.1:8080` for the local HTTP gateway. Public deployments mus
 
 - [Architecture](docs/architecture.md) — data flow, spatial model, concurrency.
 - [API Reference](docs/api-reference.md) — HTTP endpoints and MCP tools.
-- [Executor Manual](backend/system_skills/epicode_system_manual.md) — canonical onboarding and full tool checklist for agents/workers (served by `epicode_handshake`).
+- [Executor Manual](backend/system_skills/epicode_system_manual.md) — canonical onboarding and full tool checklist for agents/workers (served by the handshake).
 - [MCP Protocol](docs/mcp-protocol.md) — SMRP envelope and agent integration.
 - [Configuration](docs/configuration.md) — environment variables and keys.
 - [Benchmarks](docs/benchmarks.md) — performance numbers and hardware requirements.

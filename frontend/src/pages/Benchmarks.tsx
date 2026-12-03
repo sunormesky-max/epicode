@@ -210,7 +210,7 @@ export default function Benchmarks() {
   const TOOLTIP_CURSOR = { fill: chart.cursor, stroke: chart.grid };
   // 用 <Cell> 逐柱着色的图没有系列色,条目文字回落为默认灰;统一用 tooltip 文字色保证可读
   const CELL_ITEM_STYLE = { fontSize: '11px', color: chart.tooltip.color };
-  const [pubStats, setPubStats] = useState<{ total_memories: number; total_skills: number; total_users: number; total_mcp_tools?: number } | null>(null);
+  const [pubStats, setPubStats] = useState<{ total_memories: number; total_skills: number; total_users: number; total_mcp_tools?: number; total_mcp_operations?: number } | null>(null);
 
   useEffect(() => {
     getPublicStats().then(d => setPubStats(d)).catch(() => {});
@@ -264,7 +264,7 @@ export default function Benchmarks() {
               <MetricCard icon={Brain} label={t('bench.metric.globalMemories')} value={pubStats.total_memories.toLocaleString()} unit={t('bench.metric.unitRecords')} color="#8b7ec8" />
               <MetricCard icon={GitBranch} label={t('bench.metric.skills')} value={String(pubStats.total_skills)} unit={t('bench.metric.unitItems')} color="#3ecfae" />
               <MetricCard icon={Activity} label={t('bench.metric.activeUsers')} value={String(pubStats.total_users)} unit={t('bench.metric.unitPeople')} color="#3ecfae" />
-              <MetricCard icon={Zap} label={t('bench.metric.mcpTools' as never)} value={String(pubStats.total_mcp_tools ?? '—')} unit={t('bench.metric.unitItems')} color="#8b7ec8" />
+              <MetricCard icon={Zap} label={t('bench.metric.mcpTools' as never)} value={String(pubStats.total_mcp_operations ?? pubStats.total_mcp_tools ?? '—')} unit={t('bench.metric.unitItems')} color="#8b7ec8" />
             </div>
           )}
 

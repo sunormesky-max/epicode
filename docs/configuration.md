@@ -25,6 +25,13 @@ These variables configure the underlying infrastructure connections.
 | `REDIS_URL` | No | `redis://redis:6379` | Connection URL for the Redis instance. Used for caching, session storage, and rate-limiting counters in cloud deployments. |
 | `EPICODE_HOST` | No | `localhost` | The hostname or IP address on which the Epicode server listens. Set to `0.0.0.0` for Docker or cloud deployments. |
 
+## Retrieval and Catalog Switches
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `EPICODE_SPACE4_LIVE` | unset | Set to `1` to make the 4D channel the default retrieval channel for every account of the deployment (hybrid search still fills the tail, and a query that bridges to no label goes straight to hybrid). It runs once per account database: an account on `off` or `mirror` moves to `live` and κ moves from the degenerate `0.0` to the validated `1.0`; an explicit choice made afterwards sticks. Unset, the account default stays hybrid and nothing about retrieval changes. |
+| `EPICODE_MCP_CATALOG` | `compact` | `compact` advertises the 13 family tools in MCP `tools/list`; `full` restores the flat 70-tool listing. Flat tool names stay callable either way. |
+
 ## Usage Notes
 
 ### Local Development
