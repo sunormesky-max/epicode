@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.3](https://github.com/sunormesky-max/epicode/compare/v2.15.2...v2.15.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **search:** the 4D mirror replays in write-history order, like the bench ([#419](https://github.com/sunormesky-max/epicode/issues/419)) ([3735cf8](https://github.com/sunormesky-max/epicode/commit/3735cf86a8d6c57691c898a8307ec9a879ad19f2))
+
 ## [2.15.2](https://github.com/sunormesky-max/epicode/compare/v2.15.1...v2.15.2) (2026-12-03)
 
 
