@@ -75,7 +75,7 @@ The initialize response reports identity.confirmed=false and the next expected s
 - 4D vs production retrieval — the S1 verdict (2026-12-01, production engine, one account of ~3.1k memories):
   - L2, time-anchored synthetic queries, 5 seeds × n=200: Δ nDCG(4D − hybrid) = +0.036 / +0.131 / +0.138 / +0.112 / +0.105 (mean ≈ +0.10), 5/5 significant, weakest seed's lower bound +0.006.
   - L1, 109 real queries judged by three independent blind LLM judges (not humans): 4D preferred 74 : 28 (no majority 7), two-sided sign test p = 6e-6, inter-judge agreement 89.9–97.2%.
-  - __SPACE4_LATENCY__
+  - Released-binary check (v2.15.3 and v2.15.4, replayed through the API against the harness rebuilt on the same corpus): the shipped 4D ranking matches the harness on every query with eligible hits — same order and same top-1 on 103/103; 6 more are empty on both sides after governance filtering. Latency on the same 109 queries: `mode=space4` p50 2 ms / p90 4 ms; the account default (4D, Hybrid backfill only for a short page) 4 ms / 13 ms; the previous default `hybrid` 26 ms / 82 ms.
   - Caveats: LLM-judged, single account, synthetic time anchors; the earlier "Δ≈+0.14" figure came from a shadow engine and was superseded by the production-engine recheck above.
 
 ## Site map — organized by YOUR access logic

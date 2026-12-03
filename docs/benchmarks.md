@@ -128,9 +128,28 @@ Mean ≈ +0.10, 5/5 significant; the weakest seed's lower bound is +0.006. The g
 
 **The shipped ranking is the measured one.** Two things had to be aligned for that to be true, both found by replaying the 109 real queries on the released binaries against the harness's own ranking. (1) *The ranking function*: v2.15.0 and v2.15.1 shipped a paraphrased port that had drifted from the harness's (fusion weights swapped, off-label diffusion neighbours returned as hits); v2.15.2 made it one function (`domain::space4_search`) that both sides call. (2) *How the space is built*: a 4D cell docks onto the same-label, same-era cells already present, so the replay order is part of the ranking. The in-process mirror replayed records in hash-map order — a different order on every restart — while the harness replays them in write-history order; v2.15.3 gave the mirror the harness's order and seed. The graduation switch stayed off until both were fixed, so the account default on epicode.cn never ran a drifted ranking. The released v2.15.3 was then replayed on the same 109 real queries and compared with the harness's ranking, and timed in-process:
 
-__SPACE4_LATENCY_MD__
+| released binary, against the November artifact | top-5 hits carrying a bridged label | top-5 ids inside the harness's hit set | same order as the harness | top-1 identical |
+|---|---|---|---|---|
+| v2.15.1 | 81% | 60% | — | — |
+| v2.15.2 | 100% | 77% | 35 / 106 | 58 / 106 |
+| v2.15.3 | 100% | 87% | 40 / 106 | 62 / 106 |
+| **v2.15.3, against the harness rebuilt on its own corpus** | **100%** | **100%** | **103 / 103** | **103 / 103** |
+| **v2.15.4, same check, same result** | **100%** | **100%** | **103 / 103** | **103 / 103** |
 
-**Honest notes.** Single account; the production corpus has been static since 2026-11-18, so "wait for more data" was not an option and multi-seed replay plus real-query judging replaced it. An earlier figure of "Δ ≈ +0.14" was measured with a shadow engine and is superseded by the production-engine recheck above (switching engines changed 4D results on 73/109 queries). Recovering the ≈0.035 lost on time-anchored nDCG is open tuning work (port-seeding jitter, the anchor's port-distance term).
+The first three rows compare with the November artifact, which was measured on a 2026-11-15 export of the account. The last two compare with the same harness rebuilt on the corpus the released binary actually runs on — and there the shipped ranking is the harness's, query for query; six more queries are empty on both sides once quarantined and superseded records are filtered. The distance to the November artifact is corpus drift, not code drift: between the export and this replay the account changed (69 records quarantined, 144 importance changes, 9 superseded, 5 archived, 1 added), and the unchanged harness, rerun on today's corpus, reproduces only 40 of its own earlier 109 lists.
+
+Latency on the same 109 real queries (one account of ~3.1k memories, localhost, one client, wall-clock including HTTP):
+
+| mode | p50 | p90 | what runs |
+|---|---|---|---|
+| `space4` | 2 ms | 4 ms | the 4D ranking alone |
+| default, v2.15.3 | 6 ms | 73 ms | 4D, then a Hybrid backfill on almost every query |
+| default, v2.15.4 | 4 ms | 13 ms | 4D; Hybrid backfills only a page that is short after governance |
+| `hybrid` | 26 ms | 82 ms | the previous default: rerank / boost pipeline |
+
+The account default had two defects of its own, found by this replay and fixed in v2.15.4 (#421). The backfill was decided against the over-fetched k, so it ran on almost every query — the 51 queries whose 4D page was full answered in about 150 ms where `space4` takes 2 ms; they now answer in 3–4 ms. And when 4D and the base search both came back empty the default returned nothing where the previous default had answered (2 of the 109 queries, each leaving a knowledge-gap note behind); it now falls through to the full Hybrid pipeline, so the recall floor is the pre-4D one.
+
+**Honest notes.** Single account, so "wait for more data" was not an option and multi-seed replay plus real-query judging replaced it. An earlier figure of "Δ ≈ +0.14" was measured with a shadow engine and is superseded by the production-engine recheck above (switching engines changed 4D results on 73/109 queries). Recovering the ≈0.035 lost on time-anchored nDCG is open tuning work (port-seeding jitter, the anchor's port-distance term). One property to know: the ranking is deterministic for a given corpus and replay order, but not stable across corpus edits. Near-tied seeds — same labels, same era — are ordered by PPR over a placement that any earlier edit can shift, so the same question can come back in a different order once memories change and the space is rebuilt. The verdict is a statement about the ranking's quality in distribution, which is what the multi-seed design measures.
 
 ---
 
