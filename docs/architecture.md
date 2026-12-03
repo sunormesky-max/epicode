@@ -91,14 +91,14 @@ This cyclic propagation ensures that activation spreads through related memories
 
 ### The Fourth Dimension: Time
 
-Since v2.15 the retrieval default runs over a **4D space** maintained next to the 3D one. Every memory keeps its semantic position `xyz` and gains a time coordinate `w = log₂(1 + days since the space's birth t₀)`: one unit of `w` is one doubling of age (Weber–Fechner resolution), so "last week" and "last month" are different eras while the 3D topology stays untouched. Distances use the anisotropic metric `dκ² = |Δxyz|² + (κ·Δw)²`; at `κ = 0` it degenerates exactly onto the 3D space, which is how the rollout started losslessly. The graduated default is `κ = 1`.
+Since v2.15 retrieval can run over a **4D space** maintained next to the 3D one. It is the account default on epicode.cn and in any deployment started with `EPICODE_SPACE4_LIVE=1`; without that switch the default stays hybrid. Every memory keeps its semantic position `xyz` and gains a time coordinate `w = log₂(1 + days since the space's birth t₀)`: one unit of `w` is one doubling of age (Weber–Fechner resolution), so "last week" and "last month" are different eras while the 3D topology stays untouched. Distances use the anisotropic metric `dκ² = |Δxyz|² + (κ·Δw)²`; at `κ = 0` it degenerates exactly onto the 3D space, which is how the rollout started losslessly. The graduated default is `κ = 1`.
 
 - **Cells** — regular 5-cells (pentachora) replace tetrahedra. Same-orientation cells share exactly 0, 1 or 5 vertices (theorem T1′), so "shares a vertex" remains an all-or-nothing cluster edge.
 - **Addresses** — topics live in the hub's six layers, eras in `w`-bands; a cluster's home is a (layer, band) crossing of a 6×W port lattice.
-- **Retrieval (`space4`)** — query text → label bridge (longest-first match against the account's label vocabulary) → the slice valid at `as_of` → era-proximal seeds → personalized PageRank over the vertex-sharing graph → fusion. The **account default** ranks by space4 and lets hybrid fill only the tail, so recall never drops below the pre-4D floor; a query that bridges to no label goes straight to hybrid. Every explicit mode (`hybrid`, `exact`, `semantic`, `graph`, `auto`, `fusion`, `space4`) stays available.
+- **Retrieval (`space4`)** — query text → label bridge (longest-first match against the account's label vocabulary) → the slice valid at `as_of` → era-proximal seeds → personalized PageRank over the vertex-sharing graph → fusion `0.6·ppr + 0.4·seed`. Only label seeds are hits: diffusion re-ranks what the labels picked out and never promotes an off-label cell. The ranking is one function (`domain::space4_search`) that the backend and the benchmark harness share. The **account default** ranks by space4 and lets hybrid fill only the tail, so recall never drops below the pre-4D floor; a query that bridges to no label goes straight to hybrid. Every explicit mode (`hybrid`, `exact`, `semantic`, `graph`, `auto`, `fusion`, `space4`) stays available.
 - **Lifecycle** — the 3D space remains the system of record; the 4D mirror is rebuilt from it on start and follows creates, label changes and removals in-process. `space_stats` reports the structural census (era purity, cluster sharing).
 
-Evidence: the S1 verdict on the [Benchmarks](benchmarks.md) page — multi-seed time-anchored nDCG and a triple-blind judge comparison on real queries.
+Evidence: the S1 verdict on the [Benchmarks](benchmarks.md) page — multi-seed time-anchored nDCG and a comparison by three blind LLM judges on real queries.
 
 ## Neural Architecture
 

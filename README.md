@@ -25,7 +25,7 @@
 
 ---
 
-Epicode is an open-source memory service for AI agents. Memories live in a tetrahedral space with a fourth, log₂-compressed time dimension; since v2.15 that 4D space is the default retrieval channel (time-aware geometric ranking), with BM25 + HNSW hybrid search filling the tail and every earlier mode still a request away. There is also a knowledge graph, validity windows, and an MCP endpoint of 13 family tools for cross-session recall.
+Epicode is an open-source memory service for AI agents. Memories live in a tetrahedral space with a fourth, log₂-compressed time dimension; since v2.15 that 4D space can be the default retrieval channel (time-aware geometric ranking) — it is on epicode.cn, and a self-hosted deployment turns it on with `EPICODE_SPACE4_LIVE=1` — with BM25 + HNSW hybrid search filling the tail and every earlier mode still a request away. There is also a knowledge graph, validity windows, and an MCP endpoint of 13 family tools for cross-session recall.
 
 ## Screenshots
 
@@ -85,7 +85,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 
 ## Key Features
 
-- **4D space** — memories are placed as 5-cells in (x, y, z, w): the semantic topology plus a log₂ time axis. Since v2.15 it is the default retrieval channel: query → label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph. Measured against the previous default on a production account: +0.10 mean nDCG on time-anchored queries (5/5 seeds) and 74 : 28 in a triple-blind judge comparison on real queries — see [Benchmarks](docs/benchmarks.md).
+- **4D space** — memories are placed as 5-cells in (x, y, z, w): the semantic topology plus a log₂ time axis. Query → label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph, with hybrid search filling only the tail. On epicode.cn, and in any deployment started with `EPICODE_SPACE4_LIVE=1`, this is the account default and `mode=space4` returns the pure 4D ranking; without that switch retrieval is unchanged. Measured against the previous default on a production account: +0.10 mean nDCG on time-anchored queries (5/5 seeds) and 74 : 28 from three blind LLM judges on real queries — see [Benchmarks](docs/benchmarks.md).
 - **Hybrid Search** — BM25 + HNSW fills the tail of the default ranking and stays available as an explicit mode, next to exact, semantic, graph(+PPR), auto and fusion.
 - **Knowledge Graph** — automatic relationship extraction and dynamic graph updates.
 - **Temporal Validity** — every memory supports `valid_from` / `valid_until` windows and freshness decay scoring. This is a storage/filter feature, not a claim of parity with Zep/Graphiti on a shared benchmark.
@@ -117,7 +117,7 @@ Read more in [docs/architecture.md](docs/architecture.md).
 |-------|--------------|
 | Frontend | React 19 · TypeScript · Vite 7 · Tailwind CSS |
 | Backend | Rust · Axum · Tokio · SQLite · ONNX Runtime |
-| Search | 4D space (default) · HNSW · BM25 · ONNX embeddings |
+| Search | 4D space · HNSW · BM25 · ONNX embeddings |
 | Cognition | DeepSeek LLM API |
 | Defense | Rust · nftables · firewalld · TCP honeypots |
 | Deployment | Docker · Docker Compose · Kubernetes · Nginx |

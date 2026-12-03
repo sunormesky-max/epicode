@@ -25,7 +25,7 @@
 
 ---
 
-Epicode 是一个开源的智能体记忆服务。记忆存放在带第四维（log₂ 压缩时间轴）的四面体空间里；自 v2.15 起这个四维空间是默认检索通道（时间感知的几何排序），BM25 + HNSW 混合搜索只补尾部，以前的每种模式仍可按需指定。另有知识图谱、有效期窗口，以及由 13 个家族工具组成的 MCP 接口，用于跨会话回忆。
+Epicode 是一个开源的智能体记忆服务。记忆存放在带第四维（log₂ 压缩时间轴）的四面体空间里；自 v2.15 起这个四维空间可以作为默认检索通道（时间感知的几何排序）——epicode.cn 上已是默认，自托管部署设置 `EPICODE_SPACE4_LIVE=1` 即可开启——BM25 + HNSW 混合搜索只补尾部，以前的每种模式仍可按需指定。另有知识图谱、有效期窗口，以及由 13 个家族工具组成的 MCP 接口，用于跨会话回忆。
 
 ## 界面预览
 
@@ -79,7 +79,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 
 ## 核心特性
 
-- **四维空间** — 记忆以五胞体放置在 (x, y, z, w) 中：语义拓扑加一条 log₂ 时间轴。自 v2.15 起是默认检索通道：查询 → 标签桥 → 时代邻近种子 → 顶点共享图上的空间 PPR。在一个生产账号上与原默认对比：时间锚定查询 nDCG 平均 +0.10（5/5 种子显著），真实查询三盲评审 74 : 28——见 [Benchmarks](docs/benchmarks.md)。
+- **四维空间** — 记忆以五胞体放置在 (x, y, z, w) 中：语义拓扑加一条 log₂ 时间轴。查询 → 标签桥 → 时代邻近种子 → 顶点共享图上的空间 PPR，混合搜索只补尾部。在 epicode.cn 上，以及任何以 `EPICODE_SPACE4_LIVE=1` 启动的部署里，它是账号默认通道，`mode=space4` 返回纯 4D 排序；不开这个开关则检索行为不变。在一个生产账号上与原默认对比：时间锚定查询 nDCG 平均 +0.10（5/5 种子显著），真实查询由三位互不知情的 LLM 盲评给出 74 : 28——见 [Benchmarks](docs/benchmarks.md)。
 - **混合搜索** — BM25 + HNSW 负责补默认排序的尾部，并作为显式模式保留，与 exact、semantic、graph(+PPR)、auto、fusion 并列。
 - **知识图谱** — 自动关系提取，动态更新图谱。
 - **MCP 集成** — 13 个家族工具覆盖 70 个操作：调用家族并指定 `operation` 与该操作的参数（如 `memory` 的 `operation="search"`）。平铺工具名仍可调用。涵盖记忆、身份、技能与 L0 意志通道。
@@ -108,7 +108,7 @@ AI 代理 → POST /api/v1/remember
 |------|------|
 | 前端 | React 19 · TypeScript · Vite 7 · Tailwind CSS |
 | 后端 | Rust · Axum · Tokio · SQLite · ONNX Runtime |
-| 搜索 | 四维空间（默认）· HNSW · BM25 · ONNX 嵌入 |
+| 搜索 | 四维空间 · HNSW · BM25 · ONNX 嵌入 |
 | 认知 | DeepSeek LLM API |
 | 防御 | Rust · nftables · firewalld · TCP 蜜罐 |
 | 部署 | Docker · Docker Compose · Kubernetes · Nginx |

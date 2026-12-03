@@ -114,7 +114,7 @@ The extremely high vertex sharing rate demonstrates effective physical clusterin
 
 ## 4D Retrieval vs the Previous Default (S1 verdict, 2026-12-01)
 
-Since v2.15 the account default ranks by the 4D channel (`space4`: text→label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph) and lets hybrid fill only the tail. Before graduating it, the 4D ranking was compared against the previous production default on one production account (~3.1k memories) with the production engine.
+The 4D channel (`space4`: text→label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph) is the account default on epicode.cn since v2.15.2, and in any deployment started with `EPICODE_SPACE4_LIVE=1`; hybrid fills only the tail. Before graduating it, the 4D ranking was compared against the previous production default on one production account (~3.1k memories) with the production engine.
 
 **L2 — time-anchored synthetic queries.** Queries are generated from a memory's own labels with an explicit time anchor ("before X", "around era Y"); relevance is the time-anchored ideal ranking; metric is nDCG. Five sampling seeds, n = 200 each, bootstrap CIs:
 
@@ -125,6 +125,8 @@ Since v2.15 the account default ranks by the 4D channel (`space4`: text→label 
 Mean ≈ +0.10, 5/5 significant; the weakest seed's lower bound is +0.006. The gain concentrates in era-sensitive queries — the whole point of the time axis.
 
 **L1 — real queries, blind judges.** 109 real queries from the account's recall log, top-5 from both systems shown anonymised (α/β, hash-randomised) to three independent LLM judges who never saw each other's verdicts. Majority preference: **4D 74 : 28** (no majority 7), two-sided sign test **p = 6e-6**, inter-judge agreement 89.9–97.2%. This is an LLM-judged comparison, not a human one; it is recorded as such.
+
+**The shipped ranking is the measured one.** The ranking is a single function (`domain::space4_search`) that the benchmark harness and the backend both call. v2.15.0 and v2.15.1 had shipped a paraphrased port that drifted from it (fusion weights swapped, off-label diffusion neighbours returned as hits); the graduation switch stayed off until v2.15.2 fixed it, so the account default on epicode.cn never ran the drifted ranking. The released v2.15.2 was then replayed on the same 109 real queries and compared with the harness's own ranking, and timed in-process:
 
 __SPACE4_LATENCY_MD__
 
