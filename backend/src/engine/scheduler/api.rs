@@ -474,8 +474,7 @@ impl SchedulerCenter {
         // Phase 1 检索可信度重建: exact 模式走专用通道, 短路语义展开 + rerank + KG 扩展
         let mode = filters.map(|f| f.mode).unwrap_or_default();
         // M10 (#398): 4D 通道——显式 `space4`, 以及档位为 live 时的账号默认。
-        // 4D 排序原样返回(S1 判决量的就是这个排序), 不经 Hybrid 的 rerank/boost 管线;
-        // 默认档不足 k 条由 Hybrid 回填尾部(见 search_engine::search_account_default)。
+        // 4D 排序原样返回(S1 判决量的就是这个排序), 不经 Hybrid 的 rerank/boost 管线。
         if mode == crate::engine::search_engine::SearchMode::Space4
             || (mode == crate::engine::search_engine::SearchMode::Default
                 && self.gateway.space4_live())
@@ -483,27 +482,39 @@ impl SchedulerCenter {
             let scored = self
                 .gateway
                 .search_filtered_with_mode(query, limit * 3, filters)?;
-            let (mut results, matched_by_map) = split_scored(scored);
+            let (mut results, mut matched_by_map) = split_scored(scored);
             // 与其他通道一致的治理硬过滤: 失效/隔离记忆默认不可见
-            results.retain(|(_, _, _, payload)| {
-                payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
-            });
+            results.retain(|(_, _, _, payload)| governance_visible(payload));
             if let Some(f) = filters {
                 results.retain(|(_, _, _, payload)| {
                     crate::engine::search_engine::passes_filters_pub(payload, f)
                 });
             }
             results.truncate(limit);
-            // 默认档空结果与 Hybrid 一样沉淀 knowledge-gap; 显式 space4 的空结果是
-            // 纯 4D 语义(标签桥不到), 不记录。
-            if mode == crate::engine::search_engine::SearchMode::Default && results.is_empty() {
-                self.record_knowledge_gap(query);
+            if mode == crate::engine::search_engine::SearchMode::Space4 {
+                // 显式 space4 的空结果是纯 4D 语义(标签桥不到), 不记录。
+                let notes = SearchScoreNotes {
+                    matched_by_map,
+                    ..Default::default()
+                };
+                return Ok((results, notes));
             }
-            let notes = SearchScoreNotes {
-                matched_by_map,
-                ..Default::default()
-            };
-            return Ok((results, notes));
+            // 账号默认档: 治理过滤之后不足一页, 才由 Hybrid 基础检索补尾——按真实
+            // 的 limit 判断, 满页的查询不跑第二次检索。
+            if results.len() < limit {
+                let backfill = self.gateway.search_filtered(query, limit * 3, filters)?;
+                backfill_default(&mut results, &mut matched_by_map, backfill, limit, filters);
+            }
+            // 4D 与基础检索都为空: 交给下面的完整 Hybrid 管线(查询扩展 + KG
+            // 扩展)——召回下限与 4D 出现前一致; knowledge-gap 由它在自己也为空
+            // 时记录。
+            if !results.is_empty() {
+                let notes = SearchScoreNotes {
+                    matched_by_map,
+                    ..Default::default()
+                };
+                return Ok((results, notes));
+            }
         }
         if mode == crate::engine::search_engine::SearchMode::Exact {
             // exact: 用原始 query, 不做 expand_query(否则精确 token 被同义词稀释)
@@ -1405,4 +1416,38 @@ fn split_scored(
         results.push((id, sim, mass, payload));
     }
     (results, matched_by_map)
+}
+
+/// 治理可见性, 各检索通道一致: 已失效(valid_to 有值)或带 quarantine 标签的
+/// 记忆默认不可见。
+pub(in crate::engine::scheduler) fn governance_visible(payload: &MemoryPayload) -> bool {
+    payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
+}
+
+/// 账号默认档的回填(M10): 治理过滤后的 4D 页不足 limit 条时, 用 Hybrid 基础
+/// 检索的命中补尾。补进来的命中过同一套治理与 filters, 已在页上的不重复,
+/// 来源标 hybrid, 分数用它自己的。页已满则一条都不加。
+pub(in crate::engine::scheduler) fn backfill_default(
+    results: &mut Vec<(TetraId, f64, f64, MemoryPayload)>,
+    matched_by_map: &mut std::collections::HashMap<TetraId, Vec<String>>,
+    backfill: Vec<(TetraId, f64, f64, MemoryPayload)>,
+    limit: usize,
+    filters: Option<&crate::engine::search_engine::SearchFilters>,
+) {
+    let mut seen: std::collections::HashSet<TetraId> = results.iter().map(|r| r.0).collect();
+    for (id, sim, mass, payload) in backfill {
+        if results.len() >= limit {
+            break;
+        }
+        if !seen.insert(id) || !governance_visible(&payload) {
+            continue;
+        }
+        if let Some(f) = filters {
+            if !crate::engine::search_engine::passes_filters_pub(&payload, f) {
+                continue;
+            }
+        }
+        matched_by_map.insert(id, vec!["hybrid".to_string()]);
+        results.push((id, sim, mass, payload));
+    }
 }

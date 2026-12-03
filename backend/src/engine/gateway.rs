@@ -1016,7 +1016,8 @@ impl GatewayCenter {
     /// Phase 1 检索可信度重建: 带模式的搜索(返回 5-tuple 含 matched_by)
     ///
     /// mode 从 filters 里提取(未传 filters 时为账号默认 SearchMode::Default:
-    /// 4D 档位 live → space4 排序 + Hybrid 回填, 否则 Hybrid)。
+    /// 4D 档位 live → space4 排序, 否则 Hybrid; 一页不满时的回填在调度层,
+    /// 治理过滤之后按真实的 limit 决定)。
     /// exact 模式走 search_exact 纯 BM25 通道, 其他模式走各自通道。
     /// L1相2b: 创建路径专用去重检索 — 纯向量topK(HNSW knn+过期过滤), 不走BM25/KG全混合管线。
     /// 每条写入的内嵌去重不该花1.2s混合检索; 精确重复已有content_hash索引拦截。
@@ -1728,7 +1729,7 @@ mod space4_live_tests {
     }
 
     #[test]
-    fn live_dial_ranks_by_space4_and_backfills_with_hybrid() {
+    fn live_dial_ranks_by_space4_and_leaves_the_backfill_to_the_scheduler() {
         let (space, gateway, mirror) = live_gateway();
         let rust = gateway
             .create_memory("rust deploy script proxy notes", vec!["rust".into()])
@@ -1752,10 +1753,11 @@ mod space4_live_tests {
         assert!(!hits.is_empty(), "bridged query must retrieve");
         assert_eq!(hits[0].0, rust, "{hits:?}");
         assert_eq!(hits[0].4, vec!["space4"]);
-        // ...and an unbridged query falls back to hybrid, tagged as such
+        // ...and an unbridged query is empty at this level: whether Hybrid
+        // backfills is decided after governance against the caller's real
+        // limit (scheduler::api::api_search_inner), not on the over-fetched k
         let hits = default_search(&gateway, "proxy");
-        assert!(hits.iter().any(|h| h.0 == rust), "{hits:?}");
-        assert!(hits.iter().all(|h| h.4 == vec!["hybrid"]), "{hits:?}");
+        assert!(hits.is_empty(), "{hits:?}");
 
         // explicit modes are still honoured next to the live default
         let pure = gateway
