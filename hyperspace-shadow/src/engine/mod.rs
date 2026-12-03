@@ -6,10 +6,12 @@
 //! A/B verification channel between the main-repo engine and the previous
 //! vendored behaviour (S1, issue #369).
 //!
-//! Kept locally (until their M6/M7 ports): `retrieval.rs` (Space-PPR search)
-//! and `lifecycle.rs` (decay/fission/merge/dream) — their APIs were aligned
-//! during the port (`snapshot_valid`, `sharing_adjacency_cached`,
-//! `create_full`, `Pentachoron` fields).
+//! Kept locally: `lifecycle.rs` (decay/fission/merge/dream, until the M7
+//! port) — its API was aligned during the port (`snapshot_valid`,
+//! `sharing_adjacency_cached`, `create_full`, `Pentachoron` fields).
+//! `retrieval.rs` (Space-PPR search) is no longer a second implementation:
+//! since M6's paraphrase drifted from it, it wraps the main repo's
+//! `epicode::domain::space4_search`, the one ranking the backend ships.
 //!
 //! Module aliases preserve the historical import paths
 //! (`crate::engine::{vec4, penta, time_axis, space4}`) so the ingest,
