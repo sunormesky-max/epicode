@@ -853,9 +853,14 @@ fn search_hybrid_scored(
         .collect())
 }
 
-/// M10 (#398): 账号默认通道。4D 档位为 `live` 时先走 space4 排序, 不足 k 条
-/// (标签桥不到、或 4D 切片里本就少) 再由 Hybrid 回填尾部——召回下限与 4D 出现前
-/// 完全一致; 档位为 mirror/off 时就是原来的 Hybrid。
+/// M10 (#398): 账号默认通道。4D 档位为 `live` 时就是 4D 排序本身——S1 判决量的
+/// 排序原样返回; 档位为 mirror/off 时是原来的 Hybrid。
+///
+/// 一页不满时的 Hybrid 回填不在这里做: 回填与否取决于治理过滤(失效/隔离)之后
+/// 还剩几条、以调用方真实的 limit 为准, 那是调度层的事
+/// (`scheduler::api::backfill_default`)。按这里的 k 判断不行——调用方为了吸收
+/// 治理过滤把抓取量放大成 limit×3, 而 4D 每题的命中数远小于那个数, 回填就会
+/// 几乎每次都跑, 4D 的时延优势没了(生产实测: 4D 满页的查询 2ms, 默认档 150ms)。
 fn search_account_default(
     ctx: &SearchCtx,
     query: &str,
@@ -863,42 +868,18 @@ fn search_account_default(
     vector: Option<&crate::engine::vector::VectorLayer>,
     filters: Option<&SearchFilters>,
 ) -> Result<Vec<ScoredWithMatch>, String> {
-    if !ctx.space4_mirror.is_some_and(|m| m.live()) {
-        return search_hybrid_scored(ctx, query, k, vector, filters);
+    if ctx.space4_mirror.is_some_and(|m| m.live()) {
+        search_space4(ctx, query, k, filters)
+    } else {
+        search_hybrid_scored(ctx, query, k, vector, filters)
     }
-    let primary = search_space4(ctx, query, k, filters)?;
-    if primary.len() >= k {
-        return Ok(primary);
-    }
-    let backfill = search(ctx, query, k, vector, filters)?;
-    Ok(backfill_after(primary, backfill, k))
-}
-
-/// 保留 4D 排序在前, 追加 Hybrid 里尚未出现的命中(来源标 hybrid), 截断到 k。
-pub(crate) fn backfill_after(
-    primary: Vec<ScoredWithMatch>,
-    backfill: Vec<(TetraId, f64, f64, MemoryPayload)>,
-    k: usize,
-) -> Vec<ScoredWithMatch> {
-    let mut seen: std::collections::HashSet<TetraId> = primary.iter().map(|r| r.0).collect();
-    let mut out = primary;
-    for (id, score, mass, payload) in backfill {
-        if out.len() >= k {
-            break;
-        }
-        if seen.insert(id) {
-            out.push((id, score, mass, payload, vec!["hybrid"]));
-        }
-    }
-    out.truncate(k);
-    out
 }
 
 /// S4 M6: the 4D geometric retrieval channel. Text→label bridge → mirror
 /// slice/seed/PPR/fusion → payloads resolved from the 3D system of record.
 /// Falls back to Hybrid when the dial is off (no mirror attached); a query that
 /// bridges to no label yields an empty result (the explicit mode is pure 4D —
-/// the account default backfills it, see `search_account_default`).
+/// the account default is backfilled after governance, by the scheduler).
 fn search_space4(
     ctx: &SearchCtx,
     query: &str,
@@ -2267,42 +2248,6 @@ mod search_mode_tests {
         assert_eq!(SearchMode::from_str_lossy("auto"), SearchMode::Auto);
         assert_eq!(SearchMode::from_str_lossy("fusion"), SearchMode::Fusion);
         assert_eq!(SearchMode::from_str_lossy("space4"), SearchMode::Space4);
-    }
-
-    #[test]
-    fn live_default_keeps_4d_ranking_and_backfills_only_the_tail() {
-        use super::backfill_after;
-        let payload = |id: TetraId| MemoryPayload {
-            content: format!("mem-{id}"),
-            ..MemoryPayload::default()
-        };
-        let primary = vec![(7u64, 0.9, 1.0, payload(7), vec!["space4"])];
-        let backfill = vec![
-            (7u64, 0.8, 1.0, payload(7)), // already ranked by 4D
-            (3u64, 0.7, 1.0, payload(3)),
-            (9u64, 0.6, 1.0, payload(9)),
-            (5u64, 0.5, 1.0, payload(5)),
-        ];
-        let merged = backfill_after(primary, backfill, 3);
-        assert_eq!(
-            merged.iter().map(|r| r.0).collect::<Vec<_>>(),
-            vec![7, 3, 9],
-            "4D first, then unseen hybrid hits in their order, capped at k"
-        );
-        assert_eq!(merged[0].4, vec!["space4"]);
-        assert_eq!(merged[1].4, vec!["hybrid"]);
-        assert_eq!(merged[1].1, 0.7, "backfill keeps its own hybrid score");
-        // a full 4D page needs no backfill
-        let full = vec![
-            (1u64, 0.9, 1.0, payload(1), vec!["space4"]),
-            (2u64, 0.8, 1.0, payload(2), vec!["space4"]),
-        ];
-        let merged = backfill_after(full.clone(), vec![(3u64, 0.1, 1.0, payload(3))], 2);
-        assert_eq!(merged.len(), 2);
-        assert!(merged.iter().all(|r| r.0 != 3));
-        // nothing to add leaves the primary page as is
-        let merged = backfill_after(full, Vec::new(), 5);
-        assert_eq!(merged.len(), 2);
     }
 
     #[test]

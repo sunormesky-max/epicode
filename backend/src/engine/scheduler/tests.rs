@@ -925,6 +925,166 @@ fn api_search_scored_routes_auto_and_fusion_through_mode_specific_search() {
     }
 }
 
+/// The account default on a live 4D dial (M10): the scheduler backfills a
+/// short page only — after governance, against the caller's real limit — and
+/// hands a query that 4D and the base search both miss to the full Hybrid
+/// pipeline, so the recall floor is the pre-4D one.
+#[test]
+fn live_default_backfills_after_governance_and_keeps_the_hybrid_recall_floor() {
+    use crate::engine::space4_mirror::Space4Mirror;
+
+    let (scheduler, space, _knowledge) = build_scheduler();
+    let gateway = Arc::clone(&scheduler.gateway);
+    let id_of = |content: &str, labels: &[&str]| {
+        gateway
+            .create_memory(content, labels.iter().map(|l| l.to_string()).collect())
+            .unwrap()
+            .id
+    };
+    let rust_a = id_of("rust ownership and lifetimes", &["rust"]);
+    let rust_b = id_of("rust trait objects", &["rust"]);
+    // a Hybrid candidate that is not a 4D seed: its label contains a query
+    // token, but the label itself is not part of the query text
+    let ops = id_of("rollout undo procedure", &["kubernetes-ops"]);
+    // a quarantined note the raw query bridges to, and the note only the full
+    // Hybrid pipeline finds (through the bilingual expansion of 部署)
+    id_of(
+        "incident notes for the old cluster",
+        &["runbook", "quarantine"],
+    );
+    let release = id_of("how to cut a release", &["release"]);
+    let mirror = Arc::new(Space4Mirror::build(&space, 1.0, 1_767_225_600));
+    mirror.set_live(true);
+    gateway.attach_space4_mirror(Arc::clone(&mirror));
+    assert!(gateway.space4_live());
+    let source_of = |notes: &std::collections::HashMap<TetraId, Vec<String>>, id: TetraId| {
+        notes.get(&id).cloned().unwrap_or_default()
+    };
+
+    // a full page: the 4D ranking only. The ops note is a Hybrid candidate,
+    // but the page is full, so no second search runs.
+    let (results, notes) = scheduler
+        .api_search_scored("rust kubernetes", 2, None)
+        .unwrap();
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(
+        results
+            .iter()
+            .map(|r| r.0)
+            .collect::<std::collections::HashSet<_>>(),
+        [rust_a, rust_b].into_iter().collect(),
+        "4D seeds fill the page: {results:?}"
+    );
+    assert_eq!(source_of(&notes.matched_by_map, rust_a), vec!["space4"]);
+
+    // a short page: 4D first, then the unseen Hybrid hit, tagged as such
+    let (results, notes) = scheduler
+        .api_search_scored("rust kubernetes", 5, None)
+        .unwrap();
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert_eq!(
+        results[..2]
+            .iter()
+            .map(|r| r.0)
+            .collect::<std::collections::HashSet<_>>(),
+        [rust_a, rust_b].into_iter().collect(),
+        "4D seeds stay in front: {results:?}"
+    );
+    assert_eq!(results[2].0, ops, "{results:?}");
+    assert_eq!(source_of(&notes.matched_by_map, rust_a), vec!["space4"]);
+    assert_eq!(source_of(&notes.matched_by_map, ops), vec!["hybrid"]);
+
+    // the only thing the raw query reaches is quarantined: 4D and the base
+    // search both come back empty after governance, and the full Hybrid
+    // pipeline answers instead — the recall floor is the pre-4D one, and no
+    // knowledge-gap note is written for an answered query
+    let before = space.tetra_count();
+    let (results, _notes) = scheduler
+        .api_search_scored("runbook 部署", 5, None)
+        .unwrap();
+    assert!(
+        results.iter().any(|r| r.0 == release),
+        "the full Hybrid pipeline answers where 4D and the base search cannot: {results:?}"
+    );
+    assert_eq!(space.tetra_count(), before);
+
+    // the explicit mode stays pure 4D: the quarantined hit is filtered and
+    // nothing else is searched — empty, and no note either
+    let filters = super::super::search_engine::SearchFilters {
+        mode: super::super::search_engine::SearchMode::Space4,
+        ..Default::default()
+    };
+    let (results, _notes) = scheduler
+        .api_search_scored("runbook 部署", 5, Some(&filters))
+        .unwrap();
+    assert!(results.is_empty(), "{results:?}");
+    assert_eq!(space.tetra_count(), before);
+}
+
+#[test]
+fn backfill_default_respects_governance_dedup_and_the_limit() {
+    use super::api::backfill_default;
+    let payload = |id: u64| MemoryPayload {
+        content: format!("mem-{id}"),
+        importance: 1.0,
+        ..MemoryPayload::default()
+    };
+    let quarantined = MemoryPayload {
+        content: "quarantined note".into(),
+        labels: vec!["quarantine".to_string()],
+        ..MemoryPayload::default()
+    };
+    let expired = MemoryPayload {
+        content: "expired note".into(),
+        valid_to: Some(1),
+        ..MemoryPayload::default()
+    };
+    let below_floor = MemoryPayload {
+        content: "thin note".into(),
+        importance: 0.2,
+        ..MemoryPayload::default()
+    };
+    let filters = super::super::search_engine::SearchFilters {
+        min_importance: Some(0.5),
+        ..Default::default()
+    };
+    let mut results = vec![(7u64, 0.9, 1.0, payload(7))];
+    let mut matched = std::collections::HashMap::from([(7u64, vec!["space4".to_string()])]);
+    backfill_default(
+        &mut results,
+        &mut matched,
+        vec![
+            (7, 0.8, 1.0, payload(7)), // already ranked by 4D
+            (3, 0.7, 1.0, payload(3)),
+            (4, 0.6, 1.0, quarantined),
+            (5, 0.5, 1.0, expired),
+            (6, 0.4, 1.0, below_floor),
+            (9, 0.3, 1.0, payload(9)),
+            (1, 0.2, 1.0, payload(1)),
+        ],
+        3,
+        Some(&filters),
+    );
+    assert_eq!(
+        results.iter().map(|r| r.0).collect::<Vec<_>>(),
+        vec![7, 3, 9],
+        "unseen, visible, passing hits in Hybrid order, up to the limit"
+    );
+    assert_eq!(matched.get(&7).unwrap(), &vec!["space4".to_string()]);
+    assert_eq!(matched.get(&3).unwrap(), &vec!["hybrid".to_string()]);
+    assert_eq!(results[1].1, 0.7, "backfill keeps its own Hybrid score");
+    // a full page adds nothing
+    backfill_default(
+        &mut results,
+        &mut matched,
+        vec![(1, 0.2, 1.0, payload(1))],
+        3,
+        None,
+    );
+    assert_eq!(results.len(), 3);
+    assert!(!matched.contains_key(&1));
+}
+
 // ---- Test: TickSnapshot correctly captures space state ----
 
 #[test]
