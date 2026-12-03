@@ -5,5 +5,6 @@ pub mod port4;
 pub mod pulse;
 pub mod space;
 pub mod space4;
+pub mod space4_search;
 pub mod tetra;
 pub mod vertex;
