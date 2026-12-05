@@ -83,9 +83,9 @@ fn run(args: &[String]) -> Result<(), Option<i32>> {
         return Err(Some(2));
     }
 
-    // Rebuild the κ=1 space exactly like the shadow (write-history order),
-    // under the same replay seed as the backend's in-process mirror, so that
-    // on the same records this space is the production one.
+    // Rebuild the κ=1 space exactly like the backend's in-process mirror
+    // (Space4Mirror::build: time anchor, then id), under its replay seed, so
+    // that on the same records this space is the production one.
     let now = unix_now();
     let t0 = ingest::space_birth(&rows, now);
     let space = Space4::new(1.0, t0);
@@ -294,7 +294,8 @@ fn load_space(path: &std::path::Path) -> Result<Vec<TetraRow>, String> {
             expired_at,
         });
     }
-    // Same write-history order as the shadow's load_all.
+    // The replay key of Space4Mirror::build: the export's `timestamp` is the
+    // record's time anchor (normalized valid_from), `id` breaks ties.
     rows.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then(a.rowid.cmp(&b.rowid)));
     Ok(rows)
 }

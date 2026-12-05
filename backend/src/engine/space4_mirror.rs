@@ -9,8 +9,9 @@
 //! binary re-reading SQLite every 6h), this mirror lives next to the engine,
 //! so the M6 retrieval channel can read it with zero cross-process sync.
 //!
-//! Lifecycle: built by replaying all tetrahedrons once, in write-history
-//! order (3k cells < 1s at ~4400 cells/s), then incrementally fed creates,
+//! Lifecycle: built by replaying all tetrahedrons once, in the benchmark
+//! harness's replay order — by each record's time anchor, then by id (3k cells
+//! < 1s at ~4400 cells/s) — then incrementally fed creates,
 //! removals and label changes (a relabel re-projects the cell — labels
 //! decide layer/band, so a stale cell would be retrievable by its old labels
 //! only). Content-only updates need no mirror write: payloads are resolved
@@ -31,6 +32,13 @@ use crate::domain::tetra::{MemoryPayload, TetraId, Tetrahedron};
 /// mirror and the bench grow the same space from the same records.
 pub const REPLAY_SEED: u64 = 0xBE4C;
 
+/// A record's time anchor — where its cell sits on `w`: the story time
+/// (`valid_from`) when the record carries one, its write time otherwise.
+/// Also the first key of the replay order below.
+fn time_anchor(data: &MemoryPayload) -> i64 {
+    crate::engine::storage::normalized_valid_from(data.timestamp, data.valid_from)
+}
+
 /// Project a production payload into the 4D cell payload. Layer resolves
 /// through the authoritative `CylinderLayer::from_labels` at insert time
 /// (inside Space4), matching the 3D placement's own routing.
@@ -38,11 +46,7 @@ fn project_payload(data: &MemoryPayload) -> CellPayload {
     CellPayload {
         labels: data.labels.clone(),
         importance: data.importance,
-        valid_from: if data.valid_from > 0 {
-            data.valid_from
-        } else {
-            data.timestamp
-        },
+        valid_from: time_anchor(data),
         valid_until: data.valid_to,
         expired_at: data.expired_at,
         layer: None,
@@ -64,9 +68,12 @@ pub struct Space4Mirror {
 
 impl Space4Mirror {
     /// Build by replaying the whole 3D space the way the S1 bench rebuilds
-    /// its own: write-history order (timestamp, then id) under
-    /// [`REPLAY_SEED`]. On the same records this mirror then *is* the space
-    /// the verdict was measured on. The order is part of the ranking — a cell
+    /// its own: by each record's time anchor ([`time_anchor`]), then by id,
+    /// under [`REPLAY_SEED`]. The bench sorts its export by the same key —
+    /// the export's `timestamp` field is the anchor — so on the same records
+    /// this mirror *is* the space the verdict was measured on. (Sorting by
+    /// the raw write time agreed with it only while no record carried a
+    /// `valid_from` of its own.) The order is part of the ranking — a cell
     /// docks onto the same-label, same-era cells already present — and
     /// `Space::all_tetrahedrons` iterates a HashMap, whose order changes
     /// from process to process: replaying it as-is rebuilt a different graph
@@ -80,9 +87,8 @@ impl Space4Mirror {
         };
         let mut tetras = space.all_tetrahedrons();
         tetras.sort_by(|a, b| {
-            a.data
-                .timestamp
-                .cmp(&b.data.timestamp)
+            time_anchor(&a.data)
+                .cmp(&time_anchor(&b.data))
                 .then(a.id.cmp(&b.id))
         });
         let mut rng = mirror.rng.lock();
@@ -395,24 +401,39 @@ mod tests {
     fn replay_is_the_bench_build() {
         // Four labels, five eras each, two same-era cells per (label, era):
         // creation order is id order, but write-history order interleaves the
-        // labels. The S1 bench replays by timestamp under its own seed — the
-        // mirror must grow the very same space.
+        // labels. A third of the records carries a story time (`valid_from`)
+        // earlier than its write time, so the bench's key — time anchor, then
+        // id — is not the raw write order. The S1 bench replays by that key
+        // under its own seed — the mirror must grow the very same space.
         const VOCAB: [&str; 4] = ["kg", "ai", "ops", "data"];
         let space = Space::new();
         for i in 0..40i64 {
             let day = 10 + (i % 10) / 2 * 100;
             let labels = [VOCAB[(i / 10) as usize]];
-            let t = tetra(i as u64, &labels, day);
+            let mut t = tetra(i as u64, &labels, day);
+            if i % 3 == 0 {
+                t.data.valid_from = T0 + (day - 50) * 86_400;
+            }
             let pos = Tetrahedron::compute_vertices(t.core);
             space.add_tetrahedron(&t, &pos).unwrap();
         }
 
-        // the bench's rebuild, inlined: write-history order, the bench seed
+        // the fixture must tell the bench's key apart from the write order
+        let replay_ids = |key: fn(&Tetrahedron) -> i64| {
+            let mut rows = space.all_tetrahedrons();
+            rows.sort_by(|a, b| key(a).cmp(&key(b)).then(a.id.cmp(&b.id)));
+            rows.iter().map(|t| t.id).collect::<Vec<TetraId>>()
+        };
+        assert_ne!(
+            replay_ids(|t| t.data.timestamp),
+            replay_ids(|t| time_anchor(&t.data))
+        );
+
+        // the bench's rebuild, inlined: its key, the bench seed
         let mut rows = space.all_tetrahedrons();
         rows.sort_by(|a, b| {
-            a.data
-                .timestamp
-                .cmp(&b.data.timestamp)
+            time_anchor(&a.data)
+                .cmp(&time_anchor(&b.data))
                 .then(a.id.cmp(&b.id))
         });
         let bench = Space4::new(1.0, T0);
