@@ -1579,10 +1579,11 @@ mod tests {
 
     #[test]
     fn drive_inbox_and_sse_encrypt_descriptions_and_grounding() {
+        use crypto_common::getrandom::SysRng;
         use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey};
-        use rsa::RsaPrivateKey;
+        use rsa::PrivateKey;
 
-        let private_key = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let private_key = PrivateKey::new(&mut SysRng, 2048).unwrap();
         let private_pem = private_key
             .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
             .unwrap()

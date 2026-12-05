@@ -50,6 +50,6 @@
   },
   "overrides": {
     "lodash": "^4.17.24",
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.10"
   }
 }
