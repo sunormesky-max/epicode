@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.7](https://github.com/sunormesky-max/epicode/compare/v2.15.6...v2.15.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** rsa 0.10 and minimatch 11.0.10 ([#435](https://github.com/sunormesky-max/epicode/issues/435)) ([2899e96](https://github.com/sunormesky-max/epicode/commit/2899e96e851feb481f26501cf8496353e9148aaa))
+
+
+### Documentation
+
+* κ plateau, replay check and latency for v2.15.5/2.15.6, embedding budget ([#433](https://github.com/sunormesky-max/epicode/issues/433)) ([4e7801e](https://github.com/sunormesky-max/epicode/commit/4e7801e102a1b81f267a366114da6016dc221545))
+
 ## [2.15.6](https://github.com/sunormesky-max/epicode/compare/v2.15.5...v2.15.6) (2026-12-05)
 
 
