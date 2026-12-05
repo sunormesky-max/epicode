@@ -596,10 +596,11 @@ fn mcp_drive_inbox_reports_no_pending_after_external_feedback() {
 
 #[tokio::test]
 async fn mcp_drive_inbox_encrypts_descriptions_for_registered_e2e_key() {
+    use crypto_common::getrandom::SysRng;
     use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey};
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
 
-    let private_key = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let private_key = PrivateKey::new(&mut SysRng, 2048).unwrap();
     let private_pem = private_key
         .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
         .unwrap()

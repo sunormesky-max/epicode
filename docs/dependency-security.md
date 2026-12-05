@@ -12,12 +12,12 @@ CI scans these maintained dependency scopes:
 
 Current residual findings:
 
-- `RUSTSEC-2023-0071` affects `rsa@0.9.10` (CVSS 5.9 medium), with no patched release; RustCrypto tracks the constant-time remediation in issue #626. The service uses RSA for client-public-key encryption; the private-key decrypt helper has no HTTP/MCP call site and is exercised only by tests. The exact exception expires 2026-11-09.
 - `GHSA-vfj7-8cjw-p6xm` affects `braces@3.0.3` (high) in the frontend's dev-only Tailwind 3.4.19 build chain. No patched braces 3.x release is available; the proposed Tailwind 4 migration is a major upgrade. The exact exception expires 2026-11-09.
 - `GHSA-rj75-hqrm-r3gf` affects `postcss-selector-parser@6.1.4` (moderate). It is reported but does not cross the npm blocking threshold.
 
 Previous Rust ignores reviewed:
 
+- `RUSTSEC-2023-0071` affected `rsa@0.9.10` (Marvin Attack, CVSS 5.9 medium); `backend/Cargo.lock` now pins `rsa@0.10.0`, which moves the private-key paths onto constant-time arithmetic, so its exception was removed on 2026-12-05. The backend still only encrypts to a client's public key; `engine::e2e::tests::wire_format_is_pinned` holds the wire format across such upgrades.
 - `RUSTSEC-2025-0141` (`bincode`) is absent from both Rust lockfiles, so its ignore was removed.
 - `RUSTSEC-2026-0190` affected `anyhow@1.0.102`; `backend/Cargo.lock` now pins patched `anyhow@1.0.103`.
 - `RUSTSEC-2026-0285` affected Guard's `rustls@0.23.41`; `guard/Cargo.lock` now pins patched `rustls@0.23.45` (and `rustls-webpki@0.103.15`).

@@ -33,7 +33,10 @@ tokenizers = "0.23"
 ndarray = "0.17"
 parking_lot = "0.13"
 aes-gcm = "0.10"
-rsa = { version = "0.9", features = ["sha2"] }
+rsa = "0.10"
+# rsa 0.10 takes its randomness through rand_core 0.10; the OS generator that
+# implements it comes with rsa's default `getrandom` feature via crypto-common
+crypto-common = { version = "0.2", features = ["getrandom", "rand_core"] }
 sha2 = "0.10"
 hmac = "0.12"
 base64 = "0.23"
