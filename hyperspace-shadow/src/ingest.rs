@@ -168,9 +168,11 @@ pub struct IngestBatch {
     pub max_rowid_seen: i64,
 }
 
-/// Initial snapshot: every row, in write-history order (timestamp, then id)
-/// so the shadow replays the production write order. `crypto`+`user_id`
-/// (both optional) enable in-memory decryption of per-user AES-GCM labels.
+/// Initial snapshot: every row, in the replay order of the production mirror
+/// (`Space4Mirror::build`) and of the bench — time anchor (normalized
+/// `valid_from`), then id — so the shadow grows the production space from the
+/// same records. `crypto`+`user_id` (both optional) enable in-memory
+/// decryption of per-user AES-GCM labels.
 pub fn load_all(
     conn: &Connection,
     crypto: Option<&crate::crypto::ShadowCrypto>,
@@ -178,7 +180,10 @@ pub fn load_all(
 ) -> Result<IngestBatch, String> {
     let raw = query_raw(
         conn,
-        &format!("{TETRA_SELECT} ORDER BY timestamp, rowid"),
+        &format!(
+            "{TETRA_SELECT} ORDER BY CASE WHEN valid_from > 0 THEN valid_from \
+             ELSE timestamp END, rowid"
+        ),
         &[],
     )?;
     Ok(finish_batch(raw, crypto, user_id))
@@ -588,6 +593,22 @@ mod tests {
         assert_eq!(fresh.max_rowid_seen, new_id);
         // New era: 40 days after birth ≈ log2(41) ≈ 5.36 w — far from w=0.
         assert!(w_anchor(&fresh.rows[0], space_birth(rows, t0)) > 5.0);
+    }
+
+    #[test]
+    fn load_all_replays_by_time_anchor_then_id() {
+        let dir = temp_dir("order");
+        let db = fixture_db(&dir);
+        let t0 = 1_700_000_000i64;
+        // written last, but about the space's first moment: replays first
+        let late = insert_row(&db, r#"["a"]"#, t0 + 3 * DAY, t0);
+        let first = insert_row(&db, r#"["b"]"#, t0 + DAY, 0);
+        let second = insert_row(&db, r#"["c"]"#, t0 + DAY, 0);
+        let conn = open_read_only(&db).unwrap();
+        let rows = load_all(&conn, None, "sunorme").unwrap().rows;
+        let order: Vec<i64> = rows.iter().map(|r| r.rowid).collect();
+        assert_eq!(order, vec![late, first, second]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
