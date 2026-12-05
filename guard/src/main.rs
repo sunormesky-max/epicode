@@ -2355,7 +2355,22 @@ mod tests {
         let first = acquire_guard_lock(&path).unwrap();
         assert!(acquire_guard_lock(&path).is_err());
         drop(first);
-        assert!(acquire_guard_lock(&path).is_ok());
+        // Closing the file releases the lock, yet this acquire has failed on CI
+        // runners (v2.15.5 release CI, #427) without the error being reported.
+        // Retry briefly, and name the error if it persists.
+        let mut last = None;
+        let third = (0..40)
+            .find_map(|_| match acquire_guard_lock(&path) {
+                Ok(file) => Some(file),
+                Err(error) => {
+                    eprintln!("process lock not released yet: {error}");
+                    last = Some(error);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("process lock not released after drop: {:?}", last.unwrap()));
+        drop(third);
         fs::remove_dir_all(dir).unwrap();
     }
 
