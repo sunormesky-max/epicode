@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.6](https://github.com/sunormesky-max/epicode/compare/v2.15.5...v2.15.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **vector:** cut embeddings at 768 tokens and bound batch windows by a token budget ([#427](https://github.com/sunormesky-max/epicode/issues/427)) ([f1735cc](https://github.com/sunormesky-max/epicode/commit/f1735cc46f2bf1034b1cdc3c096ae27ae9cf1fd4))
+
 ## [2.15.5](https://github.com/sunormesky-max/epicode/compare/v2.15.4...v2.15.5) (2026-12-05)
 
 
