@@ -496,4 +496,86 @@ mod tests {
         );
         assert!(q3.is_empty(), "empty vocabulary bridges to nothing");
     }
+
+    #[test]
+    fn ascii_labels_bridge_on_word_boundaries() {
+        use std::collections::HashMap;
+        let vocab = [
+            "ai",
+            "go",
+            "git",
+            "ml",
+            "ui",
+            "web",
+            "system",
+            "python",
+            "user",
+            "database",
+            "deploy",
+            "archive",
+            "business",
+            "priority",
+            "test",
+            "v5",
+            "#6056",
+            "action:12",
+            "数据库",
+        ];
+        let index = Mutex::new(
+            vocab
+                .iter()
+                .map(|l| (l.to_string(), vec![1 as TetraId]))
+                .collect::<HashMap<_, _>>(),
+        );
+        let bridged = |q: &str| crate::engine::search_engine::bridge_query_labels(q, &index);
+        let only = |q: &str, lab: &str| assert_eq!(bridged(q), vec![lab.to_string()], "{q:?}");
+
+        // A word of its own, in any case, also right next to CJK text.
+        only("AI 发展", "ai");
+        only("部署git", "git");
+        only("Python3 环境", "python");
+
+        // Inside another word: no. The substring rule bridged every one of
+        // these, and the 4D channel answered with a page of off-topic cells.
+        for (q, lab) in [
+            ("digital 签名", "git"),
+            ("email 发不出去", "ai"),
+            ("build 失败", "ui"),
+            ("html 解析", "ml"),
+            ("going to deploy", "go"),
+            ("systemd 重启", "system"),
+            ("web3 钱包", "web"),
+            ("uid 冲突", "ui"),
+        ] {
+            assert!(
+                !bridged(q).contains(&lab.to_string()),
+                "{q:?} must not bridge {lab:?}: {:?}",
+                bridged(q)
+            );
+        }
+
+        // A long label keeps its regular inflections and a trailing number.
+        only("python3 怎么装", "python");
+        only("user2 看不到", "user");
+        only("databases 迁移", "database");
+        only("deployed 在 5 月", "deploy");
+        only("正在 deploying", "deploy");
+        only("testers 反馈", "test");
+        only("archived 记录", "archive");
+        only("archiving 流程", "archive");
+        only("businesses 纾困", "business");
+        only("所有 priorities", "priority");
+        // but not a derivation
+        assert!(bridged("deployment 上线").is_empty());
+
+        // A label that ends in a digit is whole-word only at that end.
+        assert_eq!(bridged("v50 和 v5"), vec!["v5".to_string()]);
+        assert!(bridged("issue#60561").is_empty());
+        only("#6056 修了吗", "#6056");
+        assert!(bridged("action:120").is_empty());
+        only("action:12 进展", "action:12");
+
+        // Non-ASCII labels keep the substring rule.
+        only("数据库迁移方案", "数据库");
+    }
 }

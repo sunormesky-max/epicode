@@ -282,9 +282,16 @@ impl SearchMode {
     }
 }
 
-/// S4 M6: 文本→标签桥 — 自由文本查询对空间标签词表做最长优先子串匹配
+/// S4 M6: 文本→标签桥 — 自由文本查询对空间标签词表做最长优先匹配
 /// (S1 判决验证的方案: 429 词表、109/130 真实查询可桥接, L1 三盲显著)。
-/// 返回按长度降序的命中标签(最多 6 个)。
+///
+/// ASCII 标签按整词匹配(大小写不敏感): 标签的字母/数字两端必须是词边界——
+/// 标点、空格、CJK 文字、查询首尾都算边界。子串匹配会让 `digital` 桥到
+/// `git`、`email` 桥到 `ai`、`storage` 桥到 `rag`, 4D 通道随即返回一整页
+/// 无关记忆(v2.15.4 及之前的行为)。至少 4 个字符、以字母结尾的标签允许
+/// 词尾延伸: 数字(`python3`、`user2`)或规则屈折(`databases`、`deployed`、
+/// `archiving`、`priorities`); 短标签是缩写, 只按整词。非 ASCII 标签保持
+/// 子串匹配。返回按长度降序的命中标签(最多 6 个)。
 pub fn bridge_query_labels(
     query: &str,
     label_index: &Mutex<HashMap<String, Vec<TetraId>>>,
@@ -299,8 +306,11 @@ pub fn bridge_query_labels(
         if found.len() >= MAX_LABELS {
             break;
         }
-        let llab = lab.to_lowercase();
-        let hit = query.contains(lab.as_str()) || (lab.is_ascii() && low.contains(&llab));
+        let hit = if lab.is_ascii() {
+            ascii_label_in_query(&low, lab)
+        } else {
+            query.contains(lab.as_str())
+        };
         if hit
             && !found
                 .iter()
@@ -310,6 +320,67 @@ pub fn bridge_query_labels(
         }
     }
     found
+}
+
+/// A byte that continues an ASCII word: a letter or a digit.
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+}
+
+/// Is the lowercased ASCII label `needle` present in the lowercased query
+/// `low` at a word of its own — or heading a word that continues with a
+/// number (`numbered`) or one of `tails`?
+fn label_heads_word(low: &str, needle: &str, tails: &[&str], numbered: bool) -> bool {
+    let (hay, needle) = (low.as_bytes(), needle.as_bytes());
+    if needle.is_empty() {
+        return false;
+    }
+    hay.windows(needle.len())
+        .enumerate()
+        .filter(|(_, w)| w.eq_ignore_ascii_case(needle))
+        .any(|(start, _)| {
+            let end = start + needle.len();
+            // Only a letter/digit end needs a non-word neighbour: punctuation,
+            // a space, CJK text and the end of the query all delimit a word.
+            let left = !is_word_byte(hay[start]) || start == 0 || !is_word_byte(hay[start - 1]);
+            let right = !is_word_byte(hay[end - 1]) || {
+                let word_end = end + hay[end..].iter().take_while(|b| is_word_byte(**b)).count();
+                let tail = &hay[end..word_end];
+                tail.is_empty()
+                    || (numbered && tail.iter().all(|b| b.is_ascii_digit()))
+                    || tails.iter().any(|t| t.as_bytes() == tail)
+            };
+            left && right
+        })
+}
+
+fn ascii_label_in_query(low: &str, lab: &str) -> bool {
+    let needle = lab.to_ascii_lowercase();
+    if needle.len() < 4 || !needle.ends_with(|c: char| c.is_ascii_alphabetic()) {
+        return label_heads_word(low, &needle, &[], false);
+    }
+    if let Some(stem) = needle.strip_suffix('e') {
+        // the silent e drops before -ing / -er: archiving, archiver
+        return label_heads_word(low, stem, &["ing", "er", "ers"], false)
+            // archives, archived, archive2
+            || label_heads_word(low, &needle, &["s", "d"], true);
+    }
+    // -ies after a consonant + y: priorities, identities
+    if let Some(stem) = needle.strip_suffix('y') {
+        let consonant = stem.ends_with(|c: char| {
+            c.is_ascii_alphabetic() && !matches!(c, 'a' | 'e' | 'i' | 'o' | 'u')
+        });
+        if consonant && label_heads_word(low, stem, &["ies"], false) {
+            return true;
+        }
+    }
+    if label_heads_word(low, &needle, &["s", "ed", "ing", "er", "ers"], true) {
+        return true;
+    }
+    // -es after a sibilant: businesses
+    let sibilant =
+        needle.ends_with(['s', 'x', 'z']) || needle.ends_with("ch") || needle.ends_with("sh");
+    sibilant && label_heads_word(low, &needle, &["es"], false)
 }
 
 /// D2.2: 查询是否需要图扩散(时序推理/跨会话聚合特征)
