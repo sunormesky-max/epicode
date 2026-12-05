@@ -37,6 +37,13 @@ Check these first:
 2. ONNX model files are present for the backend image or local runtime
 3. the backend can write to its data directory
 
+## Search drops to keyword-only for five minutes
+
+The backend logs `[VectorLayer] ONNX inference timeout (30s, …) — disabling ONNX for 300s` and answers with BM25 keyword search only until the cooldown expires. The tag after the timeout says which case it is:
+
+- `queued behind the session lock` — another inference held the model for more than 30 s. Before v2.15.6 the library fill embedded 16 texts of up to 2,000 characters in one run, which takes 30–60 s and crosses the watchdog whenever the CPU is busy or the chunks are dense. Since v2.15.6 inputs are cut at 768 tokens and each batch window costs at most one full-length text (2–4 s), so this tag points at a host that is an order of magnitude slower or busier than that.
+- `session lock free` — this inference itself did not return: the CPU is oversubscribed or onnxruntime is stuck. Check the load on the host; if it repeats right after a restart, move background work off the machine.
+
 ## Container starts but healthcheck fails
 
 The cloud backend listens on **9111** by default in containerized deployments.
