@@ -121,7 +121,7 @@ with a firewall. Never expose the gateway's HTTP port publicly.
 | backend | `/app/data` | Per-user and shared-library SQLite DBs, ONNX models, backups | Daily (or before upgrades) |
 | redis | `/data` | AOF/RDB persistence (if enabled) | Optional (cache is rebuildable) |
 
-The shared L1 library database is `library.db` under the backend's configured data directory. Keep it on the persistent backend volume; Cloud startup fails rather than accepting library writes to a temporary in-memory database if the persistent store cannot be opened. The HNSW index is reconstructed from persisted chunk embeddings after restart.
+The shared L1 library database is `library.db` under the backend's configured data directory. Keep it on the persistent backend volume; Cloud startup fails rather than accepting library writes to a temporary in-memory database if the persistent store cannot be opened. The HNSW graph is persisted in the same database and reloaded at startup; only chunks added since the last snapshot are inserted, and a full rebuild runs only when the snapshot is missing or damaged. When upgrading from 2.15.7 or earlier, the first start still rebuilds the index once (minutes on a large library), so allow for that before a health check restarts the service; every later start only loads the snapshot.
 
 Deployments that persisted the former hard-coded `/var/lib/tetramem/library.db` without setting a data directory should stop the old service and use SQLite backup tooling to migrate that database into the configured data directory before upgrading. Deployments with `EPICODE_DATA_DIR` or `TETRAMEM_DATA_DIR` already configured keep the same library database path.
 

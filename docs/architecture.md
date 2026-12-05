@@ -198,7 +198,7 @@ Each user's knowledge graph is stored with that user's memory database. Incremen
 
 Concept snapshots persist the full unique tetra membership; `member_count` is derived from that set. Older databases did not persist membership IDs, so startup rebuilds their derived prototypes from stored tetra labels when those memories load successfully. This may regenerate concept labels/IDs, but does not alter memory records or relations. Older standalone graph snapshots cannot be repaired until a full tetra-label snapshot is supplied, so their unknown counts are preserved rather than silently undercounted.
 
-The Cloud L1 library database is stored as `library.db` in the configured data directory. Its shared HNSW index is rebuilt from persisted chunk embeddings during startup. Cloud startup fails if the persistent library cannot be opened; it does not accept writes into a volatile in-memory substitute.
+The Cloud L1 library database is stored as `library.db` in the configured data directory. Its shared HNSW graph is persisted as a snapshot in the library's own metadata table (connections and entry point only; the vectors stay with the chunks), and startup loads that snapshot and inserts only the chunks added since it was written. A full rebuild from persisted chunk embeddings happens only when no snapshot exists or it is unusable, and the result is saved immediately. Cloud startup fails if the persistent library cannot be opened; it does not accept writes into a volatile in-memory substitute.
 
 ## Related Documentation
 
