@@ -1,16 +1,23 @@
 //! L1 图书馆 — 全局共享知识资产存储(独立于个人tetra空间)
 //! 设计: docs/2026-09-05-L1-library-permissions-design.md
-//! 特性: 独立SQLite(library.db) / 共享一份HNSW / 批量嵌入复用VectorLayer /
+//! 特性: 独立SQLite(library.db) / 共享一份HNSW(图快照持久化, 启动O(n)装回) / 批量嵌入复用VectorLayer /
 //!       content_hash全局幂等 / 集合ACL + 可见性(私|entitled|public)
 //! 权限v1: 写=集合owner; 读=owner或ACL授权或public(entitled的套餐门控由handler层注入plan判断)
 
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{params, Connection};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use super::hnsw::HnswIndex;
 use super::vector::{VectorLayer, EMBEDDING_DIM};
+
+/// library_meta 里存 HNSW 图快照的键
+const HNSW_META_KEY: &str = "hnsw_graph";
+/// 快照落盘节流: 累计新增达到这个数才写 (全量快照 24k 块约 6MB, 每次灌装都写是白费 IO);
+/// 快照落后的块下次启动逐个补插
+const HNSW_SAVE_EVERY: usize = 128;
 
 /// L1全局访问器: cloud.rs main()注入一次, engine层MCP工具经此检索
 static GLOBAL_LIBRARY: std::sync::OnceLock<std::sync::Arc<LibraryStore>> =
@@ -38,6 +45,37 @@ pub struct LibraryStore {
     conn: Mutex<Connection>,
     hnsw: RwLock<HnswIndex>,
     vector: Option<Arc<VectorLayer>>,
+    /// 上次落盘之后新增的节点数
+    unsaved: AtomicUsize,
+    restore: HnswRestore,
+}
+
+/// 启动时 HNSW 是怎么回来的
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HnswRestore {
+    /// true = 从图快照装载; false = 整图重建 (没有快照, 或快照不可用)
+    pub from_snapshot: bool,
+    /// 快照里装回的节点数
+    pub base: usize,
+    /// 快照之后新增、启动时逐个补插的块数
+    pub replayed: usize,
+}
+
+/// 落盘时机: 累计新增达到 HNSW_SAVE_EVERY 才写快照
+fn snapshot_due(unsaved: &AtomicUsize, added: usize) -> bool {
+    unsaved.fetch_add(added, Ordering::Relaxed) + added >= HNSW_SAVE_EVERY
+}
+
+/// 整图重建 — 按 id 升序插入 (与按行读出的顺序一致). O(n·ef·dim): 24k 块约 160s,
+/// 只在没有可用快照时走
+fn rebuild_hnsw(by_id: HashMap<u64, Vec<f64>>) -> HnswIndex {
+    let mut rows: Vec<(u64, Vec<f64>)> = by_id.into_iter().collect();
+    rows.sort_unstable_by_key(|(id, _)| *id);
+    let mut idx = HnswIndex::new(EMBEDDING_DIM, 16, 100);
+    for (id, emb) in rows {
+        idx.insert(id, emb);
+    }
+    idx
 }
 
 #[derive(serde::Deserialize)]
@@ -161,50 +199,131 @@ impl LibraryStore {
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at INTEGER,
                 handled_at INTEGER,
-                handler_note TEXT);",
+                handler_note TEXT);
+             CREATE TABLE IF NOT EXISTS library_meta (
+                key TEXT PRIMARY KEY, value BLOB NOT NULL, updated_at INTEGER NOT NULL);",
         )
         .map_err(|e| e.to_string())?;
 
         // 旧库迁移: client_ref 曾为全局 UNIQUE — 已知其他 collection 的 ref 可把
-        // chunks 挂到别人的 item 上(跨租户污染). 重建为 (collection_id, client_ref)
+        // chunks 挂到别人的 item 上(跨租户污染).  重建为 (collection_id, client_ref)
         // 复合唯一 (审计 2026-09 高优 #1). CREATE TABLE IF NOT EXISTS 不会触碰旧表.
         migrate_items_unique_scope(&conn)?;
 
-        let hnsw = HnswIndex::new(EMBEDDING_DIM, 16, 100);
-        // 冷启动索引恢复: 空库为空; 大库后续由相4(索引持久化)接管
-        let rows: Vec<(i64, Option<Vec<u8>>)> = {
+        // 索引恢复: 优先装上次的图快照 (O(n)), 只对快照之后新增的块逐个 insert; 没有快照
+        // 或快照不可用才整图重建. 2026-12-05 查实: 此前每次启动都从头重建 (24k 块约 160s,
+        // 随库线性增长), 三次部署的首次启动都被健康监控当成冻结杀掉.
+        let by_id: HashMap<u64, Vec<f64>> = {
             match conn
                 .prepare("SELECT id, embedding FROM library_chunks WHERE embedding IS NOT NULL")
             {
                 Ok(mut s) => s
-                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-                    .map(|it| it.filter_map(|x| x.ok()).collect())
+                    .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))
+                    .map(|it| {
+                        it.filter_map(|x| x.ok())
+                            .filter_map(|(id, blob)| {
+                                let emb = VectorLayer::blob_to_embedding(&blob);
+                                if emb.len() == EMBEDDING_DIM {
+                                    Some((id as u64, emb))
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect()
+                    })
                     .map_err(|e| format!("library restore read: {}", e))?,
                 Err(e) => return Err(format!("library restore prepare: {}", e)),
             }
         };
-        let restored = {
-            let mut n = 0usize;
-            let mut idx = hnsw;
-            for (id, blob) in rows {
-                if let Some(b) = blob {
-                    let emb = VectorLayer::blob_to_embedding(&b);
-                    if emb.len() == EMBEDDING_DIM {
-                        idx.insert(id as u64, emb);
-                        n += 1;
+        let snapshot: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT value FROM library_meta WHERE key=?1",
+                params![HNSW_META_KEY],
+                |r| r.get(0),
+            )
+            .ok();
+        let started = std::time::Instant::now();
+        let (hnsw, restore) = match snapshot {
+            Some(bytes) => match HnswIndex::import_graph(&bytes, &by_id) {
+                Ok(mut idx) => {
+                    let base = idx.len();
+                    for (id, emb) in by_id {
+                        if !idx.contains(id) {
+                            idx.insert(id, emb);
+                        }
                     }
+                    let replayed = idx.len() - base;
+                    (
+                        idx,
+                        HnswRestore {
+                            from_snapshot: true,
+                            base,
+                            replayed,
+                        },
+                    )
                 }
-            }
-            if n > 0 {
-                tracing::info!("[Library] HNSW restored from {} chunks", n);
-            }
-            idx
+                Err(e) => {
+                    tracing::warn!(
+                        "[Library] HNSW snapshot unusable ({}), rebuilding from {} chunks",
+                        e,
+                        by_id.len()
+                    );
+                    (rebuild_hnsw(by_id), HnswRestore::default())
+                }
+            },
+            None => (rebuild_hnsw(by_id), HnswRestore::default()),
         };
+        if !hnsw.is_empty() {
+            if restore.from_snapshot {
+                tracing::info!(
+                    "[Library] HNSW restored from {} chunks ({} from snapshot + {} replayed) in {}ms",
+                    hnsw.len(),
+                    restore.base,
+                    restore.replayed,
+                    started.elapsed().as_millis()
+                );
+            } else {
+                tracing::info!(
+                    "[Library] HNSW restored from {} chunks (full rebuild) in {}ms",
+                    hnsw.len(),
+                    started.elapsed().as_millis()
+                );
+            }
+        }
+        // 重建得到的图立刻落盘, 下次启动走快照
+        if !restore.from_snapshot && !hnsw.is_empty() {
+            if let Err(e) = Self::write_hnsw_snapshot(&conn, &hnsw.export_graph()) {
+                tracing::warn!("[Library] HNSW snapshot not saved: {}", e);
+            }
+        }
         Ok(Self {
             conn: Mutex::new(conn),
-            hnsw: RwLock::new(restored),
+            hnsw: RwLock::new(hnsw),
             vector,
+            unsaved: AtomicUsize::new(restore.replayed),
+            restore,
         })
+    }
+
+    /// 启动时 HNSW 是怎么回来的 (快照装载 / 整图重建, 各多少节点)
+    pub fn hnsw_restore(&self) -> HnswRestore {
+        self.restore
+    }
+
+    /// 把当前 HNSW 图写进 library_meta — 向量不入快照, 只存连接关系, 启动时 O(n) 装回
+    pub fn save_hnsw_snapshot(&self) -> Result<(), String> {
+        let bytes = self.hnsw.read().export_graph();
+        let conn = self.conn.lock();
+        Self::write_hnsw_snapshot(&conn, &bytes)
+    }
+
+    fn write_hnsw_snapshot(conn: &Connection, bytes: &[u8]) -> Result<(), String> {
+        conn.execute(
+            "INSERT OR REPLACE INTO library_meta(key, value, updated_at) VALUES(?1, ?2, ?3)",
+            params![HNSW_META_KEY, bytes, chrono::Utc::now().timestamp()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn create_collection(
@@ -421,8 +540,9 @@ impl LibraryStore {
             tx.commit().map_err(|e| e.to_string())?;
             n
         };
-        {
+        let added = {
             let mut idx = self.hnsw.write();
+            let mut added = 0usize;
             for (i, emb) in &embedded {
                 let p = &plan[*i];
                 let cid: Option<i64> = self
@@ -436,7 +556,16 @@ impl LibraryStore {
                     .ok();
                 if let Some(id) = cid {
                     idx.insert(id as u64, emb.clone());
+                    added += 1;
                 }
+            }
+            added
+        };
+        // 图快照按新增量节流落盘; 没赶上落盘的块下次启动逐个补插
+        if snapshot_due(&self.unsaved, added) {
+            self.unsaved.store(0, Ordering::Relaxed);
+            if let Err(e) = self.save_hnsw_snapshot() {
+                tracing::warn!("[Library] HNSW snapshot not saved: {}", e);
             }
         }
         // deduped=计划阶段已存在被跳过的数(真实去重); inserted必然==plan.len()(空嵌入已整批拒绝)
@@ -825,8 +954,141 @@ mod tests {
         assert_eq!(reopened.chunk_count(), 1);
         assert_eq!(reopened.hnsw.read().len(), 1);
 
+        // 这次重开是整图重建, 重建结果已落盘 — 再开一次走快照, 不再重建
         drop(reopened);
+        let again = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+        assert_eq!(
+            again.hnsw_restore(),
+            HnswRestore {
+                from_snapshot: true,
+                base: 1,
+                replayed: 0,
+            }
+        );
+        assert_eq!(again.hnsw.read().len(), 1);
+
+        drop(again);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// 建库: 一个 collection + 一个 item, 返回 item_id
+    fn seed(root: &std::path::Path) -> i64 {
+        let library = LibraryStore::open_in_data_dir(&root.join("data"), None).unwrap();
+        let collection_id = library
+            .create_collection("owner", "shared", "private", None)
+            .unwrap();
+        let conn = library.conn.lock();
+        conn.execute(
+            "INSERT INTO library_items(client_ref, collection_id, title, source_meta, added_by, created_at)
+             VALUES(NULL, ?1, 'item', NULL, 'owner', 1)",
+            params![collection_id],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    /// 直接往 library_chunks 写带向量的块 — 绕过需要 ONNX 的 ingest, 走的是
+    /// "快照之后库里多了行" 的路径
+    fn add_chunks(library: &LibraryStore, item_id: i64, first_no: i64, n: i64) {
+        let conn = library.conn.lock();
+        for no in first_no..first_no + n {
+            conn.execute(
+                "INSERT INTO library_chunks(item_id, chunk_no, content, content_hash, embedding)
+                 VALUES(?1, ?2, ?3, ?4, ?5)",
+                params![
+                    item_id,
+                    no,
+                    format!("chunk {}", no),
+                    no,
+                    VectorLayer::embedding_to_blob(&vec![0.25 + no as f64 * 0.01; EMBEDDING_DIM])
+                ],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn reopen_loads_the_graph_snapshot_and_replays_only_new_chunks() {
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        let item_id = seed(&root);
+        {
+            let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+            add_chunks(&library, item_id, 0, 3);
+        }
+        // 没有快照: 整图重建, 重建结果落盘
+        {
+            let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+            assert_eq!(library.hnsw_restore(), HnswRestore::default());
+            assert_eq!(library.hnsw.read().len(), 3);
+            add_chunks(&library, item_id, 3, 2);
+        }
+        // 再开: 3 个来自快照, 2 个补插
+        let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+        assert_eq!(
+            library.hnsw_restore(),
+            HnswRestore {
+                from_snapshot: true,
+                base: 3,
+                replayed: 2,
+            }
+        );
+        assert_eq!(library.hnsw.read().len(), 5);
+        assert_eq!(library.chunk_count(), 5);
+
+        drop(library);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_snapshot_falls_back_to_a_rebuild_and_is_replaced() {
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        let item_id = seed(&root);
+        {
+            let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+            add_chunks(&library, item_id, 0, 3);
+        }
+        {
+            let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+            assert!(!library.hnsw_restore().from_snapshot);
+        }
+        {
+            let conn = Connection::open(data_dir.join("library.db")).unwrap();
+            conn.execute(
+                "UPDATE library_meta SET value=?1 WHERE key='hnsw_graph'",
+                params![b"EPHNSW01garbage".to_vec()],
+            )
+            .unwrap();
+        }
+        let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+        assert_eq!(library.hnsw_restore(), HnswRestore::default());
+        assert_eq!(library.hnsw.read().len(), 3);
+        drop(library);
+
+        // 坏快照已被重建结果覆盖
+        let library = LibraryStore::open_in_data_dir(&data_dir, None).unwrap();
+        assert_eq!(
+            library.hnsw_restore(),
+            HnswRestore {
+                from_snapshot: true,
+                base: 3,
+                replayed: 0,
+            }
+        );
+        drop(library);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn snapshot_is_written_only_after_enough_new_chunks() {
+        let unsaved = AtomicUsize::new(0);
+        assert!(!snapshot_due(&unsaved, HNSW_SAVE_EVERY - 1));
+        assert!(!snapshot_due(&unsaved, 0));
+        assert!(snapshot_due(&unsaved, 1));
+        unsaved.store(0, Ordering::Relaxed);
+        // 一次大灌装直接达标
+        assert!(snapshot_due(&unsaved, HNSW_SAVE_EVERY));
     }
 
     #[test]
