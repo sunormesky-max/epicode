@@ -2,7 +2,8 @@
 //!
 //! Reads a mirror corpus (`space.jsonl`, exported by
 //! `epicode-hyperspace --export-space`) and a query file (`queries.jsonl`),
-//! rebuilds the κ=1 Space4, runs the pure-geometry 4D retrieval
+//! rebuilds the Space4 (κ = 1, the graduated coupling, unless `--kappa`),
+//! runs the pure-geometry 4D retrieval
 //! (as_of slice + era-neighborhood seeds + spatial PPR) and writes
 //! `results.jsonl` with production memory ids — the exact subprocess
 //! contract of `research/four-dim/benchmark-protocol.md` §6.2.
@@ -16,7 +17,7 @@
 //! Usage:
 //! ```text
 //! hyperspace-bench search --space <space.jsonl> --queries <queries.jsonl> \
-//!     --out <results.jsonl> [--k 10]
+//!     --out <results.jsonl> [--k 10] [--kappa 1.0]
 //! ```
 
 use std::collections::HashMap;
@@ -35,7 +36,7 @@ fn main() {
         Ok(()) => {}
         Err(Some(code)) => std::process::exit(code),
         Err(None) => {
-            eprintln!("usage: hyperspace-bench search --space <s.jsonl> --queries <q.jsonl> --out <r.jsonl> [--k 10]");
+            eprintln!("usage: hyperspace-bench search --space <s.jsonl> --queries <q.jsonl> --out <r.jsonl> [--k 10] [--kappa 1.0]");
             std::process::exit(2);
         }
     }
@@ -50,6 +51,7 @@ fn run(args: &[String]) -> Result<(), Option<i32>> {
     let mut queries_path: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut default_k: usize = 10;
+    let mut kappa: f64 = 1.0;
     let mut it = args[1..].iter().peekable();
     while let Some(a) = it.next() {
         let val = |it: &mut std::iter::Peekable<std::slice::Iter<'_, String>>,
@@ -67,8 +69,17 @@ fn run(args: &[String]) -> Result<(), Option<i32>> {
             "--k" => {
                 default_k = val(&mut it, "--k")?.parse().map_err(|_| Some(2))?;
             }
+            // M10 κ calibration: the coupling of the time axis (0 collapses
+            // the metric onto xyz)
+            "--kappa" => {
+                kappa = val(&mut it, "--kappa")?.parse().map_err(|_| Some(2))?;
+            }
             _ => return Err(None),
         }
+    }
+    if !kappa.is_finite() || kappa < 0.0 {
+        eprintln!("--kappa must be a finite number >= 0");
+        return Err(Some(2));
     }
     let space_path = space_path.ok_or(None)?;
     let queries_path = queries_path.ok_or(None)?;
@@ -83,12 +94,12 @@ fn run(args: &[String]) -> Result<(), Option<i32>> {
         return Err(Some(2));
     }
 
-    // Rebuild the κ=1 space exactly like the backend's in-process mirror
+    // Rebuild the space exactly like the backend's in-process mirror
     // (Space4Mirror::build: time anchor, then id), under its replay seed, so
-    // that on the same records this space is the production one.
+    // that on the same records and κ this space is the production one.
     let now = unix_now();
     let t0 = ingest::space_birth(&rows, now);
-    let space = Space4::new(1.0, t0);
+    let space = Space4::new(kappa, t0);
     let mut rng = Rng::new(epicode::engine::space4_mirror::REPLAY_SEED);
     let mut pid_map: HashMap<u64, (u64, i64)> = HashMap::with_capacity(rows.len());
     for r in &rows {
