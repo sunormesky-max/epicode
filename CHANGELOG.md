@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.8](https://github.com/sunormesky-max/epicode/compare/v2.15.7...v2.15.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **library:** persist the HNSW graph and load it at startup instead of rebuilding ([#437](https://github.com/sunormesky-max/epicode/issues/437)) ([c65ea0f](https://github.com/sunormesky-max/epicode/commit/c65ea0f2690e9bbe3e64e64756827a279bf58a5a)), closes [#436](https://github.com/sunormesky-max/epicode/issues/436)
+
 ## [2.15.7](https://github.com/sunormesky-max/epicode/compare/v2.15.6...v2.15.7) (2026-12-05)
 
 
