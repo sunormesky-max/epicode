@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.5](https://github.com/sunormesky-max/epicode/compare/v2.15.4...v2.15.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **search:** ASCII labels bridge on word boundaries, not as substrings ([#425](https://github.com/sunormesky-max/epicode/issues/425)) ([1518096](https://github.com/sunormesky-max/epicode/commit/1518096361f50ab2cdf731795bcf8b515d423128))
+* **space:** one replay order for the 4D space — time anchor, then id ([#426](https://github.com/sunormesky-max/epicode/issues/426)) ([860e7d5](https://github.com/sunormesky-max/epicode/commit/860e7d52570a6b9b6fe2674db1a917f5cf1163d5))
+
+
+### Documentation
+
+* 4D as the account default — parity evidence, the live switch, and the 13-family MCP catalog ([#423](https://github.com/sunormesky-max/epicode/issues/423)) ([79bd823](https://github.com/sunormesky-max/epicode/commit/79bd823e2e80d010527802480359aefc27bcc023))
+
 ## [2.15.4](https://github.com/sunormesky-max/epicode/compare/v2.15.3...v2.15.4) (2026-12-03)
 
 
