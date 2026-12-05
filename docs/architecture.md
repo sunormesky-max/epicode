@@ -14,7 +14,7 @@ The following diagram illustrates how a memory flows through the system from ing
 flowchart LR
     A[AI Agent] -->|POST /api/v1/remember| B[Security Middleware<br/>API Key + Rate Limit + Energy]
     B --> C[GatewayCenter]
-    C --> D[Embedding ONNX 768-dim]
+    C --> D[Embedding ONNX bge-m3 1024-dim]
     C --> E[LLM Classification]
     C --> F[Spatial Placement]
     D & E & F --> G[Space<br/>Tetrahedron + Auto-merge]
