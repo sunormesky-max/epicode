@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -9,6 +10,23 @@ use tokenizers::Tokenizer;
 
 pub const EMBEDDING_DIM: usize = 1024;
 const MAX_INPUT_CHARS: usize = 2000;
+/// 一条向量最多看前 768 个 token — 2000 字符英文散文的实际 token 数 (约 730), 对英文
+/// 与字符上限等价; 它只约束比英文散文更稠密的文字: 2000 个汉字约 1470 token,
+/// 公式密集的论文块同样。
+pub const MAX_INPUT_TOKENS: usize = 768;
+/// 批量窗口的 padding token 预算 = 一条满长文本自身的推理成本: 后台灌装占会话锁的
+/// 最长时间不超过一条交互式长文本, 检索请求最多等一个窗口。
+/// 原先一个窗口装 16 条 2000 字符的文本, 且相邻窗口重叠 8 行: 17 条英文长文本在本机
+/// 满速下就要 59 s, 紧贴 60 s 看门狗 — 任何 CPU 干扰或更稠密的块都让窗口超时, 之后
+/// 单条推理排在仍占着锁的窗口线程后面 30 s 超时 → ONNX 禁用 300 s。
+/// 2026-12-02 起四天 191 次 "batch ONNX timeout (60s)"。批量并不省时间 (4 vCPU 实测:
+/// 8×512 与 8 次单条的每 token 耗时相同), 窗口大只换来更长的占锁。
+const BATCH_TOKEN_BUDGET: usize = MAX_INPUT_TOKENS;
+const BATCH_MAX_ROWS: usize = 16;
+/// 单条推理的看门狗: ort 内部死锁时 session.run 永不返回。满长 768 token 约 2-4 s,
+/// 30s 只留给死锁。
+const SINGLE_RUN_TIMEOUT_SECS: u64 = 30;
+const BATCH_RUN_TIMEOUT_SECS: u64 = 60;
 
 pub struct VectorLayer {
     session: Arc<Mutex<Session>>,
@@ -53,8 +71,14 @@ impl VectorLayer {
             .commit_from_file(&model_path)
             .map_err(|e| format!("ONNX session: {}", e))?;
 
-        let tokenizer =
+        let mut tokenizer =
             Tokenizer::from_file(&tokenizer_path).map_err(|e| format!("tokenizer load: {}", e))?;
+        tokenizer
+            .with_truncation(Some(tokenizers::TruncationParams {
+                max_length: MAX_INPUT_TOKENS,
+                ..Default::default()
+            }))
+            .map_err(|e| format!("tokenizer truncation: {}", e))?;
 
         let input_names: Vec<String> = session
             .inputs()
@@ -93,11 +117,12 @@ impl VectorLayer {
         let use_cls_pool = dim > 1000;
 
         tracing::info!(
-            "VectorLayer loaded: {} dims, model={}, token_type_ids={}, pooling={}",
+            "VectorLayer loaded: {} dims, model={}, token_type_ids={}, pooling={}, max_tokens={}",
             dim,
             model_path.display(),
             has_token_type_ids,
-            if use_cls_pool { "cls" } else { "mean" }
+            if use_cls_pool { "cls" } else { "mean" },
+            MAX_INPUT_TOKENS
         );
 
         Ok(Self {
@@ -124,9 +149,9 @@ impl VectorLayer {
         self._embed(text)
     }
 
-    /// L1相2d: 批量嵌入(预热语义) — tokenize全批+右padding+单次session.run, 结果写缓存。
-    /// 后续单条_embed对同文本命中缓存 → ingest批路径的每条真实嵌入摊薄为一次批量推理。
-    /// CLS池化对右padding天然免疫(只取位置0); 非CLS池化模型退回逐条; 16条/块防超时。
+    /// L1相2d: 批量嵌入(预热语义) — tokenize全批+右padding+按token预算分窗逐次session.run, 结果写缓存。
+    /// 后续单条_embed对同文本命中缓存 → ingest批路径的每条真实嵌入摊薄为批量推理。
+    /// CLS池化对右padding天然免疫(只取位置0); 非CLS池化模型退回逐条。
     pub fn embed_batch(&self, texts: &[String]) -> Result<usize, String> {
         self.embed_batch_vecs(texts).map(|v| v.len())
     }
@@ -195,29 +220,30 @@ impl VectorLayer {
         }
         let mut _warmed = 0usize; // 计数保留诊断用途
         let mut result: Vec<Option<Vec<f64>>> = vec![None; texts.len()];
-        for chunk_start in (0..need.len()).step_by(8) {
-            let idxs: Vec<usize> = need[chunk_start..(chunk_start + 16).min(need.len())].to_vec();
-            let mut ids_rows: Vec<Vec<i64>> = Vec::with_capacity(idxs.len());
-            let mut mask_rows: Vec<Vec<i64>> = Vec::with_capacity(idxs.len());
-            for &i in &idxs {
-                let e = self
-                    .tokenizer
-                    .encode(truncated[i].as_str(), true)
-                    .map_err(|er| format!("tokenize: {}", er))?;
-                ids_rows.push(e.get_ids().iter().map(|&x| x as i64).collect());
-                mask_rows.push(e.get_attention_mask().iter().map(|&x| x as i64).collect());
-            }
-            let max_len = ids_rows.iter().map(|r| r.len()).max().unwrap_or(1).max(1);
-            let b = ids_rows.len();
+        // 先全部分词, 按长度升序: 同一窗口里的文本等长, 短文本不为最长的那条付 padding
+        let mut rows: Vec<(usize, Vec<i64>, Vec<i64>)> = Vec::with_capacity(need.len());
+        for &i in &need {
+            let e = self
+                .tokenizer
+                .encode(truncated[i].as_str(), true)
+                .map_err(|er| format!("tokenize: {}", er))?;
+            rows.push((
+                i,
+                e.get_ids().iter().map(|&x| x as i64).collect(),
+                e.get_attention_mask().iter().map(|&x| x as i64).collect(),
+            ));
+        }
+        rows.sort_by_key(|(_, ids, _)| ids.len());
+        for window in pack_windows(&rows.iter().map(|(_, ids, _)| ids.len()).collect::<Vec<_>>()) {
+            let (lo, hi) = (window.start, window.end);
+            let idxs: Vec<usize> = rows[lo..hi].iter().map(|(i, _, _)| *i).collect();
+            let max_len = rows[hi - 1].1.len().max(1);
+            let b = idxs.len();
             let mut flat_ids = vec![0i64; b * max_len];
             let mut flat_mask = vec![0i64; b * max_len];
-            for r in 0..b {
-                for (c, v) in ids_rows[r].iter().enumerate() {
-                    flat_ids[r * max_len + c] = *v;
-                }
-                for (c, v) in mask_rows[r].iter().enumerate() {
-                    flat_mask[r * max_len + c] = *v;
-                }
+            for (r, (_, ids, mask)) in rows[lo..hi].iter().enumerate() {
+                flat_ids[r * max_len..r * max_len + ids.len()].copy_from_slice(ids);
+                flat_mask[r * max_len..r * max_len + mask.len()].copy_from_slice(mask);
             }
             let active = self
                 .active_inference_threads
@@ -268,14 +294,25 @@ impl VectorLayer {
                 let _ = tx.send(result);
                 active_counter.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
             });
-            let raw = match rx.recv_timeout(std::time::Duration::from_secs(60)) {
+            let window_started = std::time::Instant::now();
+            let raw = match rx.recv_timeout(std::time::Duration::from_secs(BATCH_RUN_TIMEOUT_SECS))
+            {
                 Ok(Ok(d)) => d,
                 Ok(Err(e)) => return Err(e),
                 Err(_) => {
-                    tracing::error!("[VectorLayer] batch ONNX timeout (60s), partial prewarm");
+                    tracing::error!(
+                        "[VectorLayer] batch ONNX timeout ({}s) on {} rows x {} tokens, partial prewarm",
+                        BATCH_RUN_TIMEOUT_SECS, b, max_len
+                    );
                     break;
                 }
             };
+            tracing::debug!(
+                "[VectorLayer] batch window {} rows x {} tokens in {}ms",
+                b,
+                max_len,
+                window_started.elapsed().as_millis()
+            );
             for (row, &i) in idxs.iter().enumerate() {
                 let start = row * max_len * self.dim;
                 if raw.len() < start + self.dim {
@@ -340,7 +377,7 @@ impl VectorLayer {
         let len = ids.len();
 
         let raw = {
-            // ONNX 推理放到独立线程 + 10 秒超时：防止 ort 内部 condition_variable 死锁
+            // ONNX 推理放到独立线程 + 超时看门狗：防止 ort 内部 condition_variable 死锁
             // 导致 session.run() 永不返回 → 持有 session 锁 → 所有 embedding 请求阻塞
             // → tokio worker 饿死 → accept 停 → 全系统假死。
 
@@ -400,28 +437,19 @@ impl VectorLayer {
                 active_counter.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
             });
 
-            // 10 秒超时：ort 正常推理 10-50ms，10 秒一定够。
+            // 30 秒超时：短文本推理 0.1-0.3s, 满长 768 token 约 2-4s,
+            // 30s 只留给真正的死锁。
             // 超时则认为 ONNX 死锁——永久禁用 ONNX（设 disabled 标志），
             // 后续所有 embedding 请求直接返回空向量，搜索降级到 BM25 关键词。
             // 之前每次超时只跳过当前请求但继续尝试 → 泄漏线程累积 → 系统资源耗尽。
             // L1迁移教训: 2000字符语料chunk在负载下推理5-15s, 10s超时会连环熔断 — 30s(f95c61d1修复, 曾被备份还原覆盖)
-            match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+            match rx.recv_timeout(std::time::Duration::from_secs(SINGLE_RUN_TIMEOUT_SECS)) {
                 Ok(Ok(data)) => data,
                 Ok(Err(e)) => return Err(e),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    let fails = self
-                        .session_lock_failures
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                        + 1;
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs();
-                    tracing::error!("[VectorLayer] ONNX inference timeout (10s) — disabling ONNX for {}s (failures={}). Searches will use BM25 keyword only until recovery.", ONNX_DISABLE_COOLDOWN_SECS, fails);
-                    self.onnx_disabled_until.store(
-                        now + ONNX_DISABLE_COOLDOWN_SECS,
-                        std::sync::atomic::Ordering::Relaxed,
-                    );
+                    // 锁还被占着 = 这条推理是在排队 (批量窗口还没跑完), 不是自己卡死
+                    let queued = self.session.try_lock().is_none();
+                    self.trip_breaker(queued);
                     return Ok(vec![]);
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
@@ -452,6 +480,29 @@ impl VectorLayer {
         }
 
         Ok(normalized)
+    }
+
+    /// 单条推理超时 → 熔断: 冷却窗口内两条路径都直接返回空向量 (检索退到 BM25)。
+    fn trip_breaker(&self, queued: bool) {
+        let fails = self
+            .session_lock_failures
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        tracing::error!(
+            "[VectorLayer] ONNX inference timeout ({}s, {}) — disabling ONNX for {}s (failures={}). Searches will use BM25 keyword only until recovery.",
+            SINGLE_RUN_TIMEOUT_SECS,
+            if queued { "queued behind the session lock" } else { "session lock free" },
+            ONNX_DISABLE_COOLDOWN_SECS,
+            fails
+        );
+        self.onnx_disabled_until.store(
+            now + ONNX_DISABLE_COOLDOWN_SECS,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     pub fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
@@ -520,6 +571,25 @@ impl VectorLayer {
             intersection as f64 / union as f64
         }
     }
+}
+
+/// 把按长度升序的行装进批量窗口: (行数 × 窗口内最长行) ≤ BATCH_TOKEN_BUDGET,
+/// 行数 ≤ BATCH_MAX_ROWS。一条满长文本独占一个窗口。
+fn pack_windows(lengths: &[usize]) -> Vec<Range<usize>> {
+    let mut windows = Vec::new();
+    let mut start = 0;
+    while start < lengths.len() {
+        let mut end = start + 1;
+        while end < lengths.len()
+            && end + 1 - start <= BATCH_MAX_ROWS
+            && (end + 1 - start) * lengths[end] <= BATCH_TOKEN_BUDGET
+        {
+            end += 1;
+        }
+        windows.push(start..end);
+        start = end;
+    }
+    windows
 }
 
 fn make_int64_tensor(data: &[u32], len: usize) -> Result<ort::value::Value, String> {
@@ -644,6 +714,99 @@ mod tests {
     #[test]
     fn label_jaccard_disjoint() {
         assert!(VectorLayer::label_jaccard(&["a".into()], &["b".into()]).abs() < 1e-10);
+    }
+
+    #[test]
+    fn pack_windows_bind_the_padded_cost() {
+        // the short rows share a window (5 × 100 = 500 tokens), the two medium rows share
+        // one (2 × 300 = 600), each full-length row gets its own
+        let lengths = [8, 64, 64, 64, 100, 300, 300, 768, 768];
+        assert_eq!(pack_windows(&lengths), vec![0..5, 5..7, 7..8, 8..9]);
+        // tiny rows stop at the row cap
+        assert_eq!(pack_windows(&[10; 40]), vec![0..16, 16..32, 32..40]);
+        assert_eq!(pack_windows(&[768]), vec![0..1]);
+        assert!(pack_windows(&[]).is_empty());
+    }
+
+    #[test]
+    fn long_text_is_cut_at_the_token_cap() {
+        let model_dir = std::path::Path::new("models");
+        if !model_dir.join("model.onnx").exists() {
+            eprintln!("skipping token-cap test: no model.onnx");
+            return;
+        }
+        let layer = VectorLayer::load(model_dir).expect("load");
+        // 长文本只看前 768 个 token: 它与"同样超过 768 token 的前缀"同向量 (两条被截到
+        // 相同的前缀), 与"不到 768 token 的前缀"不同。夹具的 token 数由测试自己核对。
+        let sentence = "记忆系统需要决定存什么、放在哪里、以及后续问题需要时如何找回。";
+        let long = sentence.repeat(100);
+        let over: String = sentence.repeat(61);
+        let within: String = sentence.repeat(16);
+        let plain = Tokenizer::from_file(model_dir.join("tokenizer.json")).expect("tokenizer");
+        let tokens = |t: &str| plain.encode(t, true).expect("encode").get_ids().len();
+        assert!(
+            tokens(&over) > MAX_INPUT_TOKENS && tokens(&within) < MAX_INPUT_TOKENS,
+            "fixture: over={} within={} tokens",
+            tokens(&over),
+            tokens(&within)
+        );
+        // 走一遍批量路径: long 经批量窗口进缓存, 之后 embed 取回的就是批量算出的向量
+        let batched = layer
+            .embed_batch_vecs(std::slice::from_ref(&long))
+            .expect("batch");
+        assert_eq!(batched.len(), 1);
+        assert_eq!(batched[0].len(), EMBEDDING_DIM);
+        let full = layer.embed(&long).expect("embed long");
+        assert_eq!(full.len(), EMBEDDING_DIM);
+        let prefix_over = layer.embed(&over).expect("embed over");
+        let prefix_within = layer.embed(&within).expect("embed within");
+        let max_diff = |a: &[f64], b: &[f64]| {
+            a.iter()
+                .zip(b.iter())
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0f64, f64::max)
+        };
+        assert!(
+            max_diff(&full, &prefix_over) < 1e-6,
+            "batch and single paths must cut both texts to the same first tokens"
+        );
+        assert!(
+            max_diff(&full, &prefix_within) > 1e-4,
+            "the cap is 768 tokens, not the whole text"
+        );
+    }
+
+    #[test]
+    fn tripped_breaker_disables_both_paths() {
+        let model_dir = std::path::Path::new("models");
+        if !model_dir.join("model.onnx").exists() {
+            eprintln!("skipping breaker test: no model.onnx");
+            return;
+        }
+        let layer = VectorLayer::load(model_dir).expect("load");
+        assert_eq!(
+            layer
+                .embed("Rust ownership and borrowing")
+                .expect("embed")
+                .len(),
+            EMBEDDING_DIM
+        );
+        // 熔断必须在两条路径上真的生效: 日志说了禁用, 就不能再有推理
+        layer.trip_breaker(false);
+        assert!(
+            layer
+                .embed("Rust ownership and borrowing rules")
+                .expect("embed")
+                .is_empty(),
+            "a tripped breaker returns no vector"
+        );
+        assert!(
+            layer
+                .embed_batch_vecs(&["borrow checking".to_string()])
+                .expect("batch")
+                .is_empty(),
+            "a tripped breaker defers the batch path"
+        );
     }
 
     #[test]

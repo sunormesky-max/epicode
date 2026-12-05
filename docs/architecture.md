@@ -190,6 +190,8 @@ Long-running and periodic work is executed via `tokio::task`:
 - The async loop remains available for events and shutdown while a full cognitive cycle is running.
 - CPU-intensive work (ONNX embedding inference) runs on dedicated threads to avoid blocking the async executor.
 
+**Embedding budget.** One embedding covers the first 768 tokens of a text. That is the whole 2,000-character cap for English prose (about 730 tokens), so nothing changes for typical text; it only binds where a character carries more than English does — 2,000 Chinese characters are about 1,470 tokens, and 10% of the library's paper chunks exceed the cap in their first 2,000 characters. bge-m3 costs about 3–5 ms per token on a four-vCPU server: a full-length text takes 2–4 s, a short query 0.1–0.3 s. Batch embedding (library fill, batch-ingest prewarm) therefore runs in windows bounded by padded tokens — never more than one full-length text per `session.run` — so a search never waits behind a background batch for longer than one long text's own inference. Vectors stored before v2.15.6 for texts longer than 768 tokens were computed from the longer prefix and are kept as they are.
+
 ### Graph and Library Persistence
 
 Each user's knowledge graph is stored with that user's memory database. Incremental edge changes are coalesced by directed edge and relation type, then saved transactionally with the current concept snapshot. Bulk relation decay uses a full graph snapshot so changed strengths are not lost when no edge is removed.
