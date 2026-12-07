@@ -1,7 +1,7 @@
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 
 pub const DEEPSEEK_BASE: &str = "https://api.deepseek.com";
 
@@ -328,6 +328,8 @@ pub struct CognitiveEngine {
     translate_cache: Mutex<HashMap<String, String>>,
     translate_cache_order: Mutex<Vec<String>>,
     consecutive_failures: AtomicU32,
+    rerank_breaker: RerankBreaker,
+    rerank_timeout: std::time::Duration,
     // 智能突破：认知记忆——让思考沉淀回系统
     last_learning: Mutex<Option<serde_json::Value>>,
     last_reflection: Mutex<Option<(String, String)>>, // (observation, insight)
@@ -338,6 +340,74 @@ pub struct CognitiveEngine {
 }
 
 const DEGRADED_THRESHOLD: u32 = 5;
+
+/// rerank 自己的熔断, 与认知引擎的通用失败计数分开。
+///
+/// rerank 跑在检索热路径上, 预算 1.5 s; decide 的预算是 30 s。推理模型过得了后者、
+/// 永远过不了前者 —— rerank 超时不是"LLM 挂了"的证据, 不该把引擎打成降级, 也不该
+/// 在每次 decide 成功复位之后再赔上 5 个 1.5 s (#429: 2026-12-05 生产上每个进程的
+/// 前 5 个低相似度查询各付约 1.5 s)。
+///
+/// 连续失败两次进入冷却, 冷却期内 rerank 直接跳过; 冷却结束放一次探测, 再失败则
+/// 冷却变长 (60 s → 300 s → 1800 s 封顶); 一次成功即复位。
+#[derive(Default)]
+struct RerankBreaker {
+    consecutive_failures: AtomicU32,
+    skip_until_ms: AtomicI64,
+}
+
+/// 第 n 次连续失败之后的冷却时长
+fn rerank_cooldown_secs(consecutive: u32) -> u64 {
+    match consecutive {
+        0 | 1 => 0,
+        2 => 60,
+        3 => 300,
+        _ => 1800,
+    }
+}
+
+fn unix_time_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// rerank 的单次预算, 毫秒; 默认 1500, 夹到 100 ms – 10 s
+fn parse_rerank_timeout(raw: Option<&str>) -> std::time::Duration {
+    let ms = raw
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(1500)
+        .clamp(100, 10_000);
+    std::time::Duration::from_millis(ms)
+}
+
+impl RerankBreaker {
+    /// 冷却剩余秒数; 不在冷却中返回 None
+    fn remaining_secs(&self, now_ms: i64) -> Option<u64> {
+        let until = self.skip_until_ms.load(Ordering::Relaxed);
+        if until > now_ms {
+            Some(((until - now_ms) as u64).div_ceil(1000))
+        } else {
+            None
+        }
+    }
+
+    /// 记一次失败, 返回 (连续失败次数, 冷却秒数)
+    fn record_failure(&self, now_ms: i64) -> (u32, u64) {
+        let n = self.consecutive_failures.fetch_add(1, Ordering::Relaxed) + 1;
+        let secs = rerank_cooldown_secs(n);
+        self.skip_until_ms
+            .store(now_ms + (secs as i64) * 1000, Ordering::Relaxed);
+        (n, secs)
+    }
+
+    /// 记一次成功, 返回复位前的连续失败次数
+    fn record_success(&self) -> u32 {
+        self.skip_until_ms.store(0, Ordering::Relaxed);
+        self.consecutive_failures.swap(0, Ordering::Relaxed)
+    }
+}
 
 impl CognitiveEngine {
     pub fn new(api_key: &str, model: &str) -> Self {
@@ -360,6 +430,10 @@ impl CognitiveEngine {
             translate_cache: Mutex::new(HashMap::new()),
             translate_cache_order: Mutex::new(Vec::new()),
             consecutive_failures: AtomicU32::new(0),
+            rerank_breaker: RerankBreaker::default(),
+            rerank_timeout: parse_rerank_timeout(
+                std::env::var("EPICODE_RERANK_TIMEOUT_MS").ok().as_deref(),
+            ),
             last_learning: Mutex::new(None),
             last_reflection: Mutex::new(None),
             last_reasoning: Mutex::new(String::new()),
@@ -970,14 +1044,38 @@ impl CognitiveEngine {
             .ok_or_else(|| "no content in answer response".into())
     }
 
+    /// 检索热路径上的 LLM rerank。失败只进 rerank 自己的熔断 (见 RerankBreaker),
+    /// 不计入认知引擎的通用失败计数。
     pub fn rerank(&self, query: &str, candidates: &str) -> Result<Vec<u64>, String> {
         if !self.enabled || self.is_degraded() {
             return Err("cognitive engine disabled".into());
         }
+        let now_ms = unix_time_ms();
+        if let Some(secs) = self.rerank_breaker.remaining_secs(now_ms) {
+            return Err(format!("LLM rerank cooling down for {}s more", secs));
+        }
         let r = self.rerank_llm(query, candidates);
         match &r {
-            Ok(_) => self.track_success(),
-            Err(_) => self.track_failure(),
+            Ok(_) => {
+                let missed = self.rerank_breaker.record_success();
+                if missed > 0 {
+                    tracing::info!(
+                        "[Cognitive] LLM rerank back after {} failed attempts",
+                        missed
+                    );
+                }
+            }
+            Err(e) => {
+                let (n, secs) = self.rerank_breaker.record_failure(now_ms);
+                if secs > 0 {
+                    tracing::warn!(
+                        "[Cognitive] LLM rerank failed ({}); skipping it for the next {}s (attempt {})",
+                        e,
+                        secs,
+                        n
+                    );
+                }
+            }
         }
         r
     }
@@ -987,7 +1085,7 @@ impl CognitiveEngine {
             .post(&url)
             .set("Authorization", &format!("Bearer {}", self.api_key))
             .set("Content-Type", "application/json")
-            .timeout(std::time::Duration::from_millis(1500))
+            .timeout(self.rerank_timeout)
             .send_json(ureq::json!({
                 "model": self.model,
                 "messages": [
@@ -2316,5 +2414,62 @@ mod strip_think_tests {
         let raw = "<think>a</think>prefix<think>b</think>{\"v\": 9}";
         // 前缀杂文本随平衡块提取一并清除 — LLM响应清洗场景纯JSON更可直接parse
         assert_eq!(strip_think_json(raw), "{\"v\": 9}");
+    }
+}
+
+#[cfg(test)]
+mod rerank_breaker_tests {
+    use super::{parse_rerank_timeout, rerank_cooldown_secs, RerankBreaker};
+
+    #[test]
+    fn one_failure_does_not_cool_down_two_do() {
+        let b = RerankBreaker::default();
+        assert_eq!(b.remaining_secs(1_000), None);
+        assert_eq!(b.record_failure(1_000), (1, 0));
+        assert_eq!(b.remaining_secs(1_000), None);
+        assert_eq!(b.record_failure(2_000), (2, 60));
+        assert_eq!(b.remaining_secs(2_000), Some(60));
+        assert_eq!(b.remaining_secs(61_999), Some(1));
+        assert_eq!(b.remaining_secs(62_000), None);
+    }
+
+    #[test]
+    fn cooldown_grows_and_caps_at_half_an_hour() {
+        assert_eq!(
+            (1..=6).map(rerank_cooldown_secs).collect::<Vec<_>>(),
+            vec![0, 60, 300, 1800, 1800, 1800]
+        );
+        let b = RerankBreaker::default();
+        for _ in 0..2 {
+            b.record_failure(0);
+        }
+        assert_eq!(b.record_failure(0), (3, 300));
+        assert_eq!(b.record_failure(0), (4, 1800));
+        assert_eq!(b.record_failure(0), (5, 1800));
+        // 冷却到期即放行
+        assert_eq!(b.remaining_secs(1_799_999), Some(1));
+        assert_eq!(b.remaining_secs(1_800_000), None);
+    }
+
+    #[test]
+    fn success_resets_the_breaker() {
+        let b = RerankBreaker::default();
+        for _ in 0..4 {
+            b.record_failure(0);
+        }
+        assert!(b.remaining_secs(1_000).is_some());
+        assert_eq!(b.record_success(), 4);
+        assert_eq!(b.remaining_secs(1_000), None);
+        // 复位后重新从第一次失败数起
+        assert_eq!(b.record_failure(5_000), (1, 0));
+    }
+
+    #[test]
+    fn rerank_timeout_env_is_clamped() {
+        assert_eq!(parse_rerank_timeout(None).as_millis(), 1500);
+        assert_eq!(parse_rerank_timeout(Some(" 3000 ")).as_millis(), 3000);
+        assert_eq!(parse_rerank_timeout(Some("soon")).as_millis(), 1500);
+        assert_eq!(parse_rerank_timeout(Some("1")).as_millis(), 100);
+        assert_eq!(parse_rerank_timeout(Some("999999")).as_millis(), 10_000);
     }
 }
