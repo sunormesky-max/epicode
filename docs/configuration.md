@@ -31,6 +31,7 @@ These variables configure the underlying infrastructure connections.
 |----------|---------|-------------|
 | `EPICODE_SPACE4_LIVE` | unset | Set to `1` to make the 4D channel the default retrieval channel for every account of the deployment (hybrid search still fills the tail, and a query that bridges to no label goes straight to hybrid). It runs once per account database: an account on `off` or `mirror` moves to `live` and κ moves from the degenerate `0.0` to the validated `1.0`; an explicit choice made afterwards sticks. Unset, the account default stays hybrid and nothing about retrieval changes. |
 | `EPICODE_MCP_CATALOG` | `compact` | `compact` advertises the 13 family tools in MCP `tools/list`; `full` restores the flat 70-tool listing. Flat tool names stay callable either way. |
+| `EPICODE_RERANK_TIMEOUT_MS` | `1500` | Per-call budget in milliseconds of the LLM rerank that hybrid search tries when the best similarity is below 0.30 (clamped to 100–10000). The rerank has its own breaker: after two failed attempts in a row it is skipped for a minute, then for five minutes, then for half an hour at most, with one probe let through when each cool-down ends, and one success resets it. A reasoning model that needs longer than the budget is skipped that way instead of costing every low-similarity search the full timeout. |
 
 ## Usage Notes
 
