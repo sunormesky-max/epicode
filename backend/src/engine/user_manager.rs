@@ -14,7 +14,9 @@ use super::Engine;
 fn hash_password(password: &str) -> String {
     use argon2::password_hash::SaltString;
     use argon2::PasswordHasher;
-    let salt = SaltString::generate(&mut rand::rngs::OsRng);
+    // argon2 takes its randomness through rand_core 0.6, the generation that
+    // aes-gcm's OsRng implements (the rand crate itself is one generation on)
+    let salt = SaltString::generate(&mut aes_gcm::aead::OsRng);
     let argon2 = argon2::Argon2::default();
     match argon2.hash_password(password.as_bytes(), &salt) {
         Ok(hash) => hash.to_string(),
@@ -406,9 +408,9 @@ impl UserManager {
     fn generate_invite_code() -> String {
         use rand::Rng;
         let chars: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         (0..32)
-            .map(|_| chars[rng.gen_range(0..chars.len())] as char)
+            .map(|_| chars[rng.random_range(0..chars.len())] as char)
             .collect()
     }
 
