@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.9](https://github.com/sunormesky-max/epicode/compare/v2.15.8...v2.15.9) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** serde_json 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 ([#441](https://github.com/sunormesky-max/epicode/issues/441)) ([7f95958](https://github.com/sunormesky-max/epicode/commit/7f95958123a825d3f16a2f3b410f28bc0619a4ab))
+* **search:** give the LLM rerank its own breaker instead of five timeouts per reset ([#440](https://github.com/sunormesky-max/epicode/issues/440)) ([d5155a2](https://github.com/sunormesky-max/epicode/commit/d5155a29f1d24975921f815af356eb5552f1cc81)), closes [#429](https://github.com/sunormesky-max/epicode/issues/429)
+
 ## [2.15.8](https://github.com/sunormesky-max/epicode/compare/v2.15.7...v2.15.8) (2026-12-05)
 
 
