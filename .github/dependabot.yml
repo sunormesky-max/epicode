@@ -30,6 +30,9 @@ updates:
     ignore:
       - dependency-name: lucide-react
         update-types: [version-update:semver-major]
+      # the linter's parser (typescript-eslint) accepts typescript >=4.8.4 <6.1.0
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /backend/sdk/typescript
