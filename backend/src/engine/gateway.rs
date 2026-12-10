@@ -8,7 +8,6 @@ use crate::domain::tetra::{MemoryPayload, TetraId};
 use crate::domain::vertex::Point3;
 
 use super::bus::{EngineEvent, EventSender};
-use super::classifier::CategoryClassifier;
 use super::cognitive::CognitiveEngine;
 use super::embedding::EmbeddingService;
 use super::energy::{EnergyCenter, CREATE_COST, PULSE_COST};
@@ -25,7 +24,6 @@ pub struct GatewayCenter {
     space: Arc<Space>,
     energy: Arc<EnergyCenter>,
     cognitive: Arc<CognitiveEngine>,
-    classifier: Arc<CategoryClassifier>,
     embedding: Arc<EmbeddingService>,
     vector: Option<Arc<VectorLayer>>,
     tx: EventSender,
@@ -51,7 +49,6 @@ impl GatewayCenter {
         space: Arc<Space>,
         energy: Arc<EnergyCenter>,
         cognitive: Arc<CognitiveEngine>,
-        classifier: Arc<CategoryClassifier>,
         tx: EventSender,
         _rx: broadcast::Receiver<EngineEvent>,
         knowledge: Arc<KnowledgeGraph>,
@@ -77,7 +74,6 @@ impl GatewayCenter {
             space: space.clone(),
             energy,
             cognitive,
-            classifier,
             embedding,
             vector,
             tx,
@@ -593,41 +589,6 @@ impl GatewayCenter {
                     .unwrap_or_default();
                 self.index.insert_labels(id, &created_labels);
                 self.index.insert_content_hash(content_hash, id);
-                {
-                    let classifier = self.classifier.clone();
-                    let c = content.to_string();
-                    let l = created_labels;
-                    let spawned = loop {
-                        let current = classifier
-                            .thread_count
-                            .load(std::sync::atomic::Ordering::Acquire);
-                        if current >= 4 {
-                            break false;
-                        }
-                        if classifier
-                            .thread_count
-                            .compare_exchange_weak(
-                                current,
-                                current + 1,
-                                std::sync::atomic::Ordering::AcqRel,
-                                std::sync::atomic::Ordering::Acquire,
-                            )
-                            .is_ok()
-                        {
-                            break true;
-                        }
-                    };
-                    if spawned {
-                        std::thread::spawn(move || {
-                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                let _ = classifier.classify(&c, &l);
-                            }));
-                            classifier
-                                .thread_count
-                                .fetch_sub(1, std::sync::atomic::Ordering::Release);
-                        });
-                    }
-                }
                 let _ = self.tx.send(EngineEvent::TetrahedronCreated(id));
                 self.search.invalidate_df_cache();
                 self.index.invalidate_placement_cache();
@@ -1603,7 +1564,6 @@ mod port_reservation_tests {
             Arc::clone(&space),
             energy,
             Arc::new(CognitiveEngine::new("", "")),
-            Arc::new(CategoryClassifier::new("", "")),
             tx,
             bus.subscribe(),
             Arc::new(KnowledgeGraph::new()),

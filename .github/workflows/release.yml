@@ -196,7 +196,6 @@ jobs:
           }
 
           # Backend binaries
-          copy_required "backend/target/${TARGET}/release/epicode${SUFFIX}" "${PKG_NAME}"
           copy_required "backend/target/${TARGET}/release/epicode-mcp${SUFFIX}" "${PKG_NAME}"
           copy_required "backend/target/${TARGET}/release/epicode-bench${SUFFIX}" "${PKG_NAME}"
           copy_required "backend/target/${TARGET}/release/epicode-migrate${SUFFIX}" "${PKG_NAME}"

@@ -29,9 +29,7 @@ cd epicode
 
 ```bash
 cd backend
-cargo run                    # single-tenant mode, listens on :9110
-# or
-cargo run --bin epicode-cloud # multi-tenant cloud mode, listens on :9111
+cargo run --bin epicode-cloud   # listens on :9111
 ```
 
 Required environment variables:
@@ -42,7 +40,6 @@ Required environment variables:
 | `EPICODE_API_KEY` | yes (prod) | — | API key clients must send via `X-API-Key` |
 | `EPICODE_MASTER_KEY` | yes (prod) | — | 32-byte base64 key for at-rest encryption |
 | `LLM_API_KEY` | optional | — | For LLM classification features (`DEEPSEEK_API_KEY` legacy fallback) |
-| `REDIS_URL` | optional | — | Redis for cloud mode rate limiting |
 | `EPICODE_LISTEN_ADDR` | optional | `0.0.0.0:9111` | Bind address |
 | `TETRAMEM_*` | legacy | — | Old env prefix, still accepted as fallback |
 
@@ -136,8 +133,8 @@ The configuration (`.pre-commit-config.yaml`) runs:
 ### Backend logging
 
 ```bash
-RUST_LOG=debug cargo run
-RUST_LOG=epicode::engine::crypto=trace cargo run  # per-module trace
+RUST_LOG=debug cargo run --bin epicode-cloud
+RUST_LOG=epicode::engine::crypto=trace cargo run --bin epicode-cloud  # per-module trace
 ```
 
 ### Inspecting the SQLite database
@@ -172,7 +169,7 @@ docs: update deployment guide
 ### API prefix
 
 - Public API: `/api/v1/*` (Nginx strips `/api`, backend serves `/v1/*`)
-- Backend direct (dev): `http://localhost:9110/v1/remember`
+- Backend direct (dev): `http://localhost:9111/v1/remember`
 - Through Nginx (prod): `https://epicode.cn/api/v1/remember`
 - Health: `/health` (no auth, no `/v1` prefix in cloud mode)
 

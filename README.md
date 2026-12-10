@@ -95,7 +95,6 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 - **Multi-tenant Cloud** — user management, quotas, invite codes, and admin controls.
 - **Self-hosted Defense** — `epicode-guard` watches SSH/Web/honeypot traffic and auto-bans attackers.
 - **Observable** — call-detail stats (request/retrieval/cache/decision metrics) exposed on `/v1/stats`.
-- **Benchmark** — see [BENCHMARK.md](BENCHMARK.md) for quantified latency, throughput, and cache numbers.
 
 ## Architecture
 
