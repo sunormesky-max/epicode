@@ -39,8 +39,8 @@ fn run_single_user(data_dir: PathBuf) {
         data_dir.display()
     );
 
-    let mut engine = Engine::with_data_dir(data_dir);
-    engine.start_quiet_with_interval(30000);
+    let engine = Engine::with_data_dir(data_dir);
+    engine.start_arc(30000);
     let handler = Arc::new(McpHandler::new(Arc::new(engine)));
 
     let stdin = io::stdin();

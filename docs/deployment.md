@@ -8,6 +8,7 @@ Epicode now ships with both **Docker Compose** and **Kubernetes** deployment ass
 - `deploy/nginx.conf` — reverse proxy that routes `/api/*` to the Rust backend and `/` to the frontend
 - `deploy/.env.example` — required environment variables
 - `deploy/kubernetes/epicode.yaml` — namespace, secret template, services, deployments, ingress
+- `deploy/helm/epicode` — Helm chart for the same topology
 
 ## Docker Compose
 
@@ -37,11 +38,12 @@ After startup:
 
 | Variable | Purpose |
 | --- | --- |
-| `LLM_API_KEY` | LLM-backed ask/recall flows (`DEEPSEEK_API_KEY` is the legacy fallback) |
+| `LLM_API_KEY` | LLM-backed classification, rerank and memory improve (`DEEPSEEK_API_KEY` is the legacy fallback) |
 | `EPICODE_ADMIN_KEY` | Cloud admin surface |
-| `EPICODE_MASTER_KEY` | Optional master encryption key |
-| `REDIS_URL` | Optional L2 cache backend |
-| `EPICODE_HOST` | Hostname used by ingress / reverse proxy |
+| `EPICODE_MASTER_KEY` | Optional master encryption key (32 bytes, base64) |
+| `EPICODE_LISTEN_ADDR` | Backend bind address (`0.0.0.0:9111` in a container; default `127.0.0.1:9111`) |
+
+The three `EPICODE_*` names above are read first; the older `TETRAMEM_ADMIN_KEY`, `TETRAMEM_MASTER_KEY` and `TETRAMEM_LISTEN_ADDR` stay as fallbacks. Placeholders such as `replace-me` make the backend refuse to start.
 
 ## Kubernetes
 
@@ -71,9 +73,8 @@ The ingress routes:
 ## Recommended production setup
 
 1. terminate TLS in a host-level reverse proxy before forwarding to `127.0.0.1:8080`
-2. set `REDIS_URL` when enabling the query cache beyond local memory
-3. persist `/app/data` for the backend
-4. keep frontend and backend on the same public host so `/api/*` works without extra client changes
+2. persist `/app/data` for the backend
+3. keep frontend and backend on the same public host so `/api/*` works without extra client changes
 
 ## TLS / HTTPS
 
@@ -118,12 +119,9 @@ with a firewall. Never expose the gateway's HTTP port publicly.
 
 | Service | Mount path | Purpose | Backup cadence |
 |---------|-----------|---------|----------------|
-| backend | `/app/data` | Per-user and shared-library SQLite DBs, ONNX models, backups | Daily (or before upgrades) |
-| redis | `/data` | AOF/RDB persistence (if enabled) | Optional (cache is rebuildable) |
+| backend | `/app/data` | Per-user SQLite databases, ONNX models, backups | Daily (or before upgrades) |
 
-The shared L1 library database is `library.db` under the backend's configured data directory. Keep it on the persistent backend volume; Cloud startup fails rather than accepting library writes to a temporary in-memory database if the persistent store cannot be opened. The HNSW graph is persisted in the same database and reloaded at startup; only chunks added since the last snapshot are inserted, and a full rebuild runs only when the snapshot is missing or damaged. When upgrading from 2.15.7 or earlier, the first start still rebuilds the index once (minutes on a large library), so allow for that before a health check restarts the service; every later start only loads the snapshot.
-
-Deployments that persisted the former hard-coded `/var/lib/tetramem/library.db` without setting a data directory should stop the old service and use SQLite backup tooling to migrate that database into the configured data directory before upgrading. Deployments with `EPICODE_DATA_DIR` or `TETRAMEM_DATA_DIR` already configured keep the same library database path.
+Each user's memory database is `tetramem.db` under the backend's configured data directory (`TETRAMEM_DATA_DIR`, default `data`). Keep it on the persistent backend volume.
 
 Kubernetes example:
 
@@ -178,7 +176,7 @@ readinessProbe:
 
 - Cloud mode (`epicode-cloud` binary) enforces per-tenant isolation via `EPICODE_ADMIN_KEY` + API key scoping
 - Each tenant has its own encryption context derived from the master key
-- Rate limits are per-tenant; configure via `REDIS_URL` for distributed limiting
+- Rate limits are per-tenant and enforced in-process
 - The `guard` daemon is optional and only relevant for self-hosted single-tenant deployments
 
 ### Guard state recovery (self-hosted)

@@ -20,21 +20,18 @@ client = EpicodeClient("your-api-key")
 mem = client.remember("The project deadline is June 15.", labels=["project"])
 print(mem.id, mem.labels)
 
-# Search memories
+# Search memories (mode: default, hybrid, exact, semantic or space4)
 results = client.search("deadline", limit=5, offset=0, mode="hybrid")
 for r in results.results:
     print(r.content, r.similarity, r.tier, r.source)
 
 # Recall associative memories
 recall = client.recall("project timeline", depth=3)
-print(recall.seed_count, recall.emotion.pleasure)
+print(recall.seed_count, recall.associated_count)
 
-# Ask a question
-answer = client.ask("When is the deadline?")
-print(answer.answer)
-for memory in answer.memories:
-    if not isinstance(memory, str):
-        print(memory.id, memory.content, memory.relevance)
+# Name the memory space — the only identity an account keeps
+print(client.identity().name)
+client.set_identity("Alice")
 
 # Get account stats
 stats = client.stats()
@@ -44,12 +41,31 @@ print(stats.memories_used, "/", stats.max_memories)
 node = client.create_node("Python 3.12 released", labels=["python", "release"])
 node_data = client.get_node(node.id)
 knowledge = client.knowledge(node.id)
+graph = client.graph_export(limit=200)
+
+# Forget (recoverable) and delete (permanent)
+client.forget(node.id)
+client.restore_memory(node.id)  # MCP memory_restore
+client.delete(node.id)
 
 # Timeline
 tl = client.timeline()
 print(tl.total, "events")
 
 client.close()
+```
+
+## MCP-only tools
+
+Three operations have no REST route; the client calls them over MCP JSON-RPC
+(pass `mcp_url=` if the endpoint is not `<base without /v1>/mcp`):
+
+```python
+# Save a session finding (category: decision, pattern, preference, finding, session-summary)
+client.context_save("Chose SQLite over PostgreSQL", "decision", project="my-service")
+
+# Feed back on a search: relevance and outcome adjust memory importance
+client.feedback([12, 13], "highly_relevant", "task_completed", query="deadline")
 ```
 
 ## Context Manager
@@ -107,16 +123,17 @@ client = EpicodeClient(
 )
 ```
 
-The SDK's memory methods accept the current SMRP REST envelope and continue to expose the existing convenience fields (`results`, `answer`, and so on). The original structured response is available as `response.smrp`; successful search results also retain tier, source, metrics, and topology where returned. An SMRP `protocol.ok: false` response raises `EpicodeError` instead of appearing as a successful empty result. Legacy flat responses remain supported.
+The SDK's memory methods accept the current SMRP REST envelope and continue to expose the existing convenience fields (`results`, and so on). The original structured response is available as `response.smrp`; successful search results also retain tier, source, metrics, and topology where returned. An SMRP `protocol.ok: false` response raises `EpicodeError` instead of appearing as a successful empty result. Legacy flat responses remain supported.
 
-## Migration notes (next release)
+## Changes in v3.0
 
-- `identity_step(step, value)` now sends `value` (the server never accepted `agent_name`); `agent_name=` still works with a `DeprecationWarning`. New: `identity_finalize()`.
-- `recall_with_tiers()` now calls `POST /v1/recall` and groups `data.tiers`; items gain `tier_name`, `labels`, `source`, `metrics`, `topology`. `kg_associations`, `spatial_coords` and `knowledge_graph_edges` are deprecated (never returned) and stay empty.
-- `dream_cycle(dry_run=False)` calls the MCP `dream_cycle` tool (no REST route); pass `mcp_url=` to the client if your MCP endpoint is not `<base without /v1>/mcp`. `energy_delta` is deprecated.
+- Removed `ask()` (`POST /v1/ask`), the identity ritual (`identity_step()`, `identity_finalize()`), `dream_cycle()` and the `energy` / emotion fields: the corresponding server features were retired.
+- New: `identity()` / `set_identity(name)` (`GET`/`PUT /v1/identity` — the account's name), `forget(id)`, `delete(id)`, `graph_export(limit=)`, and the MCP-only `context_save()`, `feedback()`, `restore_memory()`.
+- Search `mode` is one of `default`, `hybrid`, `exact`, `semantic`, `space4`.
+- `recall_with_tiers()` calls `POST /v1/recall` and groups `data.tiers`; items gain `tier_name`, `labels`, `source`, `metrics`, `topology`. `kg_associations`, `spatial_coords` and `knowledge_graph_edges` are deprecated (never returned) and stay empty.
 - `knowledge_graph(id)` is built from `knowledge(id)` (`POST /v1/knowledge`); node content/coordinates and `clusters` are not returned.
 - `knowledge()` sends an integer id; `create_node(timestamp=)` sends Unix seconds as an integer; `timeline()`, `get_node()`, `create_node()`, `stats()` and `knowledge()` unwrap SMRP envelopes.
-- `EpicodeAdmin` now calls `/api/register` and `/api/admin/*` (they are not under `/api/v1`).
+- `EpicodeAdmin` calls `/api/register` and `/api/admin/*` (they are not under `/api/v1`).
 - `backend/tests/sdk_contract.rs` fails CI if any SDK route or MCP tool stops existing.
 
 ## Requirements

@@ -1,19 +1,17 @@
 import { useEffect, useRef } from 'react';
-import { AUTH_CHANGE_EVENT, isAuthenticated, mintStreamTicket } from '@/lib/api';
-import { createTicketedEventStream } from '@/lib/cognitive-stream';
-import { publishCognitiveState } from './cognitive-context';
-import type { CognitiveState } from './cognitive-context';
-import { currentPageTitle, isConsolePath } from '@/lib/page-meta';
 
 /**
  * 意识地平线 — Consciousness Horizon
  *
- * 双环架构的视觉编码:
- *  - 上层(意识层): 稀疏、精确的突触青节点,事件驱动 — SSE drive 信号到达时点亮放电
+ * 记忆空间的视觉编码:
+ *  - 上层(意识层): 稀疏、精确的突触青节点,缓慢放电
  *  - 下层(潜意识场): 浓密、缓慢漂移的潜意识紫粒子,永不停息 — dream.rs 的梦境
- *  - 地平线: 随系统能量呼吸的光带 — 意识与潜意识的边界
+ *  - 地平线: 呼吸的光带 — 意识与潜意识的边界
  *  - 浮现: 潜意识粒子偶尔上升穿过地平线变为意识层亮点 — 记忆浮现
  */
+
+// 空闲呼吸强度: 背景不随系统状态起伏, 只在检索结果上场(field-probe)时由探针标记表达
+const PULSE_INTENSITY = 0.25;
 
 interface CNode { x: number; y: number; vx: number; vy: number; r: number; ph: number; ps: number; lit: number }
 interface SNode { x: number; y: number; vx: number; vy: number; r: number; ph: number; depth: number }
@@ -43,8 +41,6 @@ export default function NeuralNetworkBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef(0);
   const visibleRef = useRef(true);
-  const sysState = useRef({ energy: 1.0, memories: 0, pulseIntensity: 0.25, connected: false });
-  const driveFlash = useRef(0);
   // 下潜:页面滚动深度 0(表面)→1(潜意识深处)
   const scrollY = useRef(0);
   const depth = useRef(0);
@@ -142,24 +138,18 @@ export default function NeuralNetworkBackground() {
     }
 
     function update(dt: number) {
-      const e = sysState.current;
       horizonPhase += dt * 0.0006;
-      if (driveFlash.current > 0) driveFlash.current = Math.max(0, driveFlash.current - dt * 0.002);
 
       // 下潜:滚动深度驱动地平线抬升(62% → 17%),意识层被压缩,潜意识场占据视野
-      // 下潜叙事属于首页;其他页面随真实认知状态呼吸:active=浅层青,dreaming/reflecting=深层紫
+      // 下潜叙事属于首页;其他页面停在浅层,只随时间回溯(scrub-depth)下沉
       const hash = window.location.hash;
       const isHome = hash === '#/' || hash === '' || hash === '#';
       if (isHome) {
         const docH = Math.max(1, (document.documentElement.scrollHeight || H) - H);
         depth.current = Math.min(1, Math.max(0, scrollY.current / docH));
       } else {
-        const cs = (window as unknown as { __cognitiveState?: { cognitiveStatus?: string } }).__cognitiveState?.cognitiveStatus;
-        const base = cs === 'dreaming' || cs === 'reflecting' || cs === 'sleeping' ? 0.42
-          : cs === 'active' || cs === 'thinking' ? 0.1
-          : 0.12;
-        const target = Math.min(0.95, base + scrubBoost.current * 0.55);
-        depth.current += (target - depth.current) * 0.03; // 缓动过渡,状态切换不跳变
+        const target = Math.min(0.95, 0.12 + scrubBoost.current * 0.55);
+        depth.current += (target - depth.current) * 0.03; // 缓动过渡,不跳变
       }
       horizon = H * (0.62 - depth.current * 0.45);
 
@@ -179,9 +169,8 @@ export default function NeuralNetworkBackground() {
           if (s.pulses[i].p >= 1) s.pulses.splice(i, 1);
         }
       }
-      // 意识层基础放电频率(能量驱动) + drive 事件爆发
-      const baseRate = 0.004 + e.pulseIntensity * 0.012 + driveFlash.current * 0.35;
-      if (Math.random() < baseRate) firePulse();
+      // 意识层基础放电频率
+      if (Math.random() < 0.004 + PULSE_INTENSITY * 0.012) firePulse();
 
       // 潜意识场: 永不停息的缓慢漂移
       for (const s of sub) {
@@ -195,7 +184,7 @@ export default function NeuralNetworkBackground() {
       // 探针衰减(搜索结果上场标记)
       for (let i = probes.length - 1; i >= 0; i--) { if (++probes[i].lf > 90) probes.splice(i, 1); }
       // 记忆浮现: 潜意识 → 意识
-      if (Math.random() < 0.003 + e.pulseIntensity * 0.004) spawnRise();
+      if (Math.random() < 0.003 + PULSE_INTENSITY * 0.004) spawnRise();
       for (let i = rises.length - 1; i >= 0; i--) {
         const r = rises[i];
         r.lf++; r.y += r.vy; r.vy *= 0.999;
@@ -206,9 +195,8 @@ export default function NeuralNetworkBackground() {
     function draw() {
       if (!ctx) return;
       ctx.clearRect(0, 0, W, H);
-      const e = sysState.current;
       const breathe = (Math.sin(horizonPhase) * 0.5 + 0.5);
-      const energy = e.connected ? e.pulseIntensity : 0.25;
+      const energy = PULSE_INTENSITY;
       const p = depth.current;          // 下潜深度
       const ca = 1 - p * 0.75;          // 意识层随下潜淡出
       const sb = 0.7 + p * 0.9;         // 潜意识场随下潜增亮
@@ -307,7 +295,7 @@ export default function NeuralNetworkBackground() {
       const hg = ctx.createLinearGradient(0, hy - bandH / 2, 0, hy + bandH / 2);
       hg.addColorStop(0, `rgba(${TEAL.r},${TEAL.g},${TEAL.b},0)`);
       hg.addColorStop(0.45, `rgba(${TEAL.r},${TEAL.g},${TEAL.b},${0.03 + energy * 0.035})`);
-      hg.addColorStop(0.5, `rgba(${TEAL_HI.r},${TEAL_HI.g},${TEAL_HI.b},${0.07 + energy * 0.07 + driveFlash.current * 0.15})`);
+      hg.addColorStop(0.5, `rgba(${TEAL_HI.r},${TEAL_HI.g},${TEAL_HI.b},${0.07 + energy * 0.07})`);
       hg.addColorStop(0.55, `rgba(${VIOLET.r},${VIOLET.g},${VIOLET.b},${0.04 + energy * 0.03})`);
       hg.addColorStop(1, `rgba(${VIOLET.r},${VIOLET.g},${VIOLET.b},0)`);
       ctx.fillStyle = hg;
@@ -320,19 +308,6 @@ export default function NeuralNetworkBackground() {
       lg.addColorStop(1, `rgba(${VIOLET.r},${VIOLET.g},${VIOLET.b},0.08)`);
       ctx.fillStyle = lg;
       ctx.fillRect(0, hy, W, 1);
-
-      // ── 叛逆者 R1: 意志到达 — 全站视口边缘闪光(vignette 脉冲) ──
-      if (driveFlash.current > 0.02) {
-        const fa = driveFlash.current * 0.18;
-        ctx.strokeStyle = `rgba(${TEAL_HI.r},${TEAL_HI.g},${TEAL_HI.b},${fa})`;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(1, 1, W - 2, H - 2);
-        const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.72);
-        vg.addColorStop(0, `rgba(${FADE.r},${FADE.g},${FADE.b},0)`);
-        vg.addColorStop(1, `rgba(${TEAL.r},${TEAL.g},${TEAL.b},${fa * 0.9})`);
-        ctx.fillStyle = vg;
-        ctx.fillRect(0, 0, W, H);
-      }
 
       // ── 叛逆者 R2: 光标即探测器 — 附近节点点亮并向光标连线 ──
       const m = mouse.current;
@@ -423,76 +398,16 @@ export default function NeuralNetworkBackground() {
     window.addEventListener("mousemove", onM, { passive: true });
     document.addEventListener('visibilitychange', onVis);
 
-    // SSE tickets are one-use, so every reconnect mints a fresh ticket.
-    const stream = createTicketedEventStream({
-      requestTicket: mintStreamTicket,
-      canConnect: isAuthenticated,
-      onConnectionChange: (connected) => { sysState.current.connected = connected; },
-      onError: (error) => console.warn('[SSE] Unable to open cognitive stream; retrying.', error),
-      onMessage: (ev) => {
-        try {
-          const d = JSON.parse(ev.data);
-          if (d.type === 'drive' && Array.isArray(d.signals)) {
-            if (d.signals.length > 0) driveFlash.current = 1;
-            window.dispatchEvent(new CustomEvent('drive-update', { detail: d }));
-          }
-          if (d.energy !== undefined) {
-            sysState.current.energy = d.energy;
-            sysState.current.memories = d.memories || 0;
-            // 曲线压缩: 能量满格(10000)时视觉强度只到 0.40, 避免地平线
-            // 光带高亮度横穿正文透明区被感知为"穿模"。
-            sysState.current.pulseIntensity = 0.12 + Math.min(1, d.energy / 10000) * 0.28;
-            sysState.current.connected = true;
-          }
-          if (d.cognitive_status) {
-            // 实时认知状态只在控制台占用标签页标题;官网页面保留各自的页面标题(SEO / 读屏)
-            if (isConsolePath(window.location.hash.replace(/^#/, ''))) {
-              document.title = "epicode :: " + d.cognitive_status + " :: e=" + (d.energy || 0);
-            }
-            const cognitiveData: CognitiveState = {
-              energy: d.energy ?? 0,
-              memories: d.memories ?? 0,
-              clusters: d.clusters ?? 0,
-              cognitiveStatus: d.cognitive_status,
-              emotion: d.emotion ?? null,
-              drive: d.drive ?? null,
-              decisionCount: d.decision_count ?? 0,
-              latestThought: d.latest_thought ?? '',
-              learning: d.learning ?? null,
-              lastReflection: d.last_reflection ?? null,
-              timestamp: Date.now(),
-            };
-            publishCognitiveState(cognitiveData);
-          }
-        } catch { /* ignore malformed SSE frames */ }
-      },
-    });
-
-    const resetUserState = () => {
-      sysState.current = { energy: 1.0, memories: 0, pulseIntensity: 0.25, connected: false };
-      driveFlash.current = 0;
-      document.title = currentPageTitle();
-      window.dispatchEvent(new CustomEvent('drive-update', { detail: { signals: [] } }));
-    };
-    const onAuthChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ transitioning?: boolean }>).detail;
-      stream.pause();
-      resetUserState();
-      if (!detail?.transitioning) stream.resume();
-    };
-    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
-    stream.resume();
-
     return () => {
-      window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
-      stream.stop();
       cancelAnimationFrame(rafRef.current);
       clearTimeout(resizeTimer);
       window.removeEventListener('epicode-theme', onTheme);
       themeObserver?.disconnect();
       window.removeEventListener('resize', onR);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("mousemove", onM);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('mousemove', onM);
+      window.removeEventListener('field-probe', onProbe);
+      window.removeEventListener('scrub-depth', onScrub);
       document.removeEventListener('visibilitychange', onVis);
       motionPreference.removeEventListener('change', onMotion);
     };

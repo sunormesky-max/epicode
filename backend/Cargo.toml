@@ -26,16 +26,11 @@ rand = "0.9"
 chrono = "0.4"
 ureq = { version = "3", features = ["json"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
-tokio-stream = "0.1"
 ort = { version = "=2.0.0-rc.13", features = ["ndarray"] }
 tokenizers = "0.23"
 ndarray = "0.17"
 parking_lot = "0.13"
 aes-gcm = "0.10"
-rsa = "0.10"
-# rsa 0.10 takes its randomness through rand_core 0.10; the OS generator that
-# implements it comes with rsa's default `getrandom` feature via crypto-common
-crypto-common = { version = "0.2", features = ["getrandom", "rand_core"] }
 sha2 = "0.10"
 hmac = "0.12"
 base64 = "0.23"
@@ -64,6 +59,3 @@ path = "src/bin/migrate_embeddings.rs"
 [[bin]]
 name = "epicode-cloud"
 path = "src/bin/cloud.rs"
-# trigger full CI  
-
-# docs-trigger: wander api reference

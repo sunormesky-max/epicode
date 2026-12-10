@@ -62,40 +62,27 @@ class SearchResponse:
 
 
 @dataclass(frozen=True)
-class Emotion:
-    pleasure: float = 0.0
-    arousal: float = 0.0
-    dominance: float = 0.0
-
-
-@dataclass(frozen=True)
 class RecallResponse:
     success: bool
     query: str = ""
     seed_count: int = 0
     total_fragments: int = 0
     associated_count: int = 0
-    emotion: Emotion = field(default_factory=Emotion)
     memory_file: str = ""
     smrp: SmrpEnvelope | None = None
 
 
 @dataclass(frozen=True)
-class AskMemory:
-    id: int | str | None = None
-    labels: list[str] = field(default_factory=list)
-    content: str = ""
-    relevance: float = 0.0
+class IdentityResponse:
+    """``GET`` / ``PUT /v1/identity``: the account's name.
 
+    The name is the only identity Epicode keeps. ``name`` is ``None`` until
+    one is set (``confirmed`` is then ``False``).
+    """
 
-@dataclass(frozen=True)
-class AskResponse:
     success: bool
-    question: str = ""
-    answer: str = ""
-    memory_count: int = 0
-    memories: list[AskMemory | str] = field(default_factory=list)
-    knowledge_card_used: str | None = None
+    confirmed: bool = False
+    name: str | None = None
     smrp: SmrpEnvelope | None = None
 
 
@@ -134,13 +121,7 @@ class StatsResponse:
     memories_used: int = 0
     max_memories: int = 0
     tetra_count: int = 0
-    energy: float = 0.0
     clusters: list[Any] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class TimelineEvent:
-    raw: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -173,6 +154,7 @@ class AdminStatsResponse:
     active_engines: int = 0
     max_users: int = 0
 
+
 @dataclass(frozen=True)
 class TieredMemoryResult:
     """One memory from ``POST /v1/recall`` ``data.tiers``.
@@ -188,7 +170,6 @@ class TieredMemoryResult:
     tier: int
     similarity: float = 0.0
     kg_associations: list[dict[str, Any]] = field(default_factory=list)
-    emotional_valence: Emotion = field(default_factory=Emotion)
     spatial_coords: tuple[float, float, float] = (0.0, 0.0, 0.0)
     tier_name: str = ""
     labels: list[str] = field(default_factory=list)
@@ -209,44 +190,6 @@ class RecallWithTiersResponse:
     tiers: list[list[TieredMemoryResult]] = field(default_factory=list)
     total_results: int = 0
     knowledge_graph_edges: list[dict[str, Any]] = field(default_factory=list)
-    smrp: SmrpEnvelope | None = None
-
-
-@dataclass(frozen=True)
-class IdentityStepResponse:
-    """Response from ``POST /v1/identity/step``.
-
-    ``agent_name``, ``ritual_state`` and ``personality_signature`` are
-    deprecated (the server never returned them) and stay empty.
-    """
-    success: bool
-    step: int = 0
-    agent_name: str = ""
-    ritual_state: str = ""
-    personality_signature: dict[str, Any] = field(default_factory=dict)
-    progress: dict[str, Any] = field(default_factory=dict)
-    next_prompt: str = ""
-    pending: dict[str, Any] = field(default_factory=dict)
-    smrp: SmrpEnvelope | None = None
-
-
-@dataclass(frozen=True)
-class DreamCycleResponse:
-    """Response from the MCP ``dream_cycle`` tool.
-
-    Counts are parsed from the server's ``report`` text. ``energy_delta`` is
-    deprecated (not reported) and stays 0.0.
-    """
-    success: bool
-    cycles_completed: int = 0
-    memories_consolidated: int = 0
-    new_associations: int = 0
-    energy_delta: float = 0.0
-    duplicates_merged: int = 0
-    junk_evicted: int = 0
-    importance_updated: int = 0
-    dry_run: bool = False
-    report: str = ""
     smrp: SmrpEnvelope | None = None
 
 

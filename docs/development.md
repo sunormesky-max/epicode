@@ -37,11 +37,10 @@ Required environment variables:
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `EPICODE_ADMIN_KEY` | yes | — | Admin token for management APIs |
-| `EPICODE_API_KEY` | yes (prod) | — | API key clients must send via `X-API-Key` |
 | `EPICODE_MASTER_KEY` | yes (prod) | — | 32-byte base64 key for at-rest encryption |
 | `LLM_API_KEY` | optional | — | For LLM classification features (`DEEPSEEK_API_KEY` legacy fallback) |
-| `EPICODE_LISTEN_ADDR` | optional | `0.0.0.0:9111` | Bind address |
-| `TETRAMEM_*` | legacy | — | Old env prefix, still accepted as fallback |
+| `EPICODE_LISTEN_ADDR` | optional | `127.0.0.1:9111` | Bind address (`0.0.0.0:9111` in a container) |
+| `TETRAMEM_ADMIN_KEY` / `TETRAMEM_MASTER_KEY` / `TETRAMEM_LISTEN_ADDR` | legacy | — | Older names of the three variables above, read as fallbacks |
 
 Generate a master key:
 
@@ -71,8 +70,8 @@ cargo run --release
 ```bash
 cd backend
 cargo test --all-targets          # unit + integration tests
-cargo test --test crypto           # crypto module only
-cargo test --test util             # util module only
+cargo test --test consistency     # route, permission and SDK contract tests
+cargo test --test sdk_contract    # every SDK route and MCP call hits a live one
 cargo fmt --all --check            # formatting check
 cargo clippy --all-targets -- -D warnings
 ```
@@ -142,10 +141,10 @@ RUST_LOG=epicode::engine::crypto=trace cargo run --bin epicode-cloud  # per-modu
 ```bash
 sqlite3 backend/data/tetramem.db
 .tables
-.schema memories
+.schema tetrahedrons
 ```
 
-> Note: The database file is named `tetramem.db` for backward compatibility. It will be renamed to `epicode.db` in a future major release.
+> Note: The database file is named `tetramem.db` (the project's former name). The name is kept so that existing data directories keep working.
 
 ### Frontend dev tools
 
@@ -160,7 +159,7 @@ sqlite3 backend/data/tetramem.db
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```
-feat: add energy cap configuration
+feat: add a mode to the search endpoint
 fix: prevent duplicate context_observe events
 chore: bump dependencies
 docs: update deployment guide

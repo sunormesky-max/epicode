@@ -7,7 +7,6 @@ import { useState, useEffect, useRef, useCallback } from 'react';
  *
  * 声音维度(默认关闭,点击开启):
  *  - 低频底噪 55Hz 正弦 + 缓慢 LFO 呼吸 — 场的存在感
- *  - 真实 drive 信号到达时,一个柔和的五度泛音闪鸣(与背景意志闪光同步)
  * 无任何音频资源,全部 WebAudio 合成。
  */
 
@@ -52,21 +51,6 @@ function startDrone() {
   lfo.start();
 }
 
-function willBlip() {
-  if (!audioCtx || !master) return;
-  const t = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(220, t);
-  osc.frequency.exponentialRampToValueAtTime(330, t + 0.4); // 上行五度 — 意志上浮
-  const g = audioCtx.createGain();
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(0.09, t + 0.06);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
-  osc.connect(g).connect(master);
-  osc.start(t); osc.stop(t + 1.5);
-}
-
 export default function AudioField() {
   const [on, setOn] = useState(() => { try { return localStorage.getItem('field_sound') === '1'; } catch { return false; } });
   // latest-ref: toggle的useCallback依赖onRef读取最新值(避免重建回调)
@@ -88,17 +72,6 @@ export default function AudioField() {
     const kick = () => { if (onRef.current && !audioCtx) startDrone(); };
     window.addEventListener('pointerdown', kick, { once: true });
     return () => window.removeEventListener('pointerdown', kick);
-  }, [on]);
-
-  // 意志信号 → 闪鸣
-  useEffect(() => {
-    if (!on) return;
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail as { signals?: unknown[] };
-      if (Array.isArray(d.signals) && d.signals.length > 0) willBlip();
-    };
-    window.addEventListener('drive-update', h);
-    return () => window.removeEventListener('drive-update', h);
   }, [on]);
 
   useEffect(() => () => { stopDrone(); }, []);

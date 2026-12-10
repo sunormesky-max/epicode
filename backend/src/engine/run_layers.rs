@@ -5,14 +5,10 @@
 //! | 层 | 内容 | 单飞 |
 //! |---|---|---|
 //! | `Reflex` | 事件总线反应(创建/删除/关机) | 无需,O(1) |
-//! | `Routine` | tick:任务队列、预测误差、驱动、裂变、保存 | `cycle_gate` |
-//! | `Deliberative` | 调度器发起的模型调用(decide + 别名/重分类/实体) | `deliberative_gate` |
-//! | `Consolidation` | dream 周期 | `dream_gate` |
+//! | `Routine` | tick:裂变、保存、检索计数落盘 | `cycle_gate` |
+//! | `Consolidation` | 巩固周期 | `cycle_gate` |
 //!
-//! 耗时为包含式:Routine 的耗时包含其中嵌套触发的 Consolidation / 认知钩子。
-//!
-//! 关键约束:慢层不得占用快层的门。以前 `decide`(一次网络往返,数秒到数十秒)
-//! 在持有 `cycle_gate` 时执行,期间所有 routine tick 都被推迟。
+//! 耗时为包含式:Routine 的耗时包含其中嵌套触发的 Consolidation。
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -21,23 +17,16 @@ use std::time::Duration;
 pub enum RunLayer {
     Reflex,
     Routine,
-    Deliberative,
     Consolidation,
 }
 
 impl RunLayer {
-    pub const ALL: [RunLayer; 4] = [
-        RunLayer::Reflex,
-        RunLayer::Routine,
-        RunLayer::Deliberative,
-        RunLayer::Consolidation,
-    ];
+    pub const ALL: [RunLayer; 3] = [RunLayer::Reflex, RunLayer::Routine, RunLayer::Consolidation];
 
     pub fn as_str(self) -> &'static str {
         match self {
             RunLayer::Reflex => "reflex",
             RunLayer::Routine => "routine",
-            RunLayer::Deliberative => "deliberative",
             RunLayer::Consolidation => "consolidation",
         }
     }
@@ -56,9 +45,7 @@ struct LayerCounters {
 /// 每层的运行次数、推迟次数与耗时。全部为原子计数,记录不加锁。
 #[derive(Default)]
 pub struct LayerMetrics {
-    layers: [LayerCounters; 4],
-    /// 模型返回后,等待重新取得 cycle 门以应用决策超时而放弃的次数
-    apply_dropped: AtomicU64,
+    layers: [LayerCounters; 3],
 }
 
 impl LayerMetrics {
@@ -77,10 +64,6 @@ impl LayerMetrics {
 
     pub fn record_deferred(&self, layer: RunLayer) {
         self.slot(layer).deferred.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub fn record_apply_dropped(&self) {
-        self.apply_dropped.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn runs(&self, layer: RunLayer) -> u64 {
@@ -109,10 +92,6 @@ impl LayerMetrics {
                 }),
             );
         }
-        out.insert(
-            "apply_dropped".into(),
-            self.apply_dropped.load(Ordering::Relaxed).into(),
-        );
         serde_json::Value::Object(out)
     }
 }
@@ -149,17 +128,14 @@ mod tests {
         let m = LayerMetrics::default();
         m.record_run(RunLayer::Routine, Duration::from_millis(4));
         m.record_run(RunLayer::Routine, Duration::from_millis(2));
-        m.record_deferred(RunLayer::Deliberative);
-        m.record_apply_dropped();
+        m.record_deferred(RunLayer::Routine);
         assert_eq!(m.runs(RunLayer::Routine), 2);
-        assert_eq!(m.runs(RunLayer::Deliberative), 0);
-        assert_eq!(m.deferred(RunLayer::Deliberative), 1);
+        assert_eq!(m.runs(RunLayer::Consolidation), 0);
+        assert_eq!(m.deferred(RunLayer::Routine), 1);
         let s = m.snapshot();
         assert_eq!(s["routine"]["runs"], 2);
         assert_eq!(s["routine"]["max_ms"], 4.0);
         assert_eq!(s["routine"]["avg_ms"], 3.0);
-        assert_eq!(s["deliberative"]["deferred"], 1);
-        assert_eq!(s["apply_dropped"], 1);
         assert_eq!(s["reflex"]["runs"], 0);
     }
 }

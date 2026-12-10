@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::tetra::TetraId;
 use super::vertex::{Point3, VertexId};
 
@@ -184,148 +182,24 @@ impl LayerZone {
     }
 }
 
+/// 记忆空间的名字（仅作显示用；不拦截任何操作）。
 #[derive(Debug, Clone)]
 pub struct IdentityInfo {
     pub system_name: String,
-    pub mission: String,
-    pub author: String,
-    pub extra: HashMap<String, String>,
-    pub confirmed: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct PendingIdentity {
-    pub name: Option<String>,
-    pub mission: Option<String>,
-    pub author: Option<String>,
-    pub personality: Option<String>,
-    pub language: Option<String>,
-}
-
-impl PendingIdentity {
-    pub fn completed_steps(&self) -> usize {
-        let mut n = 0;
-        if self.name.is_some() {
-            n += 1;
-        }
-        if self.mission.is_some() {
-            n += 1;
-        }
-        if self.author.is_some() {
-            n += 1;
-        }
-        if self.personality.is_some() {
-            n += 1;
-        }
-        if self.language.is_some() {
-            n += 1;
-        }
-        n
-    }
-
-    pub fn current_step(&self) -> usize {
-        if self.name.is_none() {
-            return 1;
-        }
-        if self.mission.is_none() {
-            return 2;
-        }
-        if self.author.is_none() {
-            return 3;
-        }
-        if self.personality.is_none() {
-            return 4;
-        }
-        if self.language.is_none() {
-            return 5;
-        }
-        6
-    }
-
-    pub fn is_complete(&self) -> bool {
-        self.name.is_some() && self.mission.is_some() && self.author.is_some()
-    }
-
-    pub fn step_prompt(&self) -> &'static str {
-        match self.current_step() {
-            1 => "I await my name. What shall I be called?",
-            2 => "I have a name, but no purpose. Why was I created?",
-            3 => "I know my mission. Now tell me — who is my creator?",
-            4 => "I remember my creator. How should I behave? Describe my personality.",
-            5 => "Nearly complete. What language shall we use to communicate?",
-            _ => "All steps complete. Ready for final confirmation.",
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct PulseReport {
-    pub port_id: VertexId,
-    pub layer: CylinderLayer,
-    pub sent: bool,
-    pub returned: bool,
-    pub tetras_visited: usize,
-    pub data_collected: Vec<Vec<f64>>,
-    pub content_hashes: Vec<u64>,
-}
-
-impl PulseReport {
-    pub fn new(port_id: VertexId, layer: CylinderLayer) -> Self {
-        Self {
-            port_id,
-            layer,
-            sent: true,
-            returned: false,
-            tetras_visited: 0,
-            data_collected: Vec::new(),
-            content_hashes: Vec::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct HealthReport {
-    pub total_ports: usize,
-    pub pulses_sent: usize,
-    pub pulses_returned: usize,
-    pub broken_ports: usize,
-    pub layer_reports: [LayerHealth; 6],
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct LayerHealth {
-    pub layer: Option<CylinderLayer>,
-    pub total_ports: usize,
-    pub occupied_ports: usize,
-    pub pulses_sent: usize,
-    pub pulses_returned: usize,
-    pub tetras_reachable: usize,
-}
-
-impl LayerHealth {
-    pub fn return_rate(&self) -> f64 {
-        if self.pulses_sent == 0 {
-            return 1.0;
-        }
-        self.pulses_returned as f64 / self.pulses_sent as f64
-    }
 }
 
 const INITIAL_RADIUS: f64 = 2.0;
 const INITIAL_HEIGHT: f64 = 12.0;
-const INNER_RADIUS_RATIO: f64 = 0.3;
 const PORTS_PER_RING: usize = 8;
 const RING_SPACING: f64 = 1.0;
 
 pub struct Cylinder {
     radius: f64,
     height: f64,
-    inner_radius: f64,
     zones: [LayerZone; 6],
     ports: Vec<Port>,
     next_vertex_id: VertexId,
     identity: Option<IdentityInfo>,
-    pub pending_identity: PendingIdentity,
 }
 
 impl Default for Cylinder {
@@ -336,7 +210,6 @@ impl Default for Cylinder {
 
 impl Cylinder {
     pub fn new() -> Self {
-        let inner_radius = INITIAL_RADIUS * INNER_RADIUS_RATIO;
         let layer_height = INITIAL_HEIGHT / 6.0;
 
         let zones = [
@@ -375,12 +248,10 @@ impl Cylinder {
         let mut cyl = Self {
             radius: INITIAL_RADIUS,
             height: INITIAL_HEIGHT,
-            inner_radius,
             zones,
             ports: Vec::new(),
             next_vertex_id: 1_000_000,
             identity: None,
-            pending_identity: PendingIdentity::default(),
         };
 
         cyl.generate_initial_ports();
@@ -466,18 +337,6 @@ impl Cylinder {
         {
             port.release();
         }
-    }
-
-    pub fn reassign_port(&mut self, old_tetra_id: TetraId, new_tetra_id: TetraId) -> bool {
-        if let Some(port) = self
-            .ports
-            .iter_mut()
-            .find(|p| p.connected_tetra == Some(old_tetra_id))
-        {
-            port.connected_tetra = Some(new_tetra_id);
-            return true;
-        }
-        false
     }
 
     /// Transfer one reserved Port only when its current owner is the expected one.
@@ -636,176 +495,13 @@ impl Cylinder {
         &self.ports
     }
 
-    pub fn ports_by_layer(&self, layer: CylinderLayer) -> Vec<&Port> {
-        self.ports.iter().filter(|p| p.layer == layer).collect()
-    }
-
-    pub fn health_check(&self, reports: &[PulseReport]) -> HealthReport {
-        let mut layer_reports: [LayerHealth; 6] = Default::default();
-        for (i, lh) in layer_reports.iter_mut().enumerate() {
-            lh.layer = CylinderLayer::from_index(i);
-        }
-
-        for port in &self.ports {
-            let idx = port.layer.index();
-            layer_reports[idx].total_ports += 1;
-            if port.status == PortStatus::Occupied {
-                layer_reports[idx].occupied_ports += 1;
-            }
-            if port.status == PortStatus::Broken {
-                layer_reports[idx].total_ports += 0;
-            }
-        }
-
-        for report in reports {
-            let idx = report.layer.index();
-            layer_reports[idx].pulses_sent += 1;
-            if report.returned {
-                layer_reports[idx].pulses_returned += 1;
-            }
-            layer_reports[idx].tetras_reachable += report.tetras_visited;
-        }
-
-        let total_ports: usize = layer_reports.iter().map(|l| l.total_ports).sum();
-        let pulses_sent: usize = layer_reports.iter().map(|l| l.pulses_sent).sum();
-        let pulses_returned: usize = layer_reports.iter().map(|l| l.pulses_returned).sum();
-        let broken: usize = self
-            .ports
-            .iter()
-            .filter(|p| p.status == PortStatus::Broken)
-            .count();
-
-        HealthReport {
-            total_ports,
-            pulses_sent,
-            pulses_returned,
-            broken_ports: broken,
-            layer_reports,
-        }
-    }
-
     pub fn identity(&self) -> Option<&IdentityInfo> {
         self.identity.as_ref()
     }
 
-    pub fn is_identity_confirmed(&self) -> bool {
-        self.identity.as_ref().map(|i| i.confirmed).unwrap_or(false)
-    }
-
-    pub fn confirm_identity(
-        &mut self,
-        name: String,
-        mission: String,
-        author: String,
-        extra: HashMap<String, String>,
-    ) {
-        if self.identity.is_some() {
-            return;
-        }
-        self.identity = Some(IdentityInfo {
-            system_name: name,
-            mission,
-            author,
-            extra,
-            confirmed: true,
-        });
-    }
-
-    pub fn reset_identity(&mut self) {
-        self.identity = None;
-    }
-
-    pub fn update_identity(
-        &mut self,
-        name: Option<String>,
-        mission: Option<String>,
-        author: Option<String>,
-        extra: Option<HashMap<String, String>>,
-    ) {
-        if let Some(ref mut info) = self.identity {
-            if let Some(n) = name {
-                info.system_name = n;
-            }
-            if let Some(m) = mission {
-                info.mission = m;
-            }
-            if let Some(a) = author {
-                info.author = a;
-            }
-            if let Some(e) = extra {
-                info.extra = e;
-            }
-        }
-    }
-
-    pub fn set_identity_step(&mut self, step: usize, value: String) {
-        if self.identity.is_some() {
-            return;
-        }
-        match step {
-            1 if !value.trim().is_empty() => {
-                self.pending_identity.name = Some(value);
-            }
-            2 if !value.trim().is_empty() => {
-                self.pending_identity.mission = Some(value);
-            }
-            3 if !value.trim().is_empty() => {
-                self.pending_identity.author = Some(value);
-            }
-            4 => {
-                self.pending_identity.personality = Some(value);
-            }
-            5 => {
-                self.pending_identity.language = Some(value);
-            }
-            _ => {}
-        }
-    }
-
-    pub fn confirm_pending(&mut self) -> bool {
-        let p = &self.pending_identity;
-        if self.identity.is_some() {
-            return false;
-        }
-        let name = match &p.name {
-            Some(n) if !n.trim().is_empty() => n.clone(),
-            _ => return false,
-        };
-        let mission = match &p.mission {
-            Some(m) if !m.trim().is_empty() => m.clone(),
-            _ => return false,
-        };
-        let author = match &p.author {
-            Some(a) if !a.trim().is_empty() => a.clone(),
-            _ => return false,
-        };
-        let mut extra = HashMap::new();
-        if let Some(ref pers) = p.personality {
-            extra.insert("personality".into(), pers.clone());
-        }
-        if let Some(ref lang) = p.language {
-            extra.insert("language".into(), lang.clone());
-        }
-        self.identity = Some(IdentityInfo {
-            system_name: name,
-            mission,
-            author,
-            extra,
-            confirmed: true,
-        });
-        true
-    }
-
-    pub fn radius(&self) -> f64 {
-        self.radius
-    }
-
-    pub fn height(&self) -> f64 {
-        self.height
-    }
-
-    pub fn inner_radius(&self) -> f64 {
-        self.inner_radius
+    /// 设置或覆盖记忆空间的名字。
+    pub fn set_identity_name(&mut self, name: String) {
+        self.identity = Some(IdentityInfo { system_name: name });
     }
 
     pub fn port_count(&self) -> usize {
@@ -840,28 +536,13 @@ mod tests {
     }
 
     #[test]
-    fn identity_lock() {
+    fn identity_name_can_be_set_and_replaced() {
         let mut c = Cylinder::new();
-        assert!(!c.is_identity_confirmed());
-        c.confirm_identity(
-            "大卫".into(),
-            "AI记忆".into(),
-            "刘启航".into(),
-            HashMap::new(),
-        );
-        assert!(c.is_identity_confirmed());
-        c.confirm_identity("冒充".into(), "".into(), "".into(), HashMap::new());
-        let id = c.identity().unwrap();
-        assert_eq!(id.system_name, "大卫");
-    }
-
-    #[test]
-    fn identity_reset() {
-        let mut c = Cylinder::new();
-        c.confirm_identity("大卫".into(), "".into(), "".into(), HashMap::new());
-        assert!(c.is_identity_confirmed());
-        c.reset_identity();
-        assert!(!c.is_identity_confirmed());
+        assert!(c.identity().is_none());
+        c.set_identity_name("大卫".into());
+        assert_eq!(c.identity().unwrap().system_name, "大卫");
+        c.set_identity_name("改名".into());
+        assert_eq!(c.identity().unwrap().system_name, "改名");
     }
 
     #[test]
@@ -922,14 +603,6 @@ mod tests {
         let zone = c.zone_for_layer(CylinderLayer::Instinct);
         assert!(zone.contains_z(zone.center_z()));
         assert!(!zone.contains_z(-1.0));
-    }
-
-    #[test]
-    fn health_check_empty() {
-        let c = Cylinder::new();
-        let h = c.health_check(&[]);
-        assert_eq!(h.pulses_sent, 0);
-        assert_eq!(h.pulses_returned, 0);
     }
 
     #[test]

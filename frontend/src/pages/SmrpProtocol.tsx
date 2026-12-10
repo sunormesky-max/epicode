@@ -91,7 +91,7 @@ const ENVELOPE = `{
   },
   "status": {
     "identity": { "name": "...", "system": "Epicode" },
-    "space": { "memories": 521, "energy": 10000 }
+    "space": { "memories": 521 }
   }
 }`;
 
@@ -133,7 +133,7 @@ const CREATE_EX = `{
   },
   "status": {
     "identity": { "name": "...", "system": "Epicode" },
-    "space": { "memories": 715, "energy": 10000 }
+    "space": { "memories": 715 }
   }
 }`;
 

@@ -2,20 +2,28 @@
 
 This roadmap describes the direction of the Epicode project. Items closer to the top are more likely to land in the next few releases.
 
+## v3.0 — the prune (December 2026)
+
+Production showed that only the core was used: the memory tools (write, search, recall) and the 4D retrieval. v3.0 removes what had grown around that core and keeps it small:
+
+- [x] Remove the cognition layers: dual-loop cognition, L0 drive signals, the five-step identity ritual, skills, the library, the wander and ask endpoints, the stream.
+- [x] Keep the knowledge graph; remove the graph/auto/fusion search modes (4D ranking is the account default, hybrid fills the tail).
+- [x] Identity is a name: set or change it at any time, nothing is gated on it.
+- [x] 7 MCP tools over 30 operations; flat tool names stay callable.
+- [x] Drop the unused Redis service from the deployment assets and make the backend read the documented `EPICODE_*` variable names.
+
 ## Spatial Memory Algorithm Research (completed November 2026)
 
-All items from the seven-dimension deep research roadmap have landed in production (v2.2.0 → v2.7.0, 34 PRs):
+All items from the seven-dimension deep research roadmap landed in production (v2.2.0 → v2.7.0, 34 PRs). v3.0 later removed the pulse noise gate (P0), spectral grid codes (P3-2) and dream corticalization (P3-3) together with the features that used them; the rest is in production:
 
-- [x] **P0**: PPR plasticity writeback, pulse noise gate, trunk-road reinforcement, mass decay loop, constitutional floor, anti-stacking (3-layer defense), conclusions-not-coordinates, edge strength upgrade (#323)
+- [x] **P0**: PPR plasticity writeback, trunk-road reinforcement, mass decay loop, constitutional floor, conclusions-not-coordinates, edge strength upgrade (#323)
 - [x] **P1**: Session-temporal Precedes chain + directed PPR (Successor Representation semantics), competitive reinforcement, reversible fission, layer clamping, Port reconciliation, multi-path link candidates, derived importance R(t)=(base+ln(access)·0.3)·0.98^review_days (#324, #325, #327, #342)
-- [x] **P2**: Placement O(27k) (1.8× write), entropy sampling cap, single HNSW build, CJK entity extraction, degree-cap LRU eviction, scoring signal diet (8 orthogonal channels) (#329, #339, #345)
+- [x] **P2**: Placement O(27k) (1.8× write), entropy sampling cap, single HNSW build, CJK entity extraction, scoring signal diet (8 orthogonal channels) (#329, #339, #345)
 - [x] **P3-1 Dentate Gyrus**: Sparse-code pattern separation gates Mem0 supersede (#351)
-- [x] **P3-2 Entorhinal Cortex**: SR spectral grid codes — top-32 eigenvectors for graph-wide PPR retrieval without BFS (#353, #355)
-- [x] **P3-3 Neocortex**: Dream corticalization — cluster digests sedimented into the Library layer (#347)
+- [x] **S4**: 4D retrieval (`space4`) graduated to the account default (#398)
 
 ## Near term (next 1–2 releases)
 
-- [x] Raise the default energy cap so continuous memory creation is not throttled so aggressively.
 - [x] Fix `context_observe` duplicate-memory extraction caused by overlapping decision/bug/pattern rules.
 - [x] Add memory aging / eviction based on quality score or LRU to prevent low-quality auto-extracted memories from diluting search.
 - [x] Improve CI with dependency caching and frontend/backend matrix coverage.
@@ -25,28 +33,24 @@ All items from the seven-dimension deep research roadmap have landed in producti
 
 - [x] Multi-tenant isolation hardening for the Cloud deployment.
 - [x] Support additional embedding providers (OpenAI, local Ollama) beyond ONNX and HTTP fallback.
-- [x] Wire `DecisionCenter` into the scheduler tick loop.
 - [x] Investigate and fix the single-cluster / fission trigger issue observed in benchmarks.
 - [x] Add concept prototype generation in the knowledge graph.
-- [x] Add WebSocket or Server-Sent Events for real-time memory updates.
 
 ## Long term (6+ months)
 
 - [~] Distributed deployment support with replicated state. (in progress: cluster module with consistent hashing + gossip)
-- [~] Plugin system for custom tools, skills, and memory enhancers. (in progress: Plugin trait + PluginRegistry + integration with ToolRegistry)
 - [ ] Web-based model management and embedding fine-tuning UI.
 - [ ] Migration path from v1 to future storage formats.
 
-
 ## Memory OS — next
 
-Epicode already ships SMRP tiers with provenance, hybrid BM25/HNSW/graph PPR retrieval, a knowledge graph, bi-temporal fields on memories, dream consolidation (supersede instead of hard delete), and skills as procedural memory. The next work is correctness and agent context economics—not another vector stack.
+Epicode ships SMRP tiers with provenance, hybrid BM25/HNSW retrieval with 4D ranking as the account default, a knowledge graph, bi-temporal fields on memories, and a maintenance loop that demotes instead of hard-deleting. The next work is correctness and agent context economics—not another vector stack.
 
-Tracking issue: [#170 Memory roadmap (Mem0 / Zep / Letta / HippoRAG)](https://github.com/sunormesky-max/epicode/issues/170). Related MCP agent-UX PRs: [#167](https://github.com/sunormesky-max/epicode/pull/167), [#168](https://github.com/sunormesky-max/epicode/pull/168), [#169](https://github.com/sunormesky-max/epicode/pull/169) (prefer landing #168 soon).
+Tracking issue: [#170 Memory roadmap (Mem0 / Zep / Letta / HippoRAG)](https://github.com/sunormesky-max/epicode/issues/170).
 
 Suggested next kernel PRs (see #170 for full P0/P1/P2):
 
-- [ ] Dream: exclude `enforced` memories from Phase 2 merges and Phase 3 links; Phase 2 supersedes require healthy 1024-dim vectors and never fall back to Jaccard when vectors are absent, stale, or degraded
+- [ ] Consolidation: exclude `enforced` memories from Phase 2 merges and Phase 3 links; Phase 2 supersedes require healthy 1024-dim vectors and never fall back to Jaccard when vectors are absent, stale, or degraded
 - [x] Knowledge: make concept membership / `member_count` idempotent — persist unique member IDs, reconcile full snapshots, and rebuild legacy SQLite prototypes from tetra labels ([PR #228](https://github.com/sunormesky-max/epicode/pull/228)).
 - [x] Memory: `memory_improve` preserves complete validated content and refreshes embeddings, hashes, and HNSW indexes while protecting enforced memories.
 

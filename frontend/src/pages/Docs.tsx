@@ -144,10 +144,6 @@ export default function Docs() {
             </p>
                       <p style={{ marginTop: 14, fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-tertiary)' }}>
               <a href="#/smrp" style={{ color: 'var(--accent-purple)', textDecoration: 'none' }}>SMRP 协议 →</a>
-              {'   ·   '}
-              <a href="#/community" style={{ color: 'var(--accent-purple)', textDecoration: 'none' }}>技能市场 →</a>
-              {'   ·   '}
-              <a href="#/l0" style={{ color: 'var(--accent-purple)', textDecoration: 'none' }}>L0 协议 →</a>
             </p>
 </motion.div>
 
@@ -221,7 +217,7 @@ export default function Docs() {
                     {endpoints.map((ep) => {
                       // 深链目标或筛选后只剩 ≤3 个时自动展开;key 带上该状态以便切换时重新挂载
                       const autoOpen = focusEp === endpointAnchor(ep) || (filtering && shown <= 3);
-                      // key 用描述 key:POST /mcp 有 5 个用途,method+path 会重复(React key 冲突)
+                      // key 用描述 key:同一路径(如 POST /mcp)有多个用途,method+path 会重复(React key 冲突)
                       return <EndpointCard key={`${ep.descKey}:${autoOpen ? 1 : 0}`} ep={ep} defaultOpen={autoOpen} />;
                     })}
                   </div>

@@ -25,8 +25,6 @@ export default function Navbar() {
     { path: '/guide', label: t('nav.quickStart') },
     { path: '/docs', label: t('nav.docs') },
     { path: '/smrp', label: 'SMRP' },
-    { path: '/l0', label: 'L0' },
-    { path: '/community', label: t('nav.community') },
     { path: '/benchmarks', label: t('nav.benchmarks') },
     { path: '/themes', label: lang === 'zh' ? '主题' : 'Themes' },
   ];

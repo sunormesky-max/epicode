@@ -17,8 +17,8 @@ async fn main() {
     }
     std::fs::create_dir_all(&data_dir).ok();
 
-    let mut engine = Engine::with_data_dir(data_dir);
-    engine.start_quiet_with_interval(300000);
+    let engine = Engine::with_data_dir(data_dir);
+    engine.start_arc(300000);
     let handler = Arc::new(McpHandler::new(Arc::new(engine)));
 
     let mem_count: usize = std::env::var("MEM_COUNT")
@@ -195,18 +195,7 @@ async fn main() {
         }
     }
 
-    // Phase 5: Dream
-    let t3 = Instant::now();
-    let dream_raw = r#"{"jsonrpc":"2.0","id":4000,"method":"tools/call","params":{"name":"dream_cycle","arguments":{}}}"#;
-    let resp = handler.process_json(dream_raw);
-    let dream_time = t3.elapsed();
-    if let Ok(p) = serde_json::from_str::<serde_json::Value>(&resp) {
-        if let Some(inner) = p["result"]["content"][0]["text"].as_str() {
-            eprintln!("Dream: {}ms — {}", dream_time.as_millis(), inner);
-        }
-    }
-
-    // Phase 6: context_observe
+    // Phase 5: context_observe
     let observe_raw = r#"{"jsonrpc":"2.0","id":5000,"method":"tools/call","params":{"name":"context_observe","arguments":{"context":"We decided to use Redis for caching because it provides sub-millisecond latency. The pattern is to always check cache before hitting the database. We fixed a bug where cache keys were not being invalidated on updates, causing stale data. Root cause was missing cache eviction logic in the update handler.","project":"Epicode","role":"coding"}}}"#;
     let resp = handler.process_json(observe_raw);
     if let Ok(p) = serde_json::from_str::<serde_json::Value>(&resp) {
@@ -215,11 +204,11 @@ async fn main() {
         }
     }
 
-    // Phase 7: ctx_load (simulating new session)
-    let t4 = Instant::now();
+    // Phase 6: ctx_load (simulating new session)
+    let t3 = Instant::now();
     let ctx_raw = r#"{"jsonrpc":"2.0","id":6000,"method":"tools/call","params":{"name":"ctx_load","arguments":{"project":"bench-0"}}}"#;
     let _resp = handler.process_json(ctx_raw);
-    let ctx_time = t4.elapsed();
+    let ctx_time = t3.elapsed();
     eprintln!("ctx_load: {}ms", ctx_time.as_millis());
 
     // Memory usage

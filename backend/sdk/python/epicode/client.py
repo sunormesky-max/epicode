@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
-import warnings
 from typing import Any
 
 import requests
@@ -19,13 +17,9 @@ from epicode.exceptions import (
     ValidationError,
 )
 from epicode.models import (
-    AskMemory,
-    AskResponse,
     CreateNodeResponse,
-    DreamCycleResponse,
-    Emotion,
     HealthResponse,
-    IdentityStepResponse,
+    IdentityResponse,
     KnowledgeGraphEdge,
     KnowledgeGraphNode,
     KnowledgeGraphResponse,
@@ -96,6 +90,11 @@ def _string_list(value: Any) -> list[str]:
     return [item for item in value if isinstance(item, str)]
 
 
+def _identity_name(data: dict[str, Any]) -> str | None:
+    name = _dict(data.get("identity")).get("name")
+    return name if isinstance(name, str) else None
+
+
 def _search_result(raw: Any) -> SearchResult | None:
     if not isinstance(raw, dict):
         return None
@@ -117,11 +116,10 @@ def _search_result(raw: Any) -> SearchResult | None:
 class EpicodeClient:
     """High-level client for the Epicode API.
 
-    Epicode is not just a vector database. It stores memories as tetrahedrons
-    in 3D space with automatic knowledge graph extraction. SMRP (Structured
-    Memory Response Protocol) returns tiered, contextual memories with emotional
-    valence and spatial placement. Identity rituals give AI agents persistent
-    personality across sessions.
+    Epicode is not just a vector database. It stores memories in a 4D space
+    and extracts knowledge-graph relations automatically. SMRP (Structured
+    Memory Response Protocol) wraps every response with retrieval provenance.
+    The only identity an account keeps is its name.
     """
 
     DEFAULT_BASE_URL = "http://localhost:8080/api/v1"
@@ -138,7 +136,8 @@ class EpicodeClient:
     ) -> None:
         self._api_key = api_key
         self._base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
-        # MCP JSON-RPC endpoint (tools without a REST route, e.g. dream_cycle).
+        # MCP JSON-RPC endpoint for the tools without a REST route
+        # (context_save, feedback, restore_memory).
         # Public API: https://host/api/v1 -> https://host/api/mcp.
         if mcp_url is None:
             root = self._base_url[:-3] if self._base_url.endswith("/v1") else self._base_url
@@ -160,12 +159,16 @@ class EpicodeClient:
         return self._handle_response(resp)
 
     def _mcp_call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Call one MCP tool via JSON-RPC ``tools/call``; returns its SMRP envelope."""
+        """Call one MCP tool via JSON-RPC ``tools/call``; returns its SMRP envelope.
+
+        Arguments left as ``None`` are not sent.
+        """
+        sent = {key: value for key, value in arguments.items() if value is not None}
         payload: dict[str, Any] = {
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": {"name": tool, "arguments": arguments},
+            "params": {"name": tool, "arguments": sent},
         }
         headers = {"Content-Type": "application/json", "X-API-Key": self._api_key}
         resp = self._session.request(
@@ -268,7 +271,11 @@ class EpicodeClient:
         mode: str | None = None,
         strict_filter: bool | None = None,
     ) -> SearchResponse:
-        """Search memories by semantic similarity."""
+        """Search memories.
+
+        ``mode`` is one of ``default``, ``hybrid``, ``exact``, ``semantic``
+        and ``space4``.
+        """
         payload: dict[str, Any] = {"query": query}
         for key, value in (
             ("limit", limit),
@@ -313,68 +320,22 @@ class EpicodeClient:
     def recall(self, query: str, *, depth: int | None = None) -> RecallResponse:
         """Recall associative memories for a query.
 
-        Uses SMRP (Structured Memory Response Protocol) to return contextual
-        memories with emotional valence and spatial placement — not just flat
-        similarity scores like traditional vector databases.
+        Uses SMRP (Structured Memory Response Protocol) to return the seed
+        memories and their graph associations — not just flat similarity
+        scores like traditional vector databases.
         """
         payload: dict[str, Any] = {"query": query}
         if depth is not None:
             payload["depth"] = depth
         raw = self._request("POST", "/recall", json=payload)
         data, smrp = _unwrap_smrp(raw)
-        raw_emotion = data.get("emotion")
-        if not isinstance(raw_emotion, dict):
-            raw_emotion = {}
-        emotion = Emotion(
-            pleasure=raw_emotion.get("pleasure", 0.0),
-            arousal=raw_emotion.get("arousal", 0.0),
-            dominance=raw_emotion.get("dominance", 0.0),
-        )
         return RecallResponse(
             success=smrp.protocol.ok if smrp else data.get("success", False),
             query=data.get("query", ""),
             seed_count=data.get("seed_count", 0),
             total_fragments=data.get("total_fragments", 0),
             associated_count=data.get("associated_count", 0),
-            emotion=emotion,
             memory_file=data.get("memory_file", ""),
-            smrp=smrp,
-        )
-
-    def ask(self, question: str, *, depth: int | None = None) -> AskResponse:
-        """Ask a question and receive an AI-generated answer grounded in memories."""
-        payload: dict[str, Any] = {"question": question}
-        if depth is not None:
-            payload["depth"] = depth
-        raw = self._request("POST", "/ask", json=payload)
-        data, smrp = _unwrap_smrp(raw)
-        memories: list[AskMemory | str] = []
-        for item in data.get("memories", []):
-            if isinstance(item, dict):
-                item_id = item.get("id")
-                labels = _string_list(item.get("labels"))
-                relevance = item.get("relevance", 0.0)
-                memories.append(
-                    AskMemory(
-                        id=item_id if isinstance(item_id, (int, str)) else None,
-                        labels=labels,
-                        content=str(item.get("content", "")),
-                        relevance=float(relevance) if isinstance(relevance, (int, float)) else 0.0,
-                    )
-                )
-            elif isinstance(item, str):
-                memories.append(item)
-        return AskResponse(
-            success=smrp.protocol.ok if smrp else data.get("success", False),
-            question=data.get("question", ""),
-            answer=data.get("answer", ""),
-            memory_count=data.get("memory_count", 0),
-            memories=memories,
-            knowledge_card_used=(
-                data.get("knowledge_card_used")
-                if isinstance(data.get("knowledge_card_used"), str)
-                else None
-            ),
             smrp=smrp,
         )
 
@@ -436,7 +397,6 @@ class EpicodeClient:
             memories_used=data.get("memories_used", 0),
             max_memories=data.get("max_memories", 0),
             tetra_count=data.get("tetra_count", 0),
-            energy=data.get("energy", 0.0),
             clusters=data.get("clusters", []),
         )
 
@@ -456,19 +416,12 @@ class EpicodeClient:
         """Recall associative memories grouped by SMRP tier.
 
         Calls ``POST /v1/recall`` and groups ``data.tiers`` in the order
-        ``primary, contextual, experiential, hub``. ``emotional_valence`` on
-        each item is the recall-level emotion. Per-memory KG associations and
-        spatial coordinates are not returned by the server — use
+        ``primary, contextual, experiential, hub``. Per-memory KG associations
+        and spatial coordinates are not returned by the server — use
         :meth:`knowledge` for relations.
         """
         raw = self._request("POST", "/recall", json={"query": query, "depth": depth})
         data, smrp = _unwrap_smrp(raw)
-        raw_emotion = _dict(data.get("emotion"))
-        emotion = Emotion(
-            pleasure=raw_emotion.get("pleasure", 0.0),
-            arousal=raw_emotion.get("arousal", 0.0),
-            dominance=raw_emotion.get("dominance", 0.0),
-        )
         raw_tiers = _dict(data.get("tiers"))
         tiers: list[list[TieredMemoryResult]] = []
         for idx, name in enumerate(self.RECALL_TIERS, start=1):
@@ -480,7 +433,6 @@ class EpicodeClient:
                         content=str(r.get("content", "")),
                         tier=idx,
                         similarity=float(r.get("similarity", 0.0)),
-                        emotional_valence=emotion,
                         tier_name=name,
                         labels=_string_list(r.get("labels")),
                         source=_string_list(r.get("source")),
@@ -499,68 +451,127 @@ class EpicodeClient:
             smrp=smrp,
         )
 
-    def identity_step(
-        self, step: int, value: str | None = None, *, agent_name: str | None = None
-    ) -> IdentityStepResponse:
-        """Answer one step of the identity ritual (``POST /v1/identity/step``).
+    def identity(self) -> IdentityResponse:
+        """Read the account's name (``GET /v1/identity``).
 
-        Steps: 1 name, 2 mission, 3 creator, 4 personality, 5 language; then
-        call :meth:`identity_finalize`. ``agent_name=`` is a deprecated alias
-        for ``value``.
+        The name is the only identity Epicode keeps; ``name`` is ``None``
+        until one is set.
         """
-        if value is None:
-            if agent_name is None:
-                raise TypeError("identity_step() requires value")
-            warnings.warn(
-                "identity_step(agent_name=...) is deprecated; pass value=",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            value = agent_name
-        data, smrp = _unwrap_smrp(
-            self._request("POST", "/identity/step", json={"step": step, "value": value})
-        )
-        return IdentityStepResponse(
+        data, smrp = _unwrap_smrp(self._request("GET", "/identity"))
+        return IdentityResponse(
             success=smrp.protocol.ok if smrp else data.get("success", False),
-            step=int(data.get("step", step) or 0),
-            progress=_dict(data.get("progress")),
-            next_prompt=str(data.get("next_prompt", "")),
-            pending=_dict(data.get("pending")),
+            confirmed=bool(data.get("confirmed", False)),
+            name=_identity_name(data),
             smrp=smrp,
         )
 
-    def identity_finalize(self) -> dict[str, Any]:
-        """Seal the identity ritual (``POST /v1/identity/finalize``); returns SMRP data."""
-        data, _ = _unwrap_smrp(self._request("POST", "/identity/finalize"))
+    def set_identity(self, name: str) -> IdentityResponse:
+        """Set or replace the account's name (``PUT /v1/identity``)."""
+        data, smrp = _unwrap_smrp(self._request("PUT", "/identity", json={"name": name}))
+        set_name = _identity_name(data)
+        return IdentityResponse(
+            success=smrp.protocol.ok if smrp else data.get("success", False),
+            confirmed=set_name is not None,
+            name=set_name,
+            smrp=smrp,
+        )
+
+    def forget(self, memory_id: str | int) -> dict[str, Any]:
+        """Forget a memory (``POST /v1/memories/:id/forget``) — recoverable.
+
+        Marks it superseded (``valid_to`` set) and drops its importance; undo
+        with :meth:`restore_memory`. Returns the SMRP ``data``:
+        ``{"id", "forgotten", "valid_to"}``.
+        """
+        data, _ = _unwrap_smrp(self._request("POST", f"/memories/{memory_id}/forget"))
         return data
 
-    def dream_cycle(self, *, dry_run: bool = False) -> DreamCycleResponse:
-        """Run memory consolidation via the MCP ``dream_cycle`` tool.
+    def delete(self, memory_id: str | int) -> dict[str, Any]:
+        """Permanently purge a memory (``DELETE /v1/memories/:id``).
 
-        There is no REST route; this calls the MCP endpoint (``mcp_url``).
-        ``dry_run=True`` previews without modifying the space. Counts are
-        parsed from the server ``report`` text.
+        Same semantics as MCP ``memory_delete``: removes it from the space,
+        storage, knowledge graph and search index. Enforced rules and
+        identity-anchor memories are refused. Returns the SMRP ``data``:
+        ``{"status", "id", "mode", "relations_removed"}``.
         """
-        data, smrp = _unwrap_smrp(self._mcp_call("dream_cycle", {"dry_run": dry_run}))
-        report = str(data.get("report", ""))
+        data, _ = _unwrap_smrp(self._request("DELETE", f"/memories/{memory_id}"))
+        return data
 
-        def count(key: str) -> int:
-            m = re.search(rf"\b{key}: (\d+)", report)
-            return int(m.group(1)) if m else 0
+    def graph_export(self, *, limit: int = 800) -> dict[str, Any]:
+        """Export the knowledge graph (``GET /v1/graph/export``).
 
-        is_dry = bool(data.get("dry_run", dry_run))
-        return DreamCycleResponse(
-            success=smrp.protocol.ok if smrp else False,
-            cycles_completed=0 if is_dry else 1,
-            memories_consolidated=count("consolidated"),
-            new_associations=count("connections_formed"),
-            duplicates_merged=count("merged"),
-            junk_evicted=count("evicted"),
-            importance_updated=count("importance_updated"),
-            dry_run=is_dry,
-            report=report,
-            smrp=smrp,
+        ``limit`` caps the nodes (``0`` exports everything). Returns the SMRP
+        ``data``: ``nodes``, ``edges``, ``inter_cluster_edges``, ``concepts``,
+        ``clusters``, ``top_labels``, ``total_nodes``, ``total_edges``,
+        ``truncated``.
+        """
+        data, _ = _unwrap_smrp(self._request("GET", "/graph/export", params={"limit": limit}))
+        return data
+
+    def restore_memory(self, memory_id: str | int) -> dict[str, Any]:
+        """Restore a forgotten or expired memory via the MCP ``memory_restore`` tool.
+
+        There is no REST route; this calls the MCP endpoint (``mcp_url``) and
+        returns the SMRP ``data``.
+        """
+        data, _ = _unwrap_smrp(self._mcp_call("memory_restore", {"id": memory_id}))
+        return data
+
+    def context_save(
+        self,
+        summary: str,
+        category: str | None = None,
+        *,
+        project: str | None = None,
+        details: str | None = None,
+    ) -> dict[str, Any]:
+        """Save a session finding or decision via the MCP ``ctx_save`` tool.
+
+        ``category`` is one of ``decision``, ``pattern``, ``preference``,
+        ``finding``, ``session-summary``; when omitted the server classifies
+        the summary itself. Returns the SMRP ``data`` of the created memory.
+        """
+        data, _ = _unwrap_smrp(
+            self._mcp_call(
+                "ctx_save",
+                {"summary": summary, "category": category, "project": project, "details": details},
+            )
         )
+        return data
+
+    def feedback(
+        self,
+        memory_ids: list[int],
+        relevance: str,
+        outcome: str,
+        *,
+        query: str | None = None,
+        notes: str | None = None,
+        correction: str | None = None,
+    ) -> dict[str, Any]:
+        """Submit feedback on a previous search or recall via the MCP ``feedback_submit`` tool.
+
+        ``relevance`` is one of ``highly_relevant``, ``partially_relevant``,
+        ``irrelevant``; ``outcome`` is one of ``task_completed``,
+        ``task_partial``, ``task_failed``, ``no_action_needed``. ``correction``
+        optionally marks the memories ``outdated``, ``incorrect``,
+        ``superseded`` or ``restored``. Feedback adjusts memory importance.
+        Returns the SMRP ``data``.
+        """
+        data, _ = _unwrap_smrp(
+            self._mcp_call(
+                "feedback_submit",
+                {
+                    "memory_ids": memory_ids,
+                    "relevance": relevance,
+                    "outcome": outcome,
+                    "query": query,
+                    "notes": notes,
+                    "correction": correction,
+                },
+            )
+        )
+        return data
 
     def knowledge_graph(self, node_id: str | int) -> KnowledgeGraphResponse:
         """1-hop knowledge-graph neighbourhood of a memory.

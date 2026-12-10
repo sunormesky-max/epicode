@@ -9,39 +9,23 @@ mod state {
     #[derive(Clone)]
     pub struct CloudState {
         pub user_mgr: Arc<epicode::engine::user_manager::UserManager>,
-        pub pub_skills: Arc<epicode::engine::skills::SkillEngine>,
     }
 }
 mod mcp_endpoint {
-    use super::state::CloudState;
-    use epicode::engine::Engine;
-    use std::sync::Arc;
-
     /// 桩镜像(与 cloud::mcp_endpoint 的 pub(super) 结构签名一致, tcp.rs 编译需要)
-    pub struct McpGateRejection {
-        pub response: serde_json::Value,
-    }
     pub fn persona_readiness_response(
         id: Option<serde_json::Value>,
         code: &str,
     ) -> serde_json::Value {
         serde_json::json!({
-            "jsonrpc": "2.0", "id": id,
+            "jsonrpc":"2.0", "id": id,
             "result": { "protocol": { "ok": false, "error": { "code": code, "message": "persona stub (audit_probe)" } } }
         })
     }
-    pub fn guard_mcp_request(
-        _state: &CloudState,
+    pub fn start_maintenance_loop_if_needed(
+        _state: &super::state::CloudState,
         _user_id: &str,
-        _engine: &Engine,
-        _request: &serde_json::Value,
-    ) -> Option<McpGateRejection> {
-        None
-    }
-    pub fn start_cognitive_loop_if_needed(
-        _state: &CloudState,
-        _user_id: &str,
-        _engine: Arc<Engine>,
+        _engine: std::sync::Arc<epicode::engine::Engine>,
     ) {
     }
 }
@@ -51,7 +35,6 @@ mod cloud_tcp;
 
 use epicode::engine::user_manager::{Permission, UserManager, UserPlan, UserRole};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
@@ -103,14 +86,7 @@ async fn main() {
         .unwrap();
     assert!(!viewer.role.can(Permission::MemoryWrite));
     let engine = mgr.get_engine(&viewer.user_id).unwrap();
-    engine
-        .confirm_identity(
-            "Audit fixture".into(),
-            "Disposable audit".into(),
-            "Local test".into(),
-            HashMap::new(),
-        )
-        .unwrap();
+    engine.set_identity_name("Audit fixture".into()).unwrap();
     let (memory_id, _) = engine
         .scheduler
         .api_create_memory(
@@ -127,9 +103,6 @@ async fn main() {
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"api_key":viewer.api_key}});
     let probe_state = state::CloudState {
         user_mgr: mgr.clone(),
-        pub_skills: std::sync::Arc::new(epicode::engine::skills::SkillEngine::new(
-            engine.storage.clone(),
-        )),
     };
     let (_, handler) = cloud_tcp::tcp_try_authenticate(&auth.to_string(), &probe_state).unwrap();
     let update = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_update","arguments":{"id":memory_id,"content":"Local audit record modified by viewer"}}});
@@ -146,9 +119,6 @@ async fn main() {
     let shutdown = Arc::new(AtomicBool::new(false));
     let thread_state = std::sync::Arc::new(state::CloudState {
         user_mgr: mgr.clone(),
-        pub_skills: std::sync::Arc::new(epicode::engine::skills::SkillEngine::new(
-            engine.storage.clone(),
-        )),
     });
     let thread_shutdown = shutdown.clone();
     let runtime = tokio::runtime::Handle::current();

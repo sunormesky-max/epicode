@@ -4,25 +4,22 @@ use crate::domain::space::{Cluster, Space};
 use crate::domain::tetra::{TetraId, TetraMeta};
 use crate::domain::vertex::Point3;
 
-use super::adaptive::AdaptiveParams;
 use super::dream::{DreamEngine, DreamResult};
 use super::dynamics;
-use super::energy::EnergyCenter;
 use super::gateway::GatewayCenter;
+use super::governor::{
+    DREAM_INTERVAL_TICKS, EVICTION_MASS_THRESHOLD, FISSION_COOLDOWN_TICKS,
+    FISSION_ENTROPY_THRESHOLD, FISSION_MIN_CLUSTER_SIZE, MERGE_DISTANCE, MERGE_LABEL_SIMILARITY,
+};
 use super::knowledge::KnowledgeGraph;
-use super::pulse::{PulseEngine, PulseType};
 use super::storage::StorageManager;
 
 pub struct AutoPipelineCtx<'a> {
     pub tick: u64,
     pub space: &'a Space,
-    pub energy: &'a EnergyCenter,
     pub knowledge: &'a KnowledgeGraph,
     pub gateway: &'a GatewayCenter,
     pub storage: &'a StorageManager,
-    pub emotion_pleasure: f64,
-    pub emotion_arousal: f64,
-    pub adaptive: &'a AdaptiveParams,
 }
 
 pub struct FissionResult {
@@ -35,92 +32,6 @@ pub struct AutoFissionOutcome {
     pub merge_pairs: Option<HashSet<(usize, usize)>>,
 }
 
-pub fn auto_pulse(
-    ctx: &AutoPipelineCtx,
-    tetras: &[TetraMeta],
-    clusters: &[Cluster],
-    _core_map: &HashMap<u64, Point3>,
-) -> u32 {
-    if tetras.is_empty() || clusters.is_empty() {
-        return 0;
-    }
-
-    // P0-21修复:建 HashMap 索引避免 O(C×N) 线性查找
-    let tetra_map: std::collections::HashMap<u64, &crate::domain::tetra::TetraMeta> =
-        tetras.iter().map(|t| (t.id, t)).collect();
-    let mut cluster_origins: Vec<(usize, Vec<(u64, f64)>)> = Vec::new();
-    for (ci, cluster) in clusters.iter().enumerate() {
-        if cluster.tetra_ids.len() < 2 {
-            continue;
-        }
-        let mut origins: Vec<(u64, f64)> = cluster
-            .tetra_ids
-            .iter()
-            .filter_map(|&tid| {
-                let t = tetra_map.get(&tid)?;
-                if t.labels.iter().any(|l| l.starts_with("meta-")) {
-                    return None;
-                }
-                Some((tid, t.mass))
-            })
-            .collect();
-        origins.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        if !origins.is_empty() {
-            cluster_origins.push((ci, origins));
-        }
-    }
-    if cluster_origins.is_empty() {
-        return 0;
-    }
-
-    let budget = cluster_origins
-        .len()
-        .min(ctx.adaptive.get_u(super::adaptive::Param::PulseBudget));
-    let mut pulsed = 0u32;
-    let tick_usize = ctx.tick as usize;
-
-    for i in 0..budget {
-        if !ctx.energy.consume(2.0) {
-            break;
-        }
-
-        let cluster_slot = (tick_usize + i) % cluster_origins.len();
-        let (_ci, ref origins) = cluster_origins[cluster_slot];
-        let origin_slot = tick_usize % origins.len();
-        let (origin, mass) = origins[origin_slot];
-        let cluster_size = clusters
-            .get(cluster_slot)
-            .map(|c| c.tetra_ids.len())
-            .unwrap_or(0);
-
-        let ptype = if i == 0 {
-            let temp = 0.9f64 * (1.0f64 + ctx.emotion_arousal.abs() * 0.2).min(1.5f64);
-            PulseType::Neural { temperature: temp }
-        } else {
-            PulseType::Reinforcing { boost: 0.2 }
-        };
-
-        if let Ok(result) = PulseEngine::send(ctx.space, ctx.knowledge, ptype, origin, 12) {
-            for &id in &result.dirty_ids {
-                ctx.gateway.mark_dirty(id);
-            }
-            if result.data.visited_tetras.len() > 1 {
-                tracing::info!(
-                    "[AutoPulse] {} cluster({}) origin {} (mass={:.2}) → visited {} tetras",
-                    if i == 0 { "Neural" } else { "Reinforcing" },
-                    cluster_size,
-                    origin,
-                    mass,
-                    result.data.visited_tetras.len()
-                );
-            }
-            pulsed += 1;
-        }
-    }
-
-    pulsed
-}
-
 pub fn auto_fission(
     ctx: &AutoPipelineCtx,
     clusters: &[Cluster],
@@ -129,7 +40,7 @@ pub fn auto_fission(
     last_fission_tick: u64,
     last_merge_pairs: &HashSet<(usize, usize)>,
 ) -> AutoFissionOutcome {
-    if ctx.tick.saturating_sub(last_fission_tick) < 10 {
+    if ctx.tick.saturating_sub(last_fission_tick) < FISSION_COOLDOWN_TICKS {
         return AutoFissionOutcome {
             did_fission: false,
             merge_pairs: None,
@@ -138,12 +49,7 @@ pub fn auto_fission(
     let mut sorted_clusters: Vec<(usize, usize)> = clusters
         .iter()
         .enumerate()
-        .filter(|(_, c)| {
-            c.tetra_ids.len()
-                >= ctx
-                    .adaptive
-                    .get_u(super::adaptive::Param::FissionMinClusterSize)
-        })
+        .filter(|(_, c)| c.tetra_ids.len() >= FISSION_MIN_CLUSTER_SIZE)
         .map(|(i, c)| (i, c.tetra_ids.len()))
         .collect();
     sorted_clusters.sort_by_key(|b| std::cmp::Reverse(b.1));
@@ -153,22 +59,9 @@ pub fn auto_fission(
         if !super::security::SecurityGuard::fission_allowed(entropy, *size) {
             continue;
         }
-        if (*size >= 30
-            || entropy
-                >= ctx
-                    .adaptive
-                    .get(super::adaptive::Param::FissionEntropyThreshold))
-            && perform_fission_from_snap(
-                ctx,
-                *ci,
-                0,
-                8.0,
-                "AutoFission",
-                clusters,
-                labels_map,
-                core_map,
-            )
-            .is_some()
+        if (*size >= 30 || entropy >= FISSION_ENTROPY_THRESHOLD)
+            && perform_fission_from_snap(ctx, *ci, "AutoFission", clusters, labels_map, core_map)
+                .is_some()
         {
             return AutoFissionOutcome {
                 did_fission: true,
@@ -206,15 +99,11 @@ pub fn auto_merge(
             let ci = centroid_from_core_map(&clusters[i].tetra_ids, core_map);
             let cj = centroid_from_core_map(&clusters[j].tetra_ids, core_map);
             let dist = ci.distance_to(&cj);
-            if dist >= ctx.adaptive.get(super::adaptive::Param::MergeDistance) {
+            if dist >= MERGE_DISTANCE {
                 continue;
             }
             let label_sim = compute_cluster_label_similarity(&clusters[i], &clusters[j], ctx.space);
-            if label_sim
-                < ctx
-                    .adaptive
-                    .get(super::adaptive::Param::MergeLabelSimilarity)
-            {
+            if label_sim < MERGE_LABEL_SIMILARITY {
                 continue;
             }
             let key = if i < j { (i, j) } else { (j, i) };
@@ -227,9 +116,6 @@ pub fn auto_merge(
     pairs.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
 
     for (i, j, _dist, _label_sim) in pairs.iter().take(5) {
-        if !ctx.energy.consume(3.0) {
-            break;
-        }
         let small = if clusters[*i].tetra_ids.len() <= clusters[*j].tetra_ids.len() {
             *i
         } else {
@@ -294,16 +180,10 @@ pub fn auto_dream(
     last_dream_tick: u64,
     purge_fn: &dyn Fn(TetraId),
 ) -> Option<DreamOutcome> {
-    if ctx.tick.saturating_sub(last_dream_tick)
-        < ctx.adaptive.get_u(super::adaptive::Param::DreamInterval) as u64
-    {
+    if ctx.tick.saturating_sub(last_dream_tick) < DREAM_INTERVAL_TICKS {
         return None;
     }
-    if !ctx.energy.consume(15.0) {
-        tracing::warn!("[AutoDream] insufficient energy");
-        return None;
-    }
-    let report = DreamEngine::cycle(ctx.space, ctx.knowledge, 0.3, 2, false);
+    let report = DreamEngine::cycle(ctx.space, ctx.knowledge, 0.3, 2);
 
     // P0-23修复:只删 merged_remove_ids(真合并掉的),不删 evicted_ids(quarantine的)。
     // Dream Phase 1 quarantine 只加标签+降权+valid_to,记忆仍在空间(记忆神圣原则:NEVER delete)。
@@ -361,10 +241,7 @@ pub fn evict_low_quality(
         .filter(|t| {
             let is_junk = t.labels.iter().any(|l| l == "junk");
             let is_auto = t.labels.iter().any(|l| l == "auto-extracted");
-            let low_mass = t.mass
-                < ctx
-                    .adaptive
-                    .get(super::adaptive::Param::EvictionMassThreshold);
+            let low_mass = t.mass < EVICTION_MASS_THRESHOLD;
             let is_test = t.content.chars().count() < 20  // P1-24修复:字节长度→字符长度(CJK安全)
                 || t.content.starts_with("test ")
                 || t.content.starts_with("persistence-test")
@@ -400,12 +277,9 @@ pub fn evict_low_quality(
     evicted
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn perform_fission_from_snap(
     ctx: &AutoPipelineCtx,
     cluster_index: usize,
-    _cooldown: u64,
-    energy_cost: f64,
     tag: &str,
     clusters: &[Cluster],
     labels_map: &HashMap<u64, Vec<String>>,
@@ -514,11 +388,6 @@ pub fn perform_fission_from_snap(
         };
 
     if minority_ids.is_empty() || dominant_ids.is_empty() {
-        return None;
-    }
-
-    if !ctx.energy.consume(energy_cost) {
-        tracing::warn!("[{}] fission: insufficient energy", tag);
         return None;
     }
 

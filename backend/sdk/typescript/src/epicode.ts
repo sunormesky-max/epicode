@@ -68,7 +68,7 @@ export interface SearchResult {
   matched_by?: string[];
 }
 
-export type SearchMode = "hybrid" | "exact" | "semantic" | "graph" | "auto" | "fusion";
+export type SearchMode = "default" | "hybrid" | "exact" | "semantic" | "space4";
 
 export interface SearchRequest {
   query: string;
@@ -100,42 +100,13 @@ export interface RecallRequest {
   depth?: number;
 }
 
-export interface Emotion {
-  pleasure: number;
-  arousal: number;
-  dominance: number;
-}
-
 export interface RecallResponse {
   success: boolean;
   query: string;
   seed_count: number;
   total_fragments: number;
   associated_count: number;
-  emotion: Emotion;
   memory_file: string;
-  smrp?: SmrpEnvelope;
-}
-
-export interface AskRequest {
-  question: string;
-  depth?: number;
-}
-
-export interface AskMemory {
-  id: string | number;
-  labels: string[];
-  content: string;
-  relevance: number;
-}
-
-export interface AskResponse {
-  success: boolean;
-  question: string;
-  answer: string;
-  memory_count: number;
-  memories: Array<AskMemory | string>;
-  knowledge_card_used?: string | null;
   smrp?: SmrpEnvelope;
 }
 
@@ -179,7 +150,6 @@ export interface StatsResponse {
   memories_used: number;
   max_memories: number;
   tetra_count: number;
-  energy: number;
   clusters: unknown[];
 }
 
@@ -205,7 +175,6 @@ export interface TieredMemoryResult {
   similarity: number;
   /** @deprecated not returned by the server; always empty. */
   kg_associations: unknown[];
-  emotional_valence: Emotion;
   /** @deprecated not returned by the server; always [0, 0, 0]. */
   spatial_coords: [number, number, number];
   tier_name: string;
@@ -225,34 +194,11 @@ export interface RecallWithTiersResponse {
   smrp?: SmrpEnvelope;
 }
 
-export interface IdentityStepResponse {
+/** `GET` / `PUT /v1/identity`: the account's name — the only identity Epicode keeps. */
+export interface IdentityResponse {
   success: boolean;
-  step: number;
-  /** @deprecated never returned by the server; always "". */
-  agent_name: string;
-  /** @deprecated never returned by the server; always "". */
-  ritual_state: string;
-  /** @deprecated never returned by the server; always {}. */
-  personality_signature: Record<string, unknown>;
-  progress: Record<string, unknown>;
-  next_prompt: string;
-  pending: Record<string, unknown>;
-  smrp?: SmrpEnvelope;
-}
-
-/** Response of the MCP `dream_cycle` tool; counts are parsed from `report`. */
-export interface DreamCycleResponse {
-  success: boolean;
-  cycles_completed: number;
-  memories_consolidated: number;
-  new_associations: number;
-  /** @deprecated not reported by the server; always 0. */
-  energy_delta: number;
-  duplicates_merged: number;
-  junk_evicted: number;
-  importance_updated: number;
-  dry_run: boolean;
-  report: string;
+  confirmed: boolean;
+  name: string | null;
   smrp?: SmrpEnvelope;
 }
 
@@ -315,9 +261,16 @@ async function request<T>(
   path: string,
   method: string,
   body?: unknown,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  query?: Record<string, string>
 ): Promise<T> {
-  const url = `${baseUrl}${path}`;
+  let url = `${baseUrl}${path}`;
+  if (query) {
+    const params = new URLSearchParams(query).toString();
+    if (params) {
+      url += `?${params}`;
+    }
+  }
   const init: RequestInit = {
     method,
     headers: {
@@ -402,6 +355,12 @@ function stringList(value: unknown): string[] {
     : [];
 }
 
+function identityName(data: Record<string, unknown>): string | null {
+  return isRecord(data.identity) && typeof data.identity.name === "string"
+    ? data.identity.name
+    : null;
+}
+
 function searchResult(value: unknown): SearchResult | undefined {
   if (!isRecord(value)) {
     return undefined;
@@ -423,30 +382,13 @@ function searchResult(value: unknown): SearchResult | undefined {
   };
 }
 
-function askMemory(value: unknown): AskMemory | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  const id = value.id;
-  if (typeof id !== "string" && typeof id !== "number") {
-    return undefined;
-  }
-  return {
-    id,
-    labels: stringList(value.labels),
-    content: typeof value.content === "string" ? value.content : "",
-    relevance: typeof value.relevance === "number" ? value.relevance : 0,
-  };
-}
-
 /**
  * High-level client for the Epicode API.
  *
- * Epicode is not just a vector database. It stores memories as tetrahedrons
- * in 3D space with automatic knowledge graph extraction. SMRP (Structured
- * Memory Response Protocol) returns tiered, contextual memories with emotional
- * valence and spatial placement. Identity rituals give AI agents persistent
- * personality across sessions.
+ * Epicode is not just a vector database. It stores memories in a 4D space
+ * with automatic knowledge graph extraction. SMRP (Structured Memory
+ * Response Protocol) returns tiered, contextual memories with retrieval
+ * provenance. The only identity an account keeps is its name.
  */
 export class EpicodeClient {
   private readonly apiKey: string;
@@ -457,9 +399,9 @@ export class EpicodeClient {
   static readonly RECALL_TIERS = ["primary", "contextual", "experiential", "hub"] as const;
 
   /**
-   * @param mcpUrl MCP JSON-RPC endpoint for tools without a REST route
-   *   (dreamCycle). Defaults to the base URL with a trailing `/v1` replaced by
-   *   `/mcp` (https://host/api/v1 -> https://host/api/mcp).
+   * @param mcpUrl MCP JSON-RPC endpoint for the tools without a REST route
+   *   (contextSave, feedback, restoreMemory). Defaults to the base URL with a
+   *   trailing `/v1` replaced by `/mcp` (https://host/api/v1 -> https://host/api/mcp).
    */
   constructor(apiKey: string, baseUrl?: string, mcpUrl?: string) {
     this.apiKey = apiKey;
@@ -473,11 +415,17 @@ export class EpicodeClient {
     return { "X-API-Key": this.apiKey };
   }
 
-  /** Call one MCP tool via JSON-RPC `tools/call`; returns its SMRP envelope. */
+  /**
+   * Call one MCP tool via JSON-RPC `tools/call`; returns its SMRP envelope.
+   * Arguments left as `undefined` are not sent.
+   */
   private async mcpCall(
     tool: string,
     args: Record<string, unknown>
   ): Promise<unknown> {
+    const sent = Object.fromEntries(
+      Object.entries(args).filter(([, value]) => value !== undefined)
+    );
     const body = await request<unknown>(
       this.mcpUrl,
       "",
@@ -486,7 +434,7 @@ export class EpicodeClient {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: tool, arguments: args },
+        params: { name: tool, arguments: sent },
       },
       this.authHeaders()
     );
@@ -604,7 +552,6 @@ export class EpicodeClient {
       this.authHeaders()
     );
     const { data, smrp } = unwrapSmrpResponse(response);
-    const rawEmotion = isRecord(data.emotion) ? data.emotion : {};
     return {
       success: smrp?.protocol.ok ?? data.success === true,
       query: typeof data.query === "string" ? data.query : "",
@@ -613,47 +560,8 @@ export class EpicodeClient {
         typeof data.total_fragments === "number" ? data.total_fragments : 0,
       associated_count:
         typeof data.associated_count === "number" ? data.associated_count : 0,
-      emotion: {
-        pleasure:
-          typeof rawEmotion.pleasure === "number" ? rawEmotion.pleasure : 0,
-        arousal: typeof rawEmotion.arousal === "number" ? rawEmotion.arousal : 0,
-        dominance:
-          typeof rawEmotion.dominance === "number" ? rawEmotion.dominance : 0,
-      },
       memory_file:
         typeof data.memory_file === "string" ? data.memory_file : "",
-      smrp,
-    };
-  }
-
-  async ask(question: string, depth?: number): Promise<AskResponse> {
-    const response = await request<unknown>(
-      this.baseUrl,
-      "/ask",
-      "POST",
-      { question, depth },
-      this.authHeaders()
-    );
-    const { data, smrp } = unwrapSmrpResponse(response);
-    const memories = Array.isArray(data.memories)
-      ? data.memories
-          .map((item) =>
-            typeof item === "string" ? item : askMemory(item)
-          )
-          .filter((item): item is AskMemory | string => item !== undefined)
-      : [];
-    const knowledgeCard = data.knowledge_card_used;
-    return {
-      success: smrp?.protocol.ok ?? data.success === true,
-      question: typeof data.question === "string" ? data.question : "",
-      answer: typeof data.answer === "string" ? data.answer : "",
-      memory_count:
-        typeof data.memory_count === "number" ? data.memory_count : 0,
-      memories,
-      knowledge_card_used:
-        typeof knowledgeCard === "string" || knowledgeCard === null
-          ? knowledgeCard
-          : undefined,
       smrp,
     };
   }
@@ -765,12 +673,6 @@ export class EpicodeClient {
       this.authHeaders()
     );
     const { data, smrp } = unwrapSmrpResponse(response);
-    const e = isRecord(data.emotion) ? data.emotion : {};
-    const emotion: Emotion = {
-      pleasure: typeof e.pleasure === "number" ? e.pleasure : 0,
-      arousal: typeof e.arousal === "number" ? e.arousal : 0,
-      dominance: typeof e.dominance === "number" ? e.dominance : 0,
-    };
     const rawTiers = isRecord(data.tiers) ? data.tiers : {};
     const tiers = EpicodeClient.RECALL_TIERS.map((name, i) => {
       const items = Array.isArray(rawTiers[name]) ? (rawTiers[name] as unknown[]) : [];
@@ -781,7 +683,6 @@ export class EpicodeClient {
           tier: i + 1,
           similarity: typeof r.similarity === "number" ? r.similarity : 0,
           kg_associations: [],
-          emotional_valence: emotion,
           spatial_coords: [0, 0, 0],
           tier_name: name,
           labels: stringList(r.labels),
@@ -801,37 +702,52 @@ export class EpicodeClient {
     };
   }
 
-  /**
-   * Answer one identity-ritual step (`POST /v1/identity/step`): 1 name,
-   * 2 mission, 3 creator, 4 personality, 5 language; then `identityFinalize()`.
-   */
-  async identityStep(step: number, value: string): Promise<IdentityStepResponse> {
+  /** Read the account's name (`GET /v1/identity`); `name` is null until one is set. */
+  async identity(): Promise<IdentityResponse> {
     const response = await request<unknown>(
       this.baseUrl,
-      "/identity/step",
-      "POST",
-      { step, value },
+      "/identity",
+      "GET",
+      undefined,
       this.authHeaders()
     );
     const { data, smrp } = unwrapSmrpResponse(response);
     return {
       success: smrp?.protocol.ok ?? data.success === true,
-      step: typeof data.step === "number" ? data.step : step,
-      agent_name: "",
-      ritual_state: "",
-      personality_signature: {},
-      progress: isRecord(data.progress) ? data.progress : {},
-      next_prompt: typeof data.next_prompt === "string" ? data.next_prompt : "",
-      pending: isRecord(data.pending) ? data.pending : {},
+      confirmed: data.confirmed === true,
+      name: identityName(data),
       smrp,
     };
   }
 
-  /** Seal the identity ritual (`POST /v1/identity/finalize`); returns SMRP data. */
-  async identityFinalize(): Promise<Record<string, unknown>> {
+  /** Set or replace the account's name (`PUT /v1/identity`). */
+  async setIdentity(name: string): Promise<IdentityResponse> {
     const response = await request<unknown>(
       this.baseUrl,
-      "/identity/finalize",
+      "/identity",
+      "PUT",
+      { name },
+      this.authHeaders()
+    );
+    const { data, smrp } = unwrapSmrpResponse(response);
+    const setName = identityName(data);
+    return {
+      success: smrp?.protocol.ok ?? data.success === true,
+      confirmed: setName !== null,
+      name: setName,
+      smrp,
+    };
+  }
+
+  /**
+   * Forget a memory (`POST /v1/memories/:id/forget`) — recoverable: marks it
+   * superseded and drops its importance. Undo with `restoreMemory()`.
+   * Returns the SMRP data: `{id, forgotten, valid_to}`.
+   */
+  async forget(id: string | number): Promise<Record<string, unknown>> {
+    const response = await request<unknown>(
+      this.baseUrl,
+      `/memories/${encodeURIComponent(String(id))}/forget`,
       "POST",
       undefined,
       this.authHeaders()
@@ -840,32 +756,82 @@ export class EpicodeClient {
   }
 
   /**
-   * Run memory consolidation via the MCP `dream_cycle` tool (no REST route).
-   * `dryRun` previews without modifying the space.
+   * Permanently purge a memory (`DELETE /v1/memories/:id`) — same semantics as
+   * MCP `memory_delete`. Enforced rules and identity-anchor memories are
+   * refused. Returns the SMRP data: `{status, id, mode, relations_removed}`.
    */
-  async dreamCycle(dryRun = false): Promise<DreamCycleResponse> {
-    const { data, smrp } = unwrapSmrpResponse(
-      await this.mcpCall("dream_cycle", { dry_run: dryRun })
+  async delete(id: string | number): Promise<Record<string, unknown>> {
+    const response = await request<unknown>(
+      this.baseUrl,
+      `/memories/${encodeURIComponent(String(id))}`,
+      "DELETE",
+      undefined,
+      this.authHeaders()
     );
-    const report = typeof data.report === "string" ? data.report : "";
-    const count = (key: string): number => {
-      const m = new RegExp(`\\b${key}: (\\d+)`).exec(report);
-      return m ? Number(m[1]) : 0;
-    };
-    const isDry = typeof data.dry_run === "boolean" ? data.dry_run : dryRun;
-    return {
-      success: smrp?.protocol.ok ?? false,
-      cycles_completed: isDry ? 0 : 1,
-      memories_consolidated: count("consolidated"),
-      new_associations: count("connections_formed"),
-      energy_delta: 0,
-      duplicates_merged: count("merged"),
-      junk_evicted: count("evicted"),
-      importance_updated: count("importance_updated"),
-      dry_run: isDry,
-      report,
-      smrp,
-    };
+    return unwrapSmrpResponse(response).data;
+  }
+
+  /**
+   * Export the knowledge graph (`GET /v1/graph/export`); `limit: 0` exports
+   * everything. Returns the SMRP data: `nodes`, `edges`, `clusters`,
+   * `concepts`, `total_nodes`, `total_edges`, `truncated`.
+   */
+  async graphExport(limit = 800): Promise<Record<string, unknown>> {
+    const response = await request<unknown>(
+      this.baseUrl,
+      "/graph/export",
+      "GET",
+      undefined,
+      this.authHeaders(),
+      { limit: String(limit) }
+    );
+    return unwrapSmrpResponse(response).data;
+  }
+
+  /** Restore a forgotten or expired memory via the MCP `memory_restore` tool (no REST route). */
+  async restoreMemory(id: string | number): Promise<Record<string, unknown>> {
+    const response = await this.mcpCall("memory_restore", { id: Number(id) });
+    return unwrapSmrpResponse(response).data;
+  }
+
+  /**
+   * Save a session finding or decision via the MCP `ctx_save` tool.
+   * `category` is one of decision, pattern, preference, finding,
+   * session-summary; when omitted the server classifies the summary itself.
+   */
+  async contextSave(
+    summary: string,
+    category?: string,
+    options?: { project?: string; details?: string }
+  ): Promise<Record<string, unknown>> {
+    const { project, details } = options ?? {};
+    const response = await this.mcpCall("ctx_save", { summary, category, project, details });
+    return unwrapSmrpResponse(response).data;
+  }
+
+  /**
+   * Submit feedback on a previous search or recall via the MCP
+   * `feedback_submit` tool; it adjusts memory importance. `relevance` is one
+   * of highly_relevant, partially_relevant, irrelevant; `outcome` is one of
+   * task_completed, task_partial, task_failed, no_action_needed; `correction`
+   * optionally marks the memories outdated, incorrect, superseded or restored.
+   */
+  async feedback(
+    memoryIds: number[],
+    relevance: string,
+    outcome: string,
+    options?: { query?: string; notes?: string; correction?: string }
+  ): Promise<Record<string, unknown>> {
+    const { query, notes, correction } = options ?? {};
+    const response = await this.mcpCall("feedback_submit", {
+      memory_ids: memoryIds,
+      relevance,
+      outcome,
+      query,
+      notes,
+      correction,
+    });
+    return unwrapSmrpResponse(response).data;
   }
 
   /**

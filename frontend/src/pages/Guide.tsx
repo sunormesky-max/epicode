@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import Layout from '@/components/Layout';
-import { getAgentGuide } from '@/lib/api';
 import { useI18nContext } from '@/i18n/useI18n';
 import { copyText } from '@/lib/clipboard';
 import {
   Compass, Key, ArrowRight, Copy, Check,
-  Terminal, BookOpen, Shield, Clock, Sparkles
+  Terminal, BookOpen, Shield, Sparkles
 } from 'lucide-react';
 
 const STEP_CODES = {
@@ -33,7 +32,7 @@ curl -X POST https://epicode.cn/api/v1/login \\
     "query": "用户对界面的偏好",
     "limit": 5
   }'`,
-  step4: `# 语义搜索并执行技能
+  step4: `# 通过 MCP 检索记忆（AI 代理推荐）
 curl -X POST https://epicode.cn/api/mcp \\
   -H "X-API-Key: tm-your-api-key" \\
   -H "Content-Type: application/json" \\
@@ -42,39 +41,21 @@ curl -X POST https://epicode.cn/api/mcp \\
     "jsonrpc": "2.0",
     "method": "tools/call",
     "params": {
-      "name": "skill_execute",
+      "name": "memory",
       "arguments": {
+        "operation": "search",
         "query": "error handling patterns",
-        "context": "Rust project"
+        "limit": 5
       }
     },
     "id": 1
-  }'
-
-# 提交反馈（优化后续匹配）
-curl -X POST https://epicode.cn/api/mcp \\
-  -H "X-API-Key: tm-your-api-key" \\
-  -H "Content-Type: application/json" \\
-  -H "Accept: application/json, text/event-stream" \\
-  -d '{
-    "jsonrpc": "2.0",
-    "method": "tools/call",
-    "params": {
-    "name": "skill_feedback",
-    "arguments": {
-        "skill_id": 900031,
-        "helpful": true
-    }
-    },
-    "id": 2
   }'`,
-  step5: `curl -X POST https://epicode.cn/api/v1/identity/confirm \\
+  step5: `# 给记忆空间起个名字（可选，随时可改）
+curl -X PUT https://epicode.cn/api/v1/identity \\
   -H "X-API-Key: tm-your-api-key" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "name": "Alice",
-    "mission": "智能客服助手",
-    "author": "开发团队"
+    "name": "Alice"
   }'`,
 };
 
@@ -95,8 +76,9 @@ Accept: application/json, text/event-stream
   "jsonrpc": "2.0",
   "method": "tools/call",
   "params": {
-    "name": "memory_create",
+    "name": "memory",
     "arguments": {
+      "operation": "create",
       "content": "重要信息",
       "labels": ["note"]
     }
@@ -136,11 +118,6 @@ function CodeBlock({ code, title, copyLabel, copiedLabel }: { code: string; titl
 
 export default function Guide() {
   const { t } = useI18nContext();
-  const [agentGuide, setAgentGuide] = useState<string | null>(null);
-
-  useEffect(() => {
-    getAgentGuide().then(setAgentGuide).catch(() => {});
-  }, []);
 
   return (
     <Layout>
@@ -213,29 +190,6 @@ export default function Guide() {
               <CodeBlock code={MCP_QUICK} title="mcp-request.json" copyLabel={t('guide.copy')} copiedLabel={t('guide.copied')} />
             </div>
           </motion.div>
-
-          {agentGuide && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.7 }}
-            >
-              <div className="rounded-2xl p-8" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-light)' }}>
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'rgba(52,199,89,0.1)' }}>
-                    <Clock size={20} style={{ color: 'var(--accent-cyan)' }} />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>{t('guide.agentGuideTitle')}</h3>
-                    <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{t('guide.agentGuideDesc')}</p>
-                  </div>
-                </div>
-                <pre className="text-xs whitespace-pre-wrap" style={{ color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', lineHeight: 1.8 }}>
-                  {agentGuide}
-                </pre>
-              </div>
-            </motion.div>
-          )}
 
           <div className="mt-16 text-center">
             <a href="#/docs" className="inline-flex items-center gap-2 text-sm font-medium no-underline" style={{ color: 'var(--accent-blue)' }}>

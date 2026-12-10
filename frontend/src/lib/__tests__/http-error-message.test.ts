@@ -39,8 +39,4 @@ describe('request() 错误体处理', () => {
     fetchMock.mockResolvedValue(resp(400, JSON.stringify({ error: 'content required' })));
     expect(await request('/v1/x', { method: 'POST' }).catch((e: Error) => e.message)).toBe('content required');
   });
-  it('identity_not_confirmed 友好提示不变', async () => {
-    fetchMock.mockResolvedValue(resp(403, JSON.stringify({ error: 'identity_not_confirmed' })));
-    expect(await request('/v1/x', { method: 'POST' }).catch((e: Error) => e.message)).toContain('身份确认');
-  });
 });

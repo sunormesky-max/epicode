@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { ROUTE_META, resolvePageMeta, normalizePath, applyPageMeta, currentPageTitle, isConsolePath } from '../page-meta';
+import { ROUTE_META, resolvePageMeta, normalizePath, applyPageMeta } from '../page-meta';
 
 const appSrc = readFileSync('src/App.tsx', 'utf-8');
 const routePaths = [...appSrc.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]).filter((p) => p !== '*');
 
 describe('page-meta 覆盖与质量', () => {
   it('App.tsx 中每个路由都有中英文元信息', () => {
-    expect(routePaths.length).toBeGreaterThan(15);
+    expect(routePaths.length).toBeGreaterThan(10);
     for (const p of routePaths) {
       expect(ROUTE_META[p], `缺少 ${p}`).toBeDefined();
       expect(ROUTE_META[p].zh.title.length, p).toBeGreaterThan(0);
@@ -50,7 +50,7 @@ describe('page-meta 覆盖与质量', () => {
 describe('resolvePageMeta', () => {
   it('规范化尾斜杠与查询串', () => {
     expect(normalizePath('/docs/')).toBe('/docs');
-    expect(normalizePath('/dashboard/chat?q=hi')).toBe('/dashboard/chat');
+    expect(normalizePath('/dashboard/graph?q=hi')).toBe('/dashboard/graph');
     expect(normalizePath('')).toBe('/');
     expect(resolvePageMeta('/docs/', 'zh').title).toBe('API 文档 · Epicode');
   });
@@ -63,16 +63,9 @@ describe('resolvePageMeta', () => {
 
   it('og:url 与 locale', () => {
     expect(resolvePageMeta('/', 'zh').url).toBe('https://epicode.cn/');
-    expect(resolvePageMeta('/l0', 'en').url).toBe('https://epicode.cn/#/l0');
-    expect(resolvePageMeta('/l0', 'en').locale).toBe('en_US');
-    expect(resolvePageMeta('/l0', 'zh').locale).toBe('zh_CN');
-  });
-
-  it('isConsolePath 只匹配控制台', () => {
-    expect(isConsolePath('/dashboard')).toBe(true);
-    expect(isConsolePath('/dashboard/graph')).toBe(true);
-    expect(isConsolePath('/docs')).toBe(false);
-    expect(isConsolePath('/')).toBe(false);
+    expect(resolvePageMeta('/smrp', 'en').url).toBe('https://epicode.cn/#/smrp');
+    expect(resolvePageMeta('/smrp', 'en').locale).toBe('en_US');
+    expect(resolvePageMeta('/smrp', 'zh').locale).toBe('zh_CN');
   });
 });
 
@@ -97,7 +90,6 @@ describe('applyPageMeta 写入 <head>', () => {
       applyPageMeta('/benchmarks', 'zh');
       const doc = g.document as { title: string };
       expect(doc.title).toBe('性能基准 · Epicode');
-      expect(currentPageTitle()).toBe('性能基准 · Epicode');
       expect(metas['description'].attrs.content).toContain('Recall@10');
       expect(metas['og:title'].attrs.content).toBe('性能基准 · Epicode');
       expect(metas['og:url'].attrs.content).toBe('https://epicode.cn/#/benchmarks');

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
-import { AUTH_CHANGE_EVENT, getUserId, searchMemories, getTimeline, deleteMemory, forgetMemory, updateMemoryContent, storeMemory, importDocument, recallMemories, errMsg, type SearchResult, type TimelineEvent } from '@/lib/api';
+import { AUTH_CHANGE_EVENT, getUserId, searchMemories, getTimeline, deleteMemory, forgetMemory, updateMemoryContent, storeMemory, recallMemories, errMsg, type SearchResult, type TimelineEvent } from '@/lib/api';
 import { SearchLifecycle, visibleSearchResults } from '@/lib/search-lifecycle';
 import DashboardLayout from '@/components/DashboardLayout';
 import { DashboardLoading, ErrorBanner } from '@/components/DashboardUI';
@@ -55,10 +55,6 @@ export default function DashboardMemories() {
   const [editText, setEditText] = useState('');
   const [saving, setSaving] = useState(false);
   const [contentTab, setContentTab] = useState<'all' | 'memories' | 'docs'>('all');
-  const [showDocImport, setShowDocImport] = useState(false);
-  const [docName, setDocName] = useState('');
-  const [docContent, setDocContent] = useState('');
-  const [importing, setImporting] = useState(false);
   const PAGE = 20;
 
   const [showFilters, setShowFilters] = useState(false);
@@ -260,22 +256,6 @@ export default function DashboardMemories() {
     setStoring(false);
   }
 
-  async function handleDocImport() {
-    if (!docName.trim() || !docContent.trim()) return;
-    setImporting(true);
-    try {
-      await importDocument(docName.trim(), docContent);
-      setError('');
-      setDocName(''); setDocContent(''); setShowDocImport(false);
-      // 清除搜索状态
-      setResults([]);
-      setQuery('');
-      setPage(0);
-      setContentTab('docs');
-    } catch (e: unknown) { setError(errMsg(e) || t('dash.mem.importFailed')); }
-    setImporting(false);
-  }
-
   function handleCopy(content: string, id: number) {
     copyText(content).then(ok => { if (!ok) return; setCopiedId(id); setTimeout(() => setCopiedId(null), 2000); });
   }
@@ -392,11 +372,8 @@ export default function DashboardMemories() {
 
       {/* 操作按钮 */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <button onClick={() => { setShowStore(!showStore); setShowDocImport(false); }} style={{ background: 'var(--accent-purple)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 10, cursor: 'pointer', fontSize: 13 }}>
+        <button onClick={() => setShowStore(!showStore)} style={{ background: 'var(--accent-purple)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 10, cursor: 'pointer', fontSize: 13 }}>
           <Plus size={15} style={{ verticalAlign: -3, marginRight: 4 }} /> {t('dash.mem.storeMemory')}
-        </button>
-        <button onClick={() => { setShowDocImport(!showDocImport); setShowStore(false); }} style={{ background: 'rgba(var(--overlay-rgb), 0.06)', color: 'var(--text-secondary)', border: '1px solid rgba(var(--overlay-rgb), 0.1)', padding: '8px 16px', borderRadius: 10, cursor: 'pointer', fontSize: 13 }}>
-          <FileText size={15} style={{ verticalAlign: -3, marginRight: 4 }} /> {t('dash.mem.importDoc')}
         </button>
       </div>
 
@@ -406,22 +383,6 @@ export default function DashboardMemories() {
             style={{ width: '100%', background: 'rgba(0,0,0,0.3)', color: 'var(--text-primary)', border: '1px solid rgba(var(--overlay-rgb), 0.1)', borderRadius: 8, padding: 12, fontSize: 14, minHeight: 80, marginBottom: 8, boxSizing: 'border-box', resize: 'vertical' }} />
           <button onClick={handleStore} disabled={storing} style={{ background: 'var(--accent-purple)', color: '#fff', border: 'none', padding: '8px 20px', borderRadius: 8, cursor: 'pointer', opacity: storing ? 0.7 : 1 }}>
             {storing ? t('dash.mem.storing') : 'Store'}
-          </button>
-        </div>
-      )}
-
-      {showDocImport && (
-        <div style={{ background: 'rgba(96,165,250,0.04)', border: '1px solid rgba(96,165,250,0.12)', borderRadius: 14, padding: 16, marginBottom: 16 }}>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-            <input type="text" value={docName} onChange={e => setDocName(e.target.value)} placeholder={t('dash.mem.docNamePlaceholder')}
-              style={{ flex: '0 1 200px', background: 'rgba(0,0,0,0.3)', color: 'var(--text-primary)', border: '1px solid rgba(var(--overlay-rgb), 0.1)', borderRadius: 8, padding: 10, fontSize: 13, boxSizing: 'border-box' }} />
-            <span style={{ color: 'var(--text-tertiary)', fontSize: 11, alignSelf: 'center' }}>{t('dash.mem.docSegmentHint')}</span>
-          </div>
-          <textarea value={docContent} onChange={e => setDocContent(e.target.value)} placeholder={t('dash.mem.docContentPlaceholder')}
-            style={{ width: '100%', background: 'rgba(0,0,0,0.3)', color: 'var(--text-primary)', border: '1px solid rgba(var(--overlay-rgb), 0.1)', borderRadius: 8, padding: 12, fontSize: 13, minHeight: 200, marginBottom: 8, boxSizing: 'border-box', resize: 'vertical', fontFamily: 'var(--font-mono)' }} />
-          <button onClick={handleDocImport} disabled={importing || !docName.trim() || !docContent.trim()}
-            style={{ background: 'var(--accent-blue)', color: '#fff', border: 'none', padding: '8px 20px', borderRadius: 8, cursor: 'pointer', opacity: importing ? 0.6 : 1 }}>
-            {importing ? t('dash.mem.importing') : t('dash.mem.importDoc')}
           </button>
         </div>
       )}

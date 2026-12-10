@@ -70,8 +70,8 @@
   <p class="subtitle">Structured Memory Response Protocol</p>
   <div class="meta">
     <div><span>版本: 1.0 (Final)</span><span>状态: 已实现</span><span>分类: 记忆系统响应协议（实现无关）</span></div>
-    <div><span>规范者: Epicode</span><span>本版本日期: 2026-06-19</span></div>
-    <div>本页: <a href="https://epicode.cn/api/v1/smrp">https://epicode.cn/api/v1/smrp</a></div>
+    <div><span>规范者: Epicode</span><span>本版本日期: 2026-06-19</span><span>修订: 2026-12-09（status 段移除 energy；source 新增 space4）</span></div>
+    <div>本页: <a href="https://epicode.cn/api/v1/smrp/spec.html">https://epicode.cn/api/v1/smrp/spec.html</a>（机器可读协议卡: <a href="https://epicode.cn/api/v1/smrp">/api/v1/smrp</a>）</div>
   </div>
 </header>
 
@@ -171,7 +171,7 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
 <pre><code>{
   "protocol": { "schema_version": "1.0", "tool": "&lt;工具名&gt;", "ok": &lt;bool&gt;, "error": &lt;object|null&gt; },
   "data":     { /* 成功时为工具特定负载；失败时可为 null */ },
-  "status":   { "identity": {…}, "space": { "memories": &lt;int&gt;, "energy": &lt;number&gt; } }
+  "status":   { "identity": {…}, "space": { "memories": &lt;int&gt; } }
 }</code></pre>
 
 <h3>4.1 protocol 段</h3>
@@ -183,8 +183,8 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
 <p>成功响应的 <code>data</code> <em class="rfc2119">MUST</em> 包含工具特定负载，结构由第 7 节各工具契约规定。失败响应 <em class="rfc2119">MAY</em> 将 <code>data</code> 设为 null；失败原因由 <code>protocol.error</code> 表达。</p>
 
 <h3>4.3 status 段</h3>
-<p><em class="rfc2119">SHOULD</em> 包含 <code>identity</code>（后端身份胶囊）与 <code>space</code>
-（轻量空间状态，如记忆总数与可用能量）。<code>status</code> 为 <em class="rfc2119">SHOULD</em> 而非
+<p><em class="rfc2119">SHOULD</em> 包含 <code>identity</code>（账户身份，即名字）与 <code>space</code>
+（轻量空间状态，如记忆总数）。<code>status</code> 为 <em class="rfc2119">SHOULD</em> 而非
 <em class="rfc2119">MUST</em>：高频检索路径可省略以减小响应体积；变更与管理类工具 <em class="rfc2119">SHOULD</em> 附带。</p>
 
 <h2>5. MemoryItem 结构</h2>
@@ -220,7 +220,6 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
   <code>[direct_similarity, association_similarity]</code> 映射为：
   direct &gt; 0 且 association = 0 → primary；association &gt; 0 且 direct = 0 → contextual；
   二者均 &gt; 0 → hub；满足 experiential 启发式者 → experiential。
-  Fusion 模式的 RRF 分数不是相似度，因此 Epicode 按来源判定其 tier：含直接 vector/hybrid 命中的结果为 primary，仅 KG-PPR 扩展的结果为 contextual。
 </div>
 
 <h3>5.2 source（来路 / Provenance）</h3>
@@ -234,6 +233,7 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
   <dt>temporal</dt><dd>时间近邻或时序命中。</dd>
   <dt>rerank</dt><dd>重排模型调整后的命中。</dd>
   <dt>reasoning</dt><dd>推理或类比引擎产出的命中。</dd>
+  <dt>space4</dt><dd>4D 空间几何检索命中（Epicode 的 space4 通道使用）。</dd>
   <dt>hybrid</dt><dd>多信号融合，无法归入单一来源。</dd>
 </dl>
 
@@ -271,7 +271,7 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
   "results": [MemoryItem],
   "count": 2, "total_found": 2, "offset": 0
 }</code></pre>
-<p>Epicode MCP <code>memory_search</code> includes <code>total_found</code> and <code>offset</code>. The REST <code>/v1/search</code> endpoint currently accepts <code>limit</code> without <code>offset</code> and returns <code>count</code> and <code>total</code> for the returned result set.</p>
+<p>Epicode 的 MCP <code>memory_search</code> 与 REST <code>/v1/search</code> 都接受 <code>offset</code>，并返回 <code>count</code>、<code>total_found</code>、<code>offset</code> 与 <code>limit</code>。</p>
 
 <h3>7.2 变更类工具</h3>
 <p>变更类工具（创建、更新、删除）<em class="rfc2119">MUST</em> 在响应中返回所产生或受影响的副产物。
@@ -352,7 +352,7 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
 <h2>附录 A. 示例</h2>
 
 <h3>A.1 memory_search 响应（MCP，hybrid 模式）</h3>
-<p>以下为 MCP 搜索结果的示例；REST <code>/v1/search</code> 使用 <code>total</code> 且当前不接受 <code>offset</code> 参数。</p>
+<p>以下为 MCP 搜索结果的示例；REST <code>/v1/search</code> 的信封结构相同。</p>
 <pre><code>{
   "protocol": { "schema_version": "1.0", "tool": "memory_search", "ok": true, "error": null },
   "data": {
@@ -379,7 +379,7 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
       ]
     }
   },
-  "status": { "identity": { "name": "…", "system": "Epicode" }, "space": { "memories": 521, "energy": 10000 } }
+  "status": { "identity": { "name": "…", "system": "Epicode" }, "space": { "memories": 521 } }
 }</code></pre>
 
 <h3>A.2 memory_create 响应</h3>
@@ -397,7 +397,7 @@ REST 或 gRPC 之上。本规范不规定传输方式，仅规定返回的记忆
     "dedup": { "checked": true, "matched_existing": null, "conflicts_marked": [] },
     "relations_formed": 22
   },
-  "status": { "identity": { "name": "…", "system": "Epicode" }, "space": { "memories": 522, "energy": 10000 } }
+  "status": { "identity": { "name": "…", "system": "Epicode" }, "space": { "memories": 522 } }
 }</code></pre>
 
 <h2>附录 B. 决议记录</h2>

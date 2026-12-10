@@ -12,13 +12,13 @@ const total = API_SECTIONS.reduce((n, s) => n + s.endpoints.length, 0);
 
 describe('站内搜索索引', () => {
   it('覆盖全部 API 端点、官网页面和 AI 资源', () => {
-    expect(total).toBeGreaterThan(30);
+    expect(total).toBeGreaterThan(20);
     expect(zhIndex.filter((e) => e.kind === 'endpoint')).toHaveLength(total);
-    expect(zhIndex.filter((e) => e.kind === 'page').length).toBeGreaterThanOrEqual(10);
+    expect(zhIndex.filter((e) => e.kind === 'page').length).toBeGreaterThanOrEqual(8);
     expect(zhIndex.some((e) => e.href === '/llms.txt')).toBe(true);
   });
 
-  it('条目 id 与端点锚点唯一(POST /mcp 的 5 个用途也互不冲突)', () => {
+  it('条目 id 与端点锚点唯一(POST /mcp 的 2 个用途也互不冲突)', () => {
     expect(new Set(zhIndex.map((e) => e.id)).size).toBe(zhIndex.length);
     const anchors = API_SECTIONS.flatMap((s) => s.endpoints.map(endpointAnchor));
     expect(new Set(anchors).size).toBe(anchors.length);
@@ -44,8 +44,8 @@ describe('searchSite 排序与匹配', () => {
     expect(searchSite(enIndex, 'search')[0].title).toBe('POST /v1/search');
   });
 
-  it('ticket → 申请 SSE 票据端点', () => {
-    expect(searchSite(enIndex, 'ticket')[0].title).toBe('POST /v1/stream/ticket');
+  it('同路径多方法:identity → 最短的 GET /v1/identity 排第一', () => {
+    expect(searchSite(enIndex, 'identity')[0].title).toBe('GET /v1/identity');
   });
 
   it('页面名精确命中排第一', () => {
@@ -65,9 +65,9 @@ describe('searchSite 排序与匹配', () => {
     expect(searchSite(zhIndex, 'theme')[0].title).toBe('主题中心');
   });
 
-  it('中文描述可搜(zh 界面搜「身份」命中身份系统端点)', () => {
-    const r = searchSite(zhIndex, '身份');
-    expect(r.some((e) => e.title === 'POST /v1/identity/confirm')).toBe(true);
+  it('中文描述可搜(zh 界面搜「撤销」命中撤销子账户端点)', () => {
+    const r = searchSite(zhIndex, '撤销');
+    expect(r.some((e) => e.title === 'POST /v1/subaccounts/:user_id/revoke')).toBe(true);
   });
 
   it('只命中隐藏关键词的页面排在真正描述该词的端点之后(记忆 → 端点优先于首页)', () => {
@@ -100,9 +100,9 @@ describe('filterEndpoints(文档页筛选)', () => {
     expect(eps.length).toBeGreaterThan(0);
     for (const ep of eps) expect(`${ep.method} ${ep.path} ${tr('en')(ep.descKey as TranslationKey)}`.toLowerCase()).toContain('delete');
   });
-  it('分组标题也可匹配(runtime → L0 意志通道分组)', () => {
-    const eps = filterEndpoints(API_SECTIONS, 'runtime', tr('en')).flatMap((s) => s.endpoints);
-    expect(eps.map((e) => e.path)).toContain('/v1/runtime/heartbeat');
+  it('分组标题也可匹配(sub-accounts → 子账户分组)', () => {
+    const eps = filterEndpoints(API_SECTIONS, 'sub-accounts', tr('en')).flatMap((s) => s.endpoints);
+    expect(eps.map((e) => e.path)).toContain('/v1/subaccounts');
   });
 });
 

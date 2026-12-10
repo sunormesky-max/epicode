@@ -7,14 +7,11 @@
 //! - [`helpers`]      跨 handler 复用的辅助函数
 //! - [`auth`]         鉴权 + 限流中间件
 //! - [`tcp`]          TCP MCP 服务器
-//! - [`health`]       健康检查 / 公共统计 / 注册 / 登录 / agent guide
-//! - [`memory`]       记忆 CRUD / search / recall / ask / graph / timeline / docs
-//! - [`identity`]     身份仪式相关端点
-//! - [`archive`]      档案库 API
-//! - [`skill`]        Skills API
+//! - [`health`]       健康检查 / 公共统计 / 注册 / 登录
+//! - [`memory`]       记忆 CRUD / search / recall / graph / timeline
+//! - [`identity`]     身份（名字）端点
 //! - [`subaccount`]   子账号 API
 //! - [`apikey`]      用户自助密钥旅程(P20/P21重建: masked/reveal/reset)
-//! - [`library`]     L1图书馆(全局知识资产: collections/acl/ingest/search)
 //! - [`admin`]        管理端 + 静态入口（panel / swagger / openapi / smrp-spec）
 //! - [`mcp_endpoint`] HTTP /mcp JSON-RPC 端点
 
@@ -22,28 +19,18 @@
 mod admin;
 #[path = "cloud/apikey.rs"]
 mod apikey;
-#[path = "cloud/archive.rs"]
-mod archive;
 #[path = "cloud/auth.rs"]
 mod auth;
-#[path = "cloud/consciousness.rs"]
-mod consciousness;
 #[path = "cloud/health.rs"]
 mod health;
 #[path = "cloud/helpers.rs"]
 mod helpers;
 #[path = "cloud/identity.rs"]
 mod identity;
-#[path = "cloud/library.rs"]
-mod library;
 #[path = "cloud/mcp_endpoint.rs"]
 mod mcp_endpoint;
 #[path = "cloud/memory.rs"]
 mod memory;
-#[path = "cloud/runtime.rs"]
-mod runtime;
-#[path = "cloud/skill.rs"]
-mod skill;
 #[path = "cloud/state.rs"]
 mod state;
 #[path = "cloud/subaccount.rs"]
@@ -61,8 +48,6 @@ use parking_lot::Mutex;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
-use epicode::engine::skills::SkillEngine;
-use epicode::engine::storage::StorageManager;
 use epicode::engine::user_manager::UserManager;
 use epicode::engine::Engine;
 
@@ -95,8 +80,10 @@ async fn main() {
 
     tracing::info!("Epicode Cloud v{} — starting...", env!("CARGO_PKG_VERSION"));
 
-    let admin_key = std::env::var("TETRAMEM_ADMIN_KEY")
-        .expect("FATAL: admin key must be set (accepts EPICODE_ADMIN_KEY or TETRAMEM_ADMIN_KEY)");
+    // 部署文件(compose / k8s / helm)与环境示例统一用 EPICODE_*; TETRAMEM_* 是线上沿用的小名, 两者都认
+    let admin_key = std::env::var("EPICODE_ADMIN_KEY")
+        .or_else(|_| std::env::var("TETRAMEM_ADMIN_KEY"))
+        .expect("FATAL: admin key must be set (EPICODE_ADMIN_KEY or TETRAMEM_ADMIN_KEY)");
     // 已知占位密钥 fail-closed(审计二轮): K8s 清单/.env.example 的 "replace-me"
     // 若不替换就部署, 任何知道仓库的人都能拿到管理接口 — 直接拒绝启动
     if admin_key.trim().is_empty() {
@@ -114,8 +101,9 @@ async fn main() {
         std::process::exit(1);
     }
 
-    let listen_addr =
-        std::env::var("TETRAMEM_LISTEN_ADDR").unwrap_or_else(|_| "127.0.0.1:9111".into());
+    let listen_addr = std::env::var("EPICODE_LISTEN_ADDR")
+        .or_else(|_| std::env::var("TETRAMEM_LISTEN_ADDR"))
+        .unwrap_or_else(|_| "127.0.0.1:9111".into());
 
     let cors_origin = std::env::var("TETRAMEM_CORS_ORIGIN")
         .unwrap_or_else(|e| { tracing::warn!("[CORS] TETRAMEM_CORS_ORIGIN not set or invalid ({}), falling back to https://epicode.cn", e); "https://epicode.cn".into() });
@@ -129,34 +117,6 @@ async fn main() {
     }
 
     let shared_vector = Engine::load_shared_vector();
-    // L1 图书馆: 全局库(独立SQLite, 复用共享VectorLayer — 零额外模型内存)
-    let library_state = {
-        let lib_db = data_dir.join("library.db");
-        match epicode::engine::library::LibraryStore::open_in_data_dir(
-            &data_dir,
-            shared_vector.clone(),
-        ) {
-            Ok(ls) => {
-                tracing::info!(
-                    "[Library] store ready ({} chunks): {}",
-                    ls.chunk_count(),
-                    lib_db.display()
-                );
-                std::sync::Arc::new(ls)
-            }
-            Err(e) => {
-                tracing::error!(
-                    "[Library] persistent store initialization failed: {} — refusing startup rather than accepting volatile writes",
-                    e
-                );
-                std::process::exit(1);
-            }
-        }
-    };
-    // 发布全局库引用: MCP 公共库搜索(library_search)依赖此全局,
-    // 此前未发布导致云模式下公共库搜索恒为空 (审计 2026-09 中优 #12)
-    epicode::engine::library::set_global_library(library_state.clone());
-    tracing::info!("[Library] global handle published for MCP tools");
     let user_mgr = if let Some(ref sv) = shared_vector {
         tracing::info!("Shared VectorLayer loaded for cloud API");
         Arc::new(UserManager::with_shared_vector(&data_dir, sv.clone()))
@@ -164,28 +124,6 @@ async fn main() {
         Arc::new(UserManager::new(&data_dir))
     };
     tracing::info!("UserManager initialized, data_dir={:?}", data_dir);
-
-    let pub_skills_dir = data_dir.join("pub_skills");
-    let pub_skills = {
-        let pub_storage =
-            Arc::new(StorageManager::new(&pub_skills_dir).expect("pub_skills storage init failed"));
-        Arc::new(SkillEngine::new(pub_storage))
-    };
-    // 紧急修复：启动时 set_vector 触发 254 技能全量 reindex，在主线程同步执行死锁。
-    // 改为延迟设置：启动完成后在 tokio task 里异步设置（不阻塞 bind）。
-    // skill_execute 在 vector 未设置时会降级到关键词匹配，功能不受影响。
-    if let Some(ref sv) = shared_vector {
-        let sv_clone = sv.clone();
-        let ps_clone = pub_skills.clone();
-        // 延迟到 runtime 启动后异步执行（main 末尾 tokio::spawn）
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            tracing::info!("[Startup] async pub_skills.set_vector (delayed)");
-            ps_clone.set_vector(sv_clone);
-            tracing::info!("[Startup] pub_skills vector index ready");
-        });
-    }
-    tracing::info!("Public SkillEngine initialized (vector deferred)");
 
     // 内存治理：每 10 分钟调用 malloc_trim 把 glibc 释放但滞留在堆 bins 的内存归还 OS。
     // AutoDream 大整理（如 830 簇聚类）后 RSS 常驻高位不回落，是内存谷底逐周期加深的机制。
@@ -203,38 +141,19 @@ async fn main() {
         });
     }
 
-    user_mgr.set_pub_skills(pub_skills.clone());
-
     let rate_limits: Arc<Mutex<HashMap<String, RateBucket>>> = Arc::new(Mutex::new(HashMap::new()));
     let api_call_counts: Arc<Mutex<HashMap<String, u64>>> = Arc::new(Mutex::new(HashMap::new()));
     let api_calls_daily: Arc<Mutex<HashMap<String, HashMap<String, u64>>>> =
         Arc::new(Mutex::new(HashMap::new()));
-
-    // 智能化突破：创建认知洞察广播通道
-    let (insight_tx, _insight_rx) =
-        tokio::sync::broadcast::channel::<epicode::engine::insight::InsightEvent>(256);
-    // 把 insight_tx 注入所有用户的引擎，让认知引擎能 emit 洞察事件
-    {
-        let _tx_clone = insight_tx.clone();
-        // 为当前和未来的用户引擎设置 insight channel
-        // UserManager 在 get_engine 时创建引擎，我们需要在引擎创建后注入
-        // 最简方案：存到 CloudState，SSE 直接订阅
-    }
 
     let state = CloudState {
         user_mgr: user_mgr.clone(),
         admin_key,
         rate_limits: rate_limits.clone(),
         active_tasks: Arc::new(std::sync::atomic::AtomicU32::new(0)),
-        pub_skills: pub_skills.clone(),
         api_call_counts: api_call_counts.clone(),
         api_calls_daily: api_calls_daily.clone(),
-        insight_tx: Arc::new(insight_tx),
         startup_phase: Arc::new(std::sync::atomic::AtomicU8::new(0)),
-        // α1fix: 启动时恢复持久化的 primary 绑定 (关系保留; 激活仍靠 sidecar heartbeat 复活)
-        primary_executors: Arc::new(parking_lot::RwLock::new(runtime::load_bindings())),
-        stream_tickets: Arc::new(parking_lot::Mutex::new(HashMap::new())),
-        library: library_state,
     };
 
     let allowed_headers: Vec<axum::http::HeaderName> = vec![
@@ -264,9 +183,6 @@ async fn main() {
         .route("/health", get(health::health))
         .route("/v1/health", get(health::health))
         .route("/ready", get(health::ready))
-        .route("/v1/stream", get(health::sse_stream))
-        .route("/v1/stream/ticket", post(health::mint_stream_ticket))
-        .route("/v1/agent-guide", get(health::agent_guide))
         .route("/v1/smrp", get(admin::smrp_spec))
         .route("/v1/smrp/spec.html", get(admin::smrp_spec_html))
         .route("/stats/public", get(health::public_stats))
@@ -278,23 +194,10 @@ async fn main() {
         .route("/v1/api-key/reveal", post(apikey::api_key_reveal))
         .route("/v1/api-key/reset", post(apikey::api_key_reset))
         .route("/v1/logout", post(health::logout_user))
-        .route("/v1/digest", post(memory::digest_content))
         .route("/v1/remember", post(memory::remember))
         .route("/v1/ingest/batch", post(memory::ingest_batch))
-        .route("/v1/library/collections", post(library::create_collection))
-        .route("/v1/library/acl", post(library::set_acl))
-        .route("/v1/library/ingest", post(library::ingest))
-        .route("/v1/library/search", post(library::search))
-        .route(
-            "/v1/library/requests",
-            post(library::submit_request).get(library::list_requests),
-        )
-        .route("/v1/library/requests/handle", post(library::handle_request))
-        .route("/v1/library/visibility", post(library::set_visibility))
         .route("/v1/search", post(memory::search))
         .route("/v1/recall", post(memory::recall))
-        .route("/v1/ask", post(memory::ask))
-        .route("/v1/wander", post(memory::wander))
         .route("/v1/nodes", post(memory::create_node))
         .route("/v1/nodes/:id", get(memory::get_node))
         .route("/v1/knowledge", post(memory::knowledge))
@@ -305,15 +208,7 @@ async fn main() {
             "/v1/identity",
             get(identity::user_identity).put(identity::update_identity_http),
         )
-        .route("/v1/personality/export", get(memory::export_personality))
-        .route("/v1/personality/import", post(memory::import_personality))
-        .route("/v1/knowledge/cards", get(memory::knowledge_cards))
         .route("/v1/identity/confirm", post(identity::confirm_identity))
-        .route("/v1/identity/step", post(identity::identity_step_http))
-        .route(
-            "/v1/identity/finalize",
-            post(identity::identity_finalize_http),
-        )
         .route("/v1/timeline", get(memory::timeline))
         .route(
             "/v1/memories/:id",
@@ -365,32 +260,7 @@ async fn main() {
         .route("/v1/rules/list", get(memory::list_rules))
         .route("/v1/rules/audit", get(memory::audit_rules))
         .route("/v1/rules/:id", delete(memory::revoke_rule))
-        .route("/v1/docs/import", post(memory::import_doc))
-        .route("/v1/drive/inbox", get(memory::drive_inbox))
-        .route("/v1/drive/ingested", post(memory::drive_ingested))
-        .route("/v1/drive/policy", get(memory::drive_policy))
         .route("/v1/scheduler/layers", get(memory::scheduler_layers))
-        .route("/v1/persona/ready", get(health::persona_ready))
-        .route("/v1/drive/ack", post(memory::drive_ack))
-        .route("/v1/drive/evolution", get(memory::drive_evolution))
-        .route("/v1/consciousness/think", post(consciousness::think))
-        .route("/v1/runtime/register", post(runtime::register))
-        .route("/v1/runtime/unregister", post(runtime::unregister))
-        .route("/v1/runtime/status", get(runtime::status))
-        .route("/v1/runtime/heartbeat", post(runtime::heartbeat))
-        .route("/v1/runtime/manifest", get(runtime::manifest))
-        .route("/v1/docs", get(memory::list_docs))
-        .route("/v1/archive/tree", get(archive::archive_tree))
-        .route("/v1/archive/node", post(archive::archive_create_node))
-        .route(
-            "/v1/archive/node/:id",
-            get(archive::archive_get_node)
-                .put(archive::archive_edit_node)
-                .delete(archive::archive_delete_node),
-        )
-        .route("/v1/archive/merge", post(archive::archive_merge))
-        .route("/v1/archive/move", post(archive::archive_move))
-        .route("/v1/archive/import", post(archive::archive_import))
         .route("/admin/panel", get(admin::admin_panel))
         .route("/admin/users", get(admin::admin_list_users))
         .route("/admin/stats", get(admin::admin_stats))
@@ -428,26 +298,8 @@ async fn main() {
             "/admin/backups/:user_id",
             get(admin::admin_list_user_backups),
         )
-        .route(
-            "/admin/purge-pub-skills",
-            post(admin::admin_purge_pub_skills),
-        )
         .route("/admin/reindex", post(admin::admin_reindex))
         .route("/admin/scavenge", post(admin::admin_scavenge))
-        .route("/admin/skills/pending", get(admin::admin_pending_skills))
-        .route(
-            "/admin/skills/resync-system",
-            post(admin::admin_resync_system_skills),
-        )
-        .route(
-            "/admin/skills/optimize-descriptions",
-            post(admin::admin_optimize_descriptions),
-        )
-        .route(
-            "/admin/skills/:id/approve",
-            post(admin::admin_approve_skill),
-        )
-        .route("/admin/skills/:id/reject", post(admin::admin_reject_skill))
         .route("/mcp", post(mcp_endpoint::mcp_endpoint))
         .route("/v1/subaccounts", get(subaccount::list_subaccounts))
         .route(
@@ -470,23 +322,6 @@ async fn main() {
             "/v1/subaccounts/:user_id/permissions",
             axum::routing::patch(subaccount::set_subaccount_permissions),
         )
-        .route(
-            "/v1/skills",
-            get(skill::list_skills).post(skill::create_skill),
-        )
-        .route("/v1/skills/pending", get(skill::list_pending_skills))
-        .route("/v1/skills/search", post(skill::search_skills))
-        .route("/v1/skills/public", get(skill::list_public_skills))
-        .route("/v1/skills/explore", get(skill::explore_public_skills))
-        .route("/v1/skills/public/:id/pull", post(skill::pull_public_skill))
-        .route(
-            "/v1/skills/:id",
-            get(skill::get_skill)
-                .put(skill::update_skill)
-                .delete(skill::delete_skill),
-        )
-        .route("/v1/skills/:id/publish", post(skill::publish_skill))
-        .route("/v1/skills/:id/link", post(skill::link_skill_memory))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::auth_middleware,

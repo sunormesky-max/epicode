@@ -15,7 +15,6 @@ impl McpHandler {
             "memories": stats.tetra_count,
             "vertices": stats.vertex_count,
             "clusters": stats.clusters,
-            "energy": (stats.energy * 100.0).round() / 100.0,
             "cluster_distribution": {
                 "count": cluster_count,
             },
@@ -186,35 +185,38 @@ impl McpHandler {
             0.0
         };
 
-        self.smrp_ok("kg_quality", serde_json::json!({
-            "total_memories": total,
-            "sampled": sampled_n,
-            "total_clusters": clusters.len(),
-            "avg_cluster_size": (avg_cluster_size * 10.0).round() / 10.0,
-            "largest_cluster": largest_cluster,
-            "relation_density": {
-                "avg_per_memory": (avg_rels * 10.0).round() / 10.0,
-                "max": max_rel,
-                "min": min_rel,
-                "total_sampled": total_relations,
-            },
-            "orphan_rate_pct": (orphan_rate * 10.0).round() / 10.0,
-            "strength_distribution": {
-                "strong_ge_0.5": strong_rels,
-                "medium": mid_rels,
-                "weak_lt_0.2": weak_rels,
-                "avg_strength": (avg_strength * 1000.0).round() / 1000.0,
-            },
-            "density_score": (density_score * 10.0).round() / 10.0,
-            "assessment": if orphan_rate > 50.0 {
-                "poor — high orphan rate, run dream_cycle to build connections"
-            } else if avg_rels < 5.0 {
-                "developing — relation density below optimal, pulses are still building connections"
-            } else if orphan_rate < 10.0 && avg_rels > 15.0 {
-                "excellent — dense interconnection with low orphan rate"
-            } else {
-                "healthy — reasonable relation density and connectivity"
-            },
-        }))
+        self.smrp_ok(
+            "kg_quality",
+            serde_json::json!({
+                "total_memories": total,
+                "sampled": sampled_n,
+                "total_clusters": clusters.len(),
+                "avg_cluster_size": (avg_cluster_size * 10.0).round() / 10.0,
+                "largest_cluster": largest_cluster,
+                "relation_density": {
+                    "avg_per_memory": (avg_rels * 10.0).round() / 10.0,
+                    "max": max_rel,
+                    "min": min_rel,
+                    "total_sampled": total_relations,
+                },
+                "orphan_rate_pct": (orphan_rate * 10.0).round() / 10.0,
+                "strength_distribution": {
+                    "strong_ge_0.5": strong_rels,
+                    "medium": mid_rels,
+                    "weak_lt_0.2": weak_rels,
+                    "avg_strength": (avg_strength * 1000.0).round() / 1000.0,
+                },
+                "density_score": (density_score * 10.0).round() / 10.0,
+                "assessment": if orphan_rate > 50.0 {
+                    "poor — high orphan rate, consolidation builds connections over time"
+                } else if avg_rels < 5.0 {
+                    "developing — relation density below optimal, still growing"
+                } else if orphan_rate < 10.0 && avg_rels > 15.0 {
+                    "excellent — dense interconnection with low orphan rate"
+                } else {
+                    "healthy — reasonable relation density and connectivity"
+                },
+            }),
+        )
     }
 }

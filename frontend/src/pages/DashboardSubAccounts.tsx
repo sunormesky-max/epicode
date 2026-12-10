@@ -6,12 +6,13 @@ import { Users, Plus, Trash2, Shield, Brain, Crown, AlertTriangle, UserCheck, Lo
 import { useI18nContext } from '@/i18n/useI18n';
 import type { TranslationKey } from '@/i18n/translations';
 
-/** 前端权限矩阵展示(与后端 UserRole::can 黄金表一致; 真闸在后端) */
+/** 前端权限矩阵展示(与后端 UserRole::can 黄金表一致; 真闸在后端)。
+ *  列顺序同 api.ts PERMISSIONS: 读/写/删/子账户/密钥/主题/输出控制/权限编辑 */
 const ROLE_MATRIX: Record<SubRole | 'owner', boolean[]> = {
   owner:     [true, true, true, true, true, true, true, true],
-  admin:     [true, true, true, true, true, true, true, true],
-  developer: [true, true, true, true, true, true, false, true],
-  tester:    [true, true, false, false, false, false, false, true],
+  admin:     [true, true, true, true, true, true, true, false],
+  developer: [true, true, true, false, true, true, true, false],
+  tester:    [true, true, false, false, true, false, false, false],
   viewer:    [true, false, false, false, false, false, false, false],
 };
 const ROLE_COLORS: Record<string, string> = {
@@ -200,9 +201,13 @@ export default function DashboardSubAccounts() {
             </tr>
           </thead>
           <tbody>
-            {([['matrixPermRead', 0], ['matrixPermWrite', 1], ['matrixPermDelete', 2], ['matrixPermPersona', 3], ['matrixPermSkill', 4], ['matrixPermLibrary', 5], ['matrixPermSubaccount', 6], ['matrixPermApikey', 7]] as const).map(([key, idx]) => (
+            {([
+              ['dash.sub.matrixPermRead', 0], ['dash.sub.matrixPermWrite', 1], ['dash.sub.matrixPermDelete', 2],
+              ['dash.sub.matrixPermSubaccount', 3], ['dash.sub.matrixPermApikey', 4], ['dash.sub.matrixPermTheme', 5],
+              ['dash.sub.matrixPermOutput', 6], ['dash.sub.matrixPermEdit', 7],
+            ] as const).map(([key, idx]) => (
               <tr key={key}>
-                <td style={{ padding: '5px 10px', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-light)' }}>{t(`dash.sub.${key}`)}</td>
+                <td style={{ padding: '5px 10px', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-light)' }}>{t(key)}</td>
                 {(['owner', 'admin', 'developer', 'tester', 'viewer'] as const).map(r => (
                   <td key={r} style={{ textAlign: 'center', padding: '5px 10px', borderBottom: '1px solid var(--border-light)' }}>
                     {ROLE_MATRIX[r][idx]

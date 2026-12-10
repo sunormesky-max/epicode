@@ -1,6 +1,6 @@
 # Epicode Helm Chart
 
-This chart deploys Epicode (backend + frontend + optional Redis) on Kubernetes.
+This chart deploys Epicode (backend + frontend) on Kubernetes.
 
 ## Quick start
 
@@ -48,12 +48,10 @@ curl https://epicode.example.com/health
 | `env.EPICODE_ADMIN_KEY` | **Required** Admin API key | `""` |
 | `env.EPICODE_MASTER_KEY` | **Required** 32-byte base64 encryption key | `""` |
 | `env.LLM_API_KEY` | LLM provider key (required for LLM features) | `""` |
-| `env.REDIS_URL` | Redis URL (optional) | `""` |
 | `persistence.enabled` | Enable PVC for backend data | `true` |
 | `persistence.size` | PVC size | `10Gi` |
 | `ingress.enabled` | Enable Ingress | `true` |
 | `ingress.className` | Ingress class | `nginx` |
-| `redis.enabled` | Deploy Redis sidecar | `true` |
 | `autoscaling.enabled` | Enable HPA | `false` |
 
 ## TLS

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useLocation } from 'react-router';
 import {
-  LayoutDashboard, Brain, GitBranch, Wrench, Users, Archive, Activity, MessageSquare,
-  Home, BookOpen, Compass, UsersRound, BarChart3, Network, Sparkles,
-  LogOut, Copy, Check, CornerDownLeft, Search, Radio, X,
+  LayoutDashboard, Brain, GitBranch, Users,
+  Home, BookOpen, Compass, BarChart3, Network,
+  LogOut, Copy, Check, CornerDownLeft, Search, X,
 } from 'lucide-react';
 import { getApiKey, logout } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
@@ -41,13 +41,7 @@ export default function CommandBar({ isMain = false }: { isMain?: boolean }) {
     const nav: Cmd[] = [
       { id: 'overview', label: 'Overview', hint: '概览', group: 'NAVIGATE', icon: LayoutDashboard, run: () => go('#/dashboard') },
       { id: 'memories', label: 'Memories', hint: '记忆', group: 'NAVIGATE', icon: Brain, run: () => go('#/dashboard/memories') },
-      { id: 'chat', label: 'Chat', hint: '对话', group: 'NAVIGATE', icon: MessageSquare, run: () => go('#/dashboard/chat') },
       { id: 'graph', label: 'Graph', hint: '图谱', group: 'NAVIGATE', icon: GitBranch, run: () => go('#/dashboard/graph') },
-      { id: 'archive', label: 'Archive', hint: '归档', group: 'NAVIGATE', icon: Archive, run: () => go('#/dashboard/archive') },
-      { id: 'cognitive', label: 'Cognitive Engine', hint: '认知引擎', group: 'NAVIGATE', icon: Activity, run: () => go('#/dashboard/cognitive') },
-      { id: 'observe', label: 'Observation Deck', hint: '观测舱', group: 'NAVIGATE', icon: Radio, run: () => go('#/dashboard/observe') },
-      { id: 'skills', label: 'Skills', hint: '技能', group: 'NAVIGATE', icon: Wrench, run: () => go('#/dashboard/skills') },
-      { id: 'library', label: 'Library', hint: '图书馆', group: 'NAVIGATE', icon: BookOpen, run: () => go('#/dashboard/library') },
       { id: 'accounts', label: 'Sub Accounts', hint: '子账号', group: 'NAVIGATE', icon: Users, run: () => go('#/dashboard/accounts') },
     ];
     const pub: Cmd[] = [
@@ -55,9 +49,7 @@ export default function CommandBar({ isMain = false }: { isMain?: boolean }) {
       { id: 'docs', label: 'Docs', hint: '文档', group: 'PUBLIC', icon: BookOpen, run: () => go('#/docs') },
       { id: 'guide', label: 'Guide', hint: '快速上手', group: 'PUBLIC', icon: Compass, run: () => go('#/guide') },
       { id: 'benchmarks', label: 'Benchmarks', hint: '评测基准', group: 'PUBLIC', icon: BarChart3, run: () => go('#/benchmarks') },
-      { id: 'smrp', label: 'SMRP Protocol', hint: '技能市场协议', group: 'PUBLIC', icon: Network, run: () => go('#/smrp') },
-      { id: 'l0', label: 'L0 Protocol', hint: '主动推理', group: 'PUBLIC', icon: Sparkles, run: () => go('#/l0') },
-      { id: 'community', label: 'Community', hint: '社区', group: 'PUBLIC', icon: UsersRound, run: () => go('#/community') },
+      { id: 'smrp', label: 'SMRP Protocol', hint: '响应协议', group: 'PUBLIC', icon: Network, run: () => go('#/smrp') },
     ];
     const actions: Cmd[] = [
       {
@@ -86,17 +78,9 @@ export default function CommandBar({ isMain = false }: { isMain?: boolean }) {
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return commands;
-    const hits = commands.filter(c =>
+    return commands.filter(c =>
       c.label.toLowerCase().includes(s) || (c.hint ?? '').includes(s) || c.group.toLowerCase().includes(s)
     );
-    // 叛逆者 R7: 自由文本 → "问场" — 命令条即神谕入口
-    if (hits.length === 0) {
-      return [{
-        id: 'ask-field', label: `Ask Field: "${q.trim()}"`, hint: '带着问题进入对话', group: 'ACTION' as const,
-        icon: Search, run: () => { window.location.hash = `#/dashboard/chat?q=${encodeURIComponent(q.trim())}`; setOpen(false); },
-      }];
-    }
-    return hits;
   }, [q, commands]);
 
   // 全局快捷键: ⌘K / Ctrl+K

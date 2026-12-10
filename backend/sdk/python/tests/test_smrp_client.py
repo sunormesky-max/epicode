@@ -61,7 +61,7 @@ def test_search_unwraps_smrp_and_preserves_retrieval_context(
         limit=10,
         offset=5,
         labels=["ops"],
-        mode="fusion",
+        mode="space4",
     )
 
     assert calls == [
@@ -74,7 +74,7 @@ def test_search_unwraps_smrp_and_preserves_retrieval_context(
                     "limit": 10,
                     "offset": 5,
                     "labels": ["ops"],
-                    "mode": "fusion",
+                    "mode": "space4",
                 }
             },
         )
@@ -110,7 +110,7 @@ def test_remember_unwraps_smrp_and_forwards_labels(
     assert result.smrp is not None
 
 
-def test_recall_unwraps_smrp_tiers_and_emotion(
+def test_recall_unwraps_smrp_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = EpicodeClient("key")
@@ -121,7 +121,6 @@ def test_recall_unwraps_smrp_tiers_and_emotion(
             "seed_count": 1,
             "associated_count": 1,
             "total_fragments": 2,
-            "emotion": {"pleasure": 0.2, "arousal": 0.3, "dominance": 0.4},
             "tiers": {"primary": [], "contextual": []},
         }
     )
@@ -134,35 +133,7 @@ def test_recall_unwraps_smrp_tiers_and_emotion(
     assert result.success
     assert result.seed_count == 1
     assert result.associated_count == 1
-    assert result.emotion.arousal == 0.3
-    assert result.smrp is not None
-
-
-def test_ask_exposes_structured_memories_and_legacy_responses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = EpicodeClient("key")
-    response = smrp(
-        {
-            "question": "What happened?",
-            "answer": "A grounded answer.",
-            "memory_count": 1,
-            "memories": [
-                {"id": 12, "labels": ["ops"], "content": "Deployed v2", "relevance": 0.9}
-            ],
-            "knowledge_card_used": "deployment",
-        }
-    )
-    monkeypatch.setattr(
-        client, "_request", lambda *_args, **_kwargs: response
-    )
-
-    result = client.ask("What happened?")
-
-    assert result.answer == "A grounded answer."
-    assert result.memories[0].id == 12
-    assert result.memories[0].content == "Deployed v2"
-    assert result.knowledge_card_used == "deployment"
+    assert result.total_fragments == 2
     assert result.smrp is not None
 
 

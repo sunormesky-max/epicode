@@ -4,10 +4,9 @@ import { useI18nContext } from '@/i18n/useI18n';
 import { getApiKey, getStats, getUserId, logout } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import CommandBar from '@/components/CommandBar';
-import ObservationStatus from '@/components/ObservationStatus';
 import {
-  LayoutDashboard, Brain, GitBranch, Wrench, Users,
-  LogOut, Check, Menu, X, Zap, Archive, Activity, MessageSquare, Radio, BookOpen, Shield, Palette, Compass
+  LayoutDashboard, Brain, GitBranch, Users,
+  LogOut, Check, Menu, X, Zap, Shield, Palette
 } from 'lucide-react';
 
 const RAIL_W = 64;
@@ -73,14 +72,7 @@ export default function DashboardLayout({ children, viewport = false }: { childr
   const navItems = [
     { href: '#/dashboard', label: t('nav.overview'), icon: LayoutDashboard },
     { href: '#/dashboard/memories', label: t('nav.memories'), icon: Brain },
-    { href: '#/dashboard/chat', label: t('nav.chat'), icon: MessageSquare },
     { href: '#/dashboard/graph', label: t('nav.graph'), icon: GitBranch },
-  { href: '#/dashboard/wander', label: t('nav.wander'), icon: Compass },
-    { href: '#/dashboard/archive', label: t('nav.archive'), icon: Archive },
-    { href: '#/dashboard/cognitive', label: t('nav.cognitive'), icon: Activity },
-    { href: '#/dashboard/observe', label: t('nav.observe'), icon: Radio },
-    { href: '#/dashboard/skills', label: t('nav.skills'), icon: Wrench },
-    { href: '#/dashboard/library', label: t('nav.library'), icon: BookOpen },
     ...(isMain ? [{ href: '#/dashboard/accounts', label: t('nav.subAccounts'), icon: Users }] : []),
     { href: '#/dashboard/themes', label: lang === 'zh' ? '主题' : 'Themes', icon: Palette },
     { href: '#/dashboard/permissions', label: lang === 'zh' ? '权限' : 'Perms', icon: Shield },
@@ -238,7 +230,6 @@ export default function DashboardLayout({ children, viewport = false }: { childr
         <div className={`px-5 pt-16 pb-5 md:p-7 max-w-[1440px] mx-auto observatory-frame${viewport ? ' dashboard-viewport-frame' : ''}`}>
           <header className="dashboard-header">
             <div><span className="workspace-label">EPICODE / {lang === 'zh' ? '工作空间' : 'WORKSPACE'}</span><p>{navItems.find(item => item.href.replace('#', '') === path.replace(/\/$/, ''))?.label ?? t('nav.overview')}</p></div>
-            <ObservationStatus />
           </header>
           <nav className="dashboard-page-nav" aria-label={lang === 'zh' ? '工作空间页面' : 'Workspace pages'}>{navItems.map(item => <a key={item.href} href={item.href} aria-current={path.replace(/\/$/, '') === item.href.replace('#', '') ? 'page' : undefined}>{item.label}</a>)}</nav>
           <span className="of-corner-b left" aria-hidden="true" />

@@ -19,7 +19,7 @@ const client = new EpicodeClient("your-api-key");
 const mem = await client.remember("Deployed v2.3 to production");
 console.log(mem.id, mem.labels);
 
-// Search memories
+// Search memories (mode: default, hybrid, exact, semantic or space4)
 const results = await client.search("production deploy", {
   limit: 5,
   offset: 0,
@@ -31,12 +31,11 @@ for (const r of results.results) {
 
 // Recall with associative expansion
 const recall = await client.recall("last deploy", 2);
-console.log(recall.total_fragments, recall.emotion);
+console.log(recall.total_fragments);
 
-// Ask a question over your memories
-const answer = await client.ask("What was the last version deployed?");
-console.log(answer.answer);
-console.log(answer.memories);
+// Name the memory space — the only identity an account keeps
+await client.setIdentity("Alice");
+console.log((await client.identity()).name);
 
 // Create a graph node
 const node = await client.createNode("Kubernetes cluster", ["infra"]);
@@ -46,6 +45,12 @@ const fetched = await client.getNode(node.id);
 
 // Knowledge graph
 const kg = await client.knowledge(node.id);
+const graph = await client.graphExport(200);
+
+// Forget (recoverable) and delete (permanent)
+await client.forget(node.id);
+await client.restoreMemory(node.id); // MCP memory_restore
+await client.delete(node.id);
 
 // Account stats
 const stats = await client.stats();
@@ -54,6 +59,20 @@ console.log(stats.memories_used, "/", stats.max_memories);
 // Timeline
 const tl = await client.timeline();
 console.log(tl.total, "events");
+```
+
+## MCP-only tools
+
+Three operations have no REST route; the client calls them over MCP JSON-RPC
+(pass `mcpUrl` — the third constructor argument — if the endpoint is not
+`<base without /v1>/mcp`):
+
+```ts
+// Save a session finding (category: decision, pattern, preference, finding, session-summary)
+await client.contextSave("Chose SQLite over PostgreSQL", "decision", { project: "my-service" });
+
+// Feed back on a search: relevance and outcome adjust memory importance
+await client.feedback([12, 13], "highly_relevant", "task_completed", { query: "deadline" });
 ```
 
 ## Admin
@@ -109,29 +128,34 @@ const client = new EpicodeClient("key", "http://localhost:9111/v1");
 | POST | `/remember` | `client.remember(content, labels?)` |
 | POST | `/search` | `client.search(query, limitOrOptions?, offset?)` |
 | POST | `/recall` | `client.recall(query, depth?)` |
-| POST | `/ask` | `client.ask(question, depth?)` |
 | POST | `/nodes` | `client.createNode(content, labels?, timestamp?)` |
 | GET | `/nodes/:id` | `client.getNode(id)` |
 | POST | `/knowledge` | `client.knowledge(id)` |
 | GET | `/stats` | `client.stats()` |
 | GET | `/timeline` | `client.timeline()` |
 | POST | `/recall` | `client.recallWithTiers(query, depth?)` |
-| POST | `/identity/step` | `client.identityStep(step, value)` |
-| POST | `/identity/finalize` | `client.identityFinalize()` |
-| MCP | `dream_cycle` | `client.dreamCycle(dryRun?)` |
+| GET | `/identity` | `client.identity()` |
+| PUT | `/identity` | `client.setIdentity(name)` |
+| POST | `/memories/:id/forget` | `client.forget(id)` |
+| DELETE | `/memories/:id` | `client.delete(id)` |
+| GET | `/graph/export` | `client.graphExport(limit?)` |
 | POST | `/knowledge` | `client.knowledgeGraph(id)` |
+| MCP | `memory_restore` | `client.restoreMemory(id)` |
+| MCP | `ctx_save` | `client.contextSave(summary, category?, options?)` |
+| MCP | `feedback_submit` | `client.feedback(memoryIds, relevance, outcome, options?)` |
 | POST | `/api/register` | `admin.register(userId, plan?)` |
 | GET | `/api/admin/users` | `admin.users()` |
 | GET | `/api/admin/stats` | `admin.stats()` |
 
-## Migration notes (next release)
+## Changes in v3.0
 
-- `identityStep(step, value)` now sends `value` (the server never accepted `agent_name`). New: `identityFinalize()`.
-- `recallWithTiers()` now calls `POST /v1/recall` and groups `data.tiers`; items gain `tier_name`, `labels`, `source`, `metrics`, `topology`. `kg_associations`, `spatial_coords` and `knowledge_graph_edges` are deprecated (never returned) and stay empty.
-- `dreamCycle(dryRun = false)` calls the MCP `dream_cycle` tool (no REST route); pass `mcpUrl` (3rd constructor argument) if your MCP endpoint is not `<base without /v1>/mcp`. `energy_delta` is deprecated.
+- Removed `ask()` (`POST /v1/ask`), the identity ritual (`identityStep()`, `identityFinalize()`), `dreamCycle()` and the `energy` / emotion fields: the corresponding server features were retired.
+- New: `identity()` / `setIdentity(name)` (`GET`/`PUT /v1/identity` — the account's name), `forget(id)`, `delete(id)`, `graphExport(limit?)`, and the MCP-only `contextSave()`, `feedback()`, `restoreMemory()`.
+- Search `mode` is one of `default`, `hybrid`, `exact`, `semantic`, `space4`.
+- `recallWithTiers()` calls `POST /v1/recall` and groups `data.tiers`; items gain `tier_name`, `labels`, `source`, `metrics`, `topology`. `kg_associations`, `spatial_coords` and `knowledge_graph_edges` are deprecated (never returned) and stay empty.
 - `knowledgeGraph(id)` is built from `knowledge(id)` (`POST /v1/knowledge`); node content/coordinates and `clusters` are not returned.
 - `knowledge()` sends an integer id; `createNode(..., timestamp)` sends Unix seconds as an integer; `timeline()`, `getNode()`, `createNode()`, `stats()` and `knowledge()` unwrap SMRP envelopes.
-- `EpicodeAdmin` now calls `/api/register` and `/api/admin/*` (they are not under `/api/v1`).
+- `EpicodeAdmin` calls `/api/register` and `/api/admin/*` (they are not under `/api/v1`).
 - `backend/tests/sdk_contract.rs` fails CI if any SDK route or MCP tool stops existing.
 
 > **Note:** The old package name `tetramem-sdk` is deprecated. Please use `epicode-sdk`.

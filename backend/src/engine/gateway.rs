@@ -10,7 +10,6 @@ use crate::domain::vertex::Point3;
 use super::bus::{EngineEvent, EventSender};
 use super::cognitive::CognitiveEngine;
 use super::embedding::EmbeddingService;
-use super::energy::{EnergyCenter, CREATE_COST, PULSE_COST};
 use super::hnsw::HnswIndex;
 use super::index_manager::IndexManager;
 use super::knowledge::KnowledgeGraph;
@@ -22,7 +21,6 @@ use super::vector::{VectorLayer, EMBEDDING_DIM};
 
 pub struct GatewayCenter {
     space: Arc<Space>,
-    energy: Arc<EnergyCenter>,
     cognitive: Arc<CognitiveEngine>,
     embedding: Arc<EmbeddingService>,
     vector: Option<Arc<VectorLayer>>,
@@ -44,10 +42,8 @@ pub struct GatewayCenter {
 }
 
 impl GatewayCenter {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         space: Arc<Space>,
-        energy: Arc<EnergyCenter>,
         cognitive: Arc<CognitiveEngine>,
         tx: EventSender,
         _rx: broadcast::Receiver<EngineEvent>,
@@ -72,7 +68,6 @@ impl GatewayCenter {
         }
         let gateway = Self {
             space: space.clone(),
-            energy,
             cognitive,
             embedding,
             vector,
@@ -101,11 +96,6 @@ impl GatewayCenter {
         *self.space4_mirror.write() = Some(mirror);
     }
 
-    /// S4 M5a: structural stats of the mirror, if the dial is on.
-    pub fn space4_mirror_stats(&self) -> Option<crate::domain::space4::SpaceStats> {
-        self.space4_mirror.read().as_ref().map(|m| m.stats())
-    }
-
     /// M10 (#398): is the in-process 4D mirror this account's default channel?
     pub fn space4_live(&self) -> bool {
         self.space4_mirror.read().as_ref().is_some_and(|m| m.live())
@@ -121,15 +111,6 @@ impl GatewayCenter {
 
     pub fn rebuild_hnsw(&self) {
         self.index.rebuild_hnsw(&self.search.hnsw, &self.space);
-        // P3-2: 同步重建谱网格码(KG 关系变化时)——幂等守卫在 spectral 模块内
-        self.rebuild_spectral();
-    }
-
-    /// P3-2: 从 KG 计算谱网格码索引并swap到搜索引擎。
-    /// 调用时机: rebuild_hnsw(fission/merge/dream 后)或显式触发。
-    pub fn rebuild_spectral(&self) {
-        let idx = super::spectral::SpectralIndex::compute(&self.knowledge);
-        *self.search.spectral.write() = Some(idx);
     }
 
     pub fn vector_clone(&self) -> Option<Arc<VectorLayer>> {
@@ -222,14 +203,9 @@ impl GatewayCenter {
         labels: Vec<String>,
         timestamp: i64,
     ) -> Result<CreateOutcome, String> {
-        if !self.energy.consume(CREATE_COST) {
-            return Err("insufficient energy".into());
-        }
-
         let mut ctx = RequestContext::new_create(content, labels);
         let decision = self.pipeline.process_create(&mut ctx);
         if !decision.allowed {
-            self.energy.replenish(CREATE_COST);
             tracing::warn!(
                 "[Gateway] request denied by pipeline: {} | trail: {}",
                 decision.reason,
@@ -262,7 +238,6 @@ impl GatewayCenter {
                             "duplicate detected (hash index), returning existing tetra {}",
                             t.id
                         );
-                        self.energy.replenish(CREATE_COST);
                         let rels = self.knowledge.query_relations(t.id).len();
                         return Ok(CreateOutcome {
                             id: t.id,
@@ -290,7 +265,6 @@ impl GatewayCenter {
                 Some(vid) => Some(vid),
                 None => {
                     self.index.invalidate_placement_cache();
-                    self.energy.replenish(CREATE_COST);
                     return Err("seed placement has no reserved Port ID".into());
                 }
             }
@@ -325,9 +299,9 @@ impl GatewayCenter {
                         .iter()
                         .any(|l| l == "lme" || l == "chat" || l == "dialogue");
                 let supersede_at = if is_dialogue {
-                    super::adaptive::MEM0_SUPERSEDE_DIALOGUE
+                    super::governor::MEM0_SUPERSEDE_DIALOGUE
                 } else {
-                    super::adaptive::MEM0_SUPERSEDE_KNOWLEDGE
+                    super::governor::MEM0_SUPERSEDE_KNOWLEDGE
                 };
                 // P3-1 DG 模式分离门: 原始余弦在 0.92-0.95 区间无法区分
                 // "同主题改写"与"真重复"。稀疏码(随机投影+WTA)放大改写差异:
@@ -483,7 +457,6 @@ impl GatewayCenter {
                         let rollback = self.space.remove_tetrahedron(id);
                         let release = self.space.release_cylinder_port_reservation(port_vid);
                         self.index.invalidate_placement_cache();
-                        self.energy.replenish(CREATE_COST);
                         if let Err(rollback_error) = rollback {
                             tracing::error!(
                                 "[Gateway] failed to roll back tetra {}: {}",
@@ -619,7 +592,6 @@ impl GatewayCenter {
                     }
                 }
                 self.index.invalidate_placement_cache();
-                self.energy.replenish(CREATE_COST);
                 Err(e)
             }
         }
@@ -1148,15 +1120,6 @@ impl GatewayCenter {
             .collect()
     }
 
-    /// 有向关系(wander/自由联想用): 对称关系双向, 方向语义边只正向。
-    pub fn get_relations_directed(&self, id: TetraId) -> Vec<(TetraId, String, f64)> {
-        self.knowledge
-            .query_relations_directed(id)
-            .into_iter()
-            .map(|(tid, rt, s)| (tid, format!("{}", rt), s))
-            .collect()
-    }
-
     pub fn get_concepts(&self) -> Vec<(String, usize)> {
         self.knowledge
             .get_concepts()
@@ -1185,116 +1148,14 @@ impl GatewayCenter {
         self.knowledge.get_top_concepts(limit)
     }
 
-    /// 谱远跳(wander 自由联想用): 当前节点投影到 SR 网格码,
-    /// 从全图近似 PPR 中取一个未访问的远处节点。
-    pub fn spectral_far_jump(&self, from: TetraId, visited: &[TetraId]) -> Option<(TetraId, f64)> {
-        let idx = self.search.spectral.read();
-        let idx = idx.as_ref()?;
-        if !idx.is_ready(&self.knowledge) {
-            return None;
-        }
-        let code = idx.project(&[(from, 1.0)]);
-        let cands = idx.retrieve(&code, 32);
-        cands
-            .into_iter()
-            .find(|(id, score)| *id != from && !visited.contains(id) && *score > 0.15)
-    }
-
-    /// 时代跳(wander era 纵深联想用): 相邻时代带(Δw≈±1)的同话题记忆
-    /// 直达——不需要图上存在边。w = log₂(1+days since t₀), t₀ 取全库
-    /// 最早时间戳(每次调用现算, O(N) 在万级 <1ms; 最多 4 跳/次游走)。
-    /// WP4 extensions 建议 A 的零 4D 依赖移植。
-    pub fn era_jump(&self, from: TetraId, visited: &[TetraId]) -> Option<(TetraId, f64)> {
-        let from_t = self.space.get_tetrahedron(from)?;
-        let from_labels: std::collections::HashSet<&String> = from_t.data.labels.iter().collect();
-        if from_labels.is_empty() {
-            return None;
-        }
-        let t0 = self
-            .space
-            .all_tetrahedrons()
-            .iter()
-            .map(|t| t.data.timestamp)
-            .min()?;
-        let w_from = super::wander::w_of_unix_secs(from_t.data.timestamp, t0);
-
-        let label_idx = self.index.label_index.lock();
-        let mut best: Option<(TetraId, f64)> = None;
-        for label in &from_labels {
-            let Some(ids) = label_idx.get(*label) else {
-                continue;
-            };
-            for &id in ids {
-                if id == from || visited.contains(&id) {
-                    continue;
-                }
-                let Some(t) = self.space.get_tetrahedron(id) else {
-                    continue;
-                };
-                let dw = super::wander::w_of_unix_secs(t.data.timestamp, t0) - w_from;
-                // 同代(Δw<0.55 量子)不是时代跳; 亲和高斯窗以 ±1 为中心
-                if dw.abs() < 0.55 {
-                    continue;
-                }
-                let affinity = super::wander::era_affinity(dw);
-                let overlap = t
-                    .data
-                    .labels
-                    .iter()
-                    .filter(|l| from_labels.contains(*l))
-                    .count();
-                if overlap == 0 {
-                    continue;
-                }
-                let score = overlap as f64 * affinity;
-                if score > 0.05 && best.is_none_or(|(_, s)| score > s) {
-                    best = Some((id, score));
-                }
-            }
-        }
-        best
-    }
-
-    /// 全库最早时间戳(w 轴原点 t₀; era 策略评分用)。
-    pub fn space_t0(&self) -> Option<i64> {
-        self.space
-            .all_tetrahedrons()
-            .iter()
-            .map(|t| t.data.timestamp)
-            .min()
-    }
-
     pub fn get_node(&self, id: TetraId) -> Option<MemoryPayload> {
         self.space.get_tetrahedron(id).map(|t| t.data)
-    }
-
-    pub fn pulse(
-        &self,
-        origin: TetraId,
-        ttl: u32,
-    ) -> Result<crate::domain::pulse::PulseResult, String> {
-        if !self.energy.consume(PULSE_COST) {
-            return Err("insufficient energy".into());
-        }
-        let result = super::pulse::PulseEngine::send(
-            &self.space,
-            &self.knowledge,
-            super::pulse::PulseType::Neural { temperature: 0.8 },
-            origin,
-            ttl,
-        )?;
-        for &id in &result.dirty_ids {
-            self.mark_dirty(id);
-        }
-        let _ = self.tx.send(EngineEvent::PulseSent { origin, ttl });
-        Ok(result)
     }
 
     pub fn stats(&self) -> SpaceStats {
         SpaceStats {
             tetra_count: self.space.tetra_count(),
             vertex_count: self.space.vertex_count(),
-            energy: self.energy.available(),
             clusters: self.space.find_clusters().len(),
         }
     }
@@ -1513,7 +1374,6 @@ impl GatewayCenter {
 pub struct SpaceStats {
     pub tetra_count: usize,
     pub vertex_count: usize,
-    pub energy: f64,
     pub clusters: usize,
 }
 
@@ -1559,10 +1419,8 @@ mod port_reservation_tests {
         let space = Arc::new(Space::new());
         let bus = EventBus::new(16);
         let tx = bus.sender();
-        let energy = Arc::new(EnergyCenter::new(100.0, 0.0, tx.clone(), bus.subscribe()));
         let gateway = GatewayCenter::new(
             Arc::clone(&space),
-            energy,
             Arc::new(CognitiveEngine::new("", "")),
             tx,
             bus.subscribe(),

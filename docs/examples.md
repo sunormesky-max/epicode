@@ -4,14 +4,14 @@ Epicode includes runnable examples under `examples/`.
 
 ## 🌟 Featured Example: AI Agent with Persistent Memory
 
-**`examples/python/ai_agent_memory.py`** — The "Aha Moment"
+**`examples/python/ai_agent_memory.py`** — Two sessions of an assistant with memory
 
-This is our flagship example demonstrating why Epicode is different from Pinecone:
-- **Identity Rituals** — Give your AI agent a persistent personality across sessions
-- **Structured Recall with SMRP Tiers** — Not flat vectors, but tiered, contextual memories with emotional valence
-- **Knowledge Graph** — Automatic relationship extraction and traversal
-- **Dream Cycle** — Background memory consolidation (the "living memory system")
-- **Cross-Session Continuity** — Memories persist and evolve
+This is our flagship example demonstrating what Epicode adds on top of a vector store:
+- **Spatial placement** — memories are placed in a 4D space and cluster with related ones
+- **Structured recall with SMRP tiers** — not flat vectors, but tiered, associative context
+- **Knowledge graph** — automatic relationship extraction
+- **Recoverable forgetting** — forget a memory and restore it
+- **Cross-session continuity** — save session context, feed back on results
 
 ```bash
 cd examples/python
@@ -23,13 +23,13 @@ python ai_agent_memory.py
 
 | Path | Runtime | What it shows |
 | --- | --- | --- |
-| `examples/curl/quickstart.sh` | curl | health, remember, search, ask |
+| `examples/curl/quickstart.sh` | curl | health, remember, search, recall |
 | `examples/node/basic-memory.mjs` | Node.js 18+ | minimal memory workflow with built-in `fetch` |
 | `examples/python/basic_memory.py` | Python 3 | minimal memory workflow with stdlib `urllib` |
 
 ## SDK Differentiation
 
-The official SDKs showcase Epicode's unique capabilities beyond remember/search:
+The official SDKs wrap more than remember/search:
 
 ```python
 from epicode import EpicodeClient
@@ -42,29 +42,27 @@ for tier in result.tiers:
     for m in tier:
         print(m.tier_name, m.id, m.similarity, m.source)
 
-# Identity ritual (steps 1-5: name, mission, creator, personality, language), then seal it
-client.identity_step(1, "MyAssistant")
-client.identity_finalize()
-
-# Dream cycle — memory consolidation via the MCP dream_cycle tool (preview first)
-preview = client.dream_cycle(dry_run=True)
-print(preview.report)
+# Name the memory space — the only identity an account keeps
+client.set_identity("MyAssistant")
 
 # 1-hop knowledge graph around a memory (POST /v1/knowledge)
 kg = client.knowledge_graph(42)
 print([(e.target, e.relation, e.strength) for e in kg.edges])
+
+# Recoverable removal, then undo
+client.forget(43)
+client.restore_memory(43)
 ```
 
-## Why Epicode vs. Pinecone?
+## Why Epicode vs. a plain vector store?
 
-| Feature | Pinecone | Epicode |
+| Feature | Plain vector store | Epicode |
 |---------|----------|---------|
-| Storage | Flat vectors | Tetrahedrons in 3D space |
-| Search | Similarity | SMRP tiered + contextual |
-| Relationships | Manual | Auto knowledge graph |
-| Agent Identity | None | Identity rituals |
-| Self-organization | None | Dream cycle consolidation |
-| Emotional context | None | PAD emotional valence |
+| Storage | Flat vectors | Tetrahedrons in a 4D space (semantic + time) |
+| Search | Similarity | SMRP tiered results + associative recall |
+| Relationships | Manual | Automatic knowledge graph |
+| Time | Timestamp filter | Time as geometry; `as_of` for "what was true then" |
+| Maintenance | Manual cleanup | Background decay, governance and quarantine |
 
 ## Shared assumptions
 

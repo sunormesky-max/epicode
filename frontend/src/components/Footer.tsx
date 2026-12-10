@@ -12,12 +12,10 @@ export default function Footer() {
     { href: '#/guide', label: t('footer.quickStart') },
     { href: '#/docs', label: t('footer.apiDocs') },
     { href: '#/smrp', label: t('footer.mcpProtocol') },
-    { href: '#/l0', label: lang === 'zh' ? 'L0 协议' : 'L0 Protocol' },
     { href: '#/benchmarks', label: t('footer.benchmarks') },
   ];
 
   const communityLinks = [
-    { href: '#/community', label: t('footer.communitySkills') },
     // 原为 https://github.com / https://discord.com 占位链接(指向站点首页而非本项目)
     { href: REPO_URL, label: 'GitHub', external: true },
     // 文档镜像站(ZCode Sites 托管) — 双域名互链, SEO 权重传导

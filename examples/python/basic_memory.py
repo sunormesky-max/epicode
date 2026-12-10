@@ -30,5 +30,5 @@ print("remember:", remembered)
 search = api("/search", {"query": "operational memory", "limit": 3})
 print("search:", search)
 
-answer = api("/ask", {"question": "What did the Python example store?", "depth": 2})
-print("ask:", answer)
+recall = api("/recall", {"query": "What did the Python example store?", "depth": 2})
+print("recall:", recall)

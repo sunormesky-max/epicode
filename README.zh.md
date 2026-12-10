@@ -25,7 +25,7 @@
 
 ---
 
-Epicode 是一个开源的智能体记忆服务。记忆存放在带第四维（log₂ 压缩时间轴）的四面体空间里；自 v2.15 起这个四维空间可以作为默认检索通道（时间感知的几何排序）——epicode.cn 上已是默认，自托管部署设置 `EPICODE_SPACE4_LIVE=1` 即可开启——BM25 + HNSW 混合搜索只补尾部，以前的每种模式仍可按需指定。另有知识图谱、有效期窗口，以及由 13 个家族工具组成的 MCP 接口，用于跨会话回忆。
+Epicode 是一个开源的智能体记忆服务。记忆存放在带第四维（log₂ 压缩时间轴）的四面体空间里；自 v2.15 起这个四维空间可以作为默认检索通道（时间感知的几何排序）——epicode.cn 上已是默认，自托管部署设置 `EPICODE_SPACE4_LIVE=1` 即可开启——BM25 + HNSW 混合搜索只补尾部，以前的每种模式仍可按需指定。另有知识图谱、有效期窗口，以及由 7 个 MCP 工具组成、覆盖 30 个操作的 MCP 接口，用于跨会话回忆。
 
 ## 界面预览
 
@@ -41,10 +41,6 @@ Epicode 是一个开源的智能体记忆服务。记忆存放在带第四维（
 <p align="center">
   <img src="docs/screenshots/api-reference.webp" alt="API 文档：可筛选的 REST 端点目录" width="49%" />
   <img src="docs/screenshots/smrp.webp" alt="SMRP 协议：结构化记忆响应协议" width="49%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/l0-active-inference.webp" alt="L0 主动推理：记忆驱动意志的三大支柱" width="49%" />
 </p>
 
 <p align="center"><sub>截图来自在线服务 <a href="https://epicode.cn">epicode.cn</a>。</sub></p>
@@ -80,10 +76,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 ## 核心特性
 
 - **四维空间** — 记忆以五胞体放置在 (x, y, z, w) 中：语义拓扑加一条 log₂ 时间轴。查询 → 标签桥 → 时代邻近种子 → 顶点共享图上的空间 PPR，混合搜索只补尾部。在 epicode.cn 上，以及任何以 `EPICODE_SPACE4_LIVE=1` 启动的部署里，它是账号默认通道，`mode=space4` 返回纯 4D 排序；不开这个开关则检索行为不变。在一个生产账号上与原默认对比：时间锚定查询 nDCG 平均 +0.10（5/5 种子显著），真实查询由三位互不知情的 LLM 盲评给出 74 : 28——见 [Benchmarks](docs/benchmarks.md)。
-- **混合搜索** — BM25 + HNSW 负责补默认排序的尾部，并作为显式模式保留，与 exact、semantic、graph(+PPR)、auto、fusion 并列。
+- **混合搜索** — BM25 + HNSW 负责补默认排序的尾部，并作为显式模式保留，与 exact、semantic、space4 并列。
 - **知识图谱** — 自动关系提取，动态更新图谱。
-- **MCP 集成** — 13 个家族工具覆盖 70 个操作：调用家族并指定 `operation` 与该操作的参数（如 `memory` 的 `operation="search"`）。平铺工具名仍可调用。涵盖记忆、身份、技能与 L0 意志通道。
-- **L0 主动推理** — 携带证据的意志信号，支持 REST/MCP inbox 与执行回执。
+- **时间有效期** — 每条记忆都带有效期窗口与新鲜度衰减；`as_of` 返回某一时刻成立的事实。这是存储/过滤能力，不代表在与 Zep/Graphiti 的共同基准上打平。
+- **维护循环** — 后台调度器裂变与合并簇、执行衰减与矛盾治理、隔离低质量记忆。
+- **MCP 集成** — 7 个 MCP 工具覆盖 30 个操作：调用工具并指定 `operation` 与该操作的参数（如 `memory` 的 `operation="search"`）。平铺工具名仍可调用。涵盖记忆、账号名字、上下文、模式、项目与治理。
 - **SMRP 协议** — 与传输层正交的结构化记忆响应，包含 tier、检索来源及可选拓扑/安置元数据。
 - **多租户 Cloud** — 用户管理、配额、邀请码和管理员控制。
 - **自托管防御** — `epicode-guard` 监控 SSH/Web/蜜罐流量并自动封禁攻击者。
@@ -93,11 +90,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 ```text
 AI 代理 → POST /api/v1/remember
     → Nginx（剥离 /api 前缀）
-    → 安全中间件（API Key + 速率限制 + 能量检查）
+    → 安全中间件（API Key + 速率限制）
     → GatewayCenter（嵌入计算 → LLM 分类 → 空间放置）
     → 新四面体放入 Space（自动合并近距离顶点）
     → 知识图谱更新
-    → 调度器后台运行：脉冲 / 自动链接 / 去重 / 梦境循环
+    → 调度器后台运行：裂变 / 合并 / 衰减 / 低质量隔离
 ```
 
 更多细节见 [docs/architecture.md](docs/architecture.md)（英文）。
@@ -109,7 +106,7 @@ AI 代理 → POST /api/v1/remember
 | 前端 | React 19 · TypeScript · Vite 7 · Tailwind CSS |
 | 后端 | Rust · Axum · Tokio · SQLite · ONNX Runtime |
 | 搜索 | 四维空间 · HNSW · BM25 · ONNX 嵌入 |
-| 认知 | DeepSeek LLM API |
+| LLM（可选） | DeepSeek 兼容 API — 重排与记忆改写 |
 | 防御 | Rust · nftables · firewalld · TCP 蜜罐 |
 | 部署 | Docker · Docker Compose · Kubernetes · Nginx |
 
@@ -125,7 +122,7 @@ npm run dev        # http://localhost:5173
 cd backend
 cargo build --release
 cargo test --all-targets
-./target/release/epicode --cloud   # Cloud 模式 :9111
+./target/release/epicode-cloud   # Cloud 模式 :9111
 ```
 
 完整开发环境配置见 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。
@@ -145,7 +142,6 @@ docker compose up --build -d
 
 - [Architecture](docs/architecture.md) — 数据流、空间模型、并发模型（英文）。
 - [API Reference](docs/api-reference.md) — HTTP 端点与 MCP 工具（英文）。
-- [执行者手册](backend/system_skills/epicode_system_manual.md) — 智能体/worker 接入的唯一权威手册与完整工具清单（由握手下发）。
 - [MCP Protocol](docs/mcp-protocol.md) — SMRP 信封与代理集成（英文）。
 - [Configuration](docs/configuration.md) — 环境变量与密钥（英文）。
 - [Benchmarks](docs/benchmarks.md) — 性能数据与硬件需求（英文）。

@@ -58,7 +58,7 @@ pub async fn auth_middleware(
     };
 
     // 预认证粗限流(审计二轮): 仅无凭据流量与登录/注册走这里;
-    // 带凭据(cookie/header/ticket)的请求在认证成功后按 user_id 精细分桶 —
+    // 带凭据(cookie/header)的请求在认证成功后按 user_id 精细分桶 —
     // 此前 cookie 登录的网页请求共用 anonymous 桶, 单键被限会误伤所有会话
     let has_credential = headers.contains_key("X-API-Key")
         || headers.contains_key("X-Admin-Key")
@@ -87,9 +87,7 @@ pub async fn auth_middleware(
         || path == "/docs"
         || path == "/openapi.yaml"
         || path == "/v1/login"
-        || path == "/v1/skills/explore"
         || path == "/stats/public"
-        || path == "/v1/agent-guide"
         || path == "/v1/smrp"
     {
         return next.run(request).await;
@@ -123,41 +121,10 @@ pub async fn auth_middleware(
         .map(|s| s.trim())
         .find_map(|s| s.strip_prefix("epicode_session="))
         .map(|s| s.to_string());
-    // SSE旧路径退役: ?key=裸密钥出URL(审计安全债) — 现支持header→cookie→ticket(短票)三级
-    // 半截工程收口(2026-08-30 租户断连根因): 签发端已有, 消费端缺失 — EventSource无法带header,
-    // 无cookie租户(无密码账号)此前只能回退已退役的?key= → 401死循环
-    // 2026-09 审计修复: ticket 限定 /v1/stream 路由 + 一次性原子消费(重放窗口=0)
-    let ticket_key: Option<String> = if path == "/v1/stream" {
-        request.uri().query().and_then(|q| {
-            q.split('&')
-                .find_map(|kv| kv.strip_prefix("ticket="))
-                .and_then(|t| {
-                    let mut m = st.stream_tickets.lock();
-                    match m.get(t).cloned() {
-                        Some((api_key, exp)) if exp > chrono::Utc::now().timestamp() => {
-                            // 消费即毁: 验证成功的票当场移除, 杜绝 120s 内跨路由重放
-                            m.remove(t);
-                            Some(api_key)
-                        }
-                        Some(_) => {
-                            m.remove(t);
-                            None
-                        }
-                        None => None,
-                    }
-                })
-        })
-    } else {
-        None
-    };
     let mut authenticated_users = Vec::new();
-    for credential in [
-        header_key.as_deref(),
-        cookie_key.as_deref(),
-        ticket_key.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
+    for credential in [header_key.as_deref(), cookie_key.as_deref()]
+        .into_iter()
+        .flatten()
     {
         if let Some(user) = st.user_mgr.authenticate(credential) {
             authenticated_users.push(user);
@@ -168,7 +135,7 @@ pub async fn auth_middleware(
         .iter()
         .map(|user| user.user_id.as_str())
         .collect();
-    // Never let header precedence route a request as a different account than its cookie or SSE ticket.
+    // Never let header precedence route a request as a different account than its cookie.
     if has_conflicting_user_ids(&user_ids) {
         if let Some(response) = check_rate_limit(
             &st,
@@ -192,7 +159,6 @@ pub async fn auth_middleware(
             let key_len = header_key
                 .as_ref()
                 .or(cookie_key.as_ref())
-                .or(ticket_key.as_ref())
                 .map_or(0, String::len);
             tracing::warn!("auth failed: path={} key_len={}", path, key_len); // 不打印 key 前缀（kimi2.7 #20）
             return (

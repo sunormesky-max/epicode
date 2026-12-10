@@ -1,10 +1,10 @@
 # Architecture
 
-Epicode is a spatial AI memory system that stores memories as regular tetrahedrons in continuous 3D space. This document describes the system architecture, including data flow, spatial model, and concurrency model.
+Epicode is a spatial AI memory system that stores memories as regular 5-cells in a continuous space with three semantic axes and one log₂-compressed time axis. This document describes the system architecture, including data flow, spatial model, maintenance, and concurrency model.
 
 ## Overview
 
-Epicode processes incoming memories through a pipeline of security checks, embedding computation, spatial placement, and background maintenance. The system is designed to give AI agents persistent, cross-session memory capabilities with automatic relationship extraction and semantic search.
+Epicode processes incoming memories through a pipeline of security checks, embedding computation, spatial placement, and background maintenance. The system is designed to give AI agents persistent, cross-session memory capabilities with automatic relationship extraction and semantic search. v3.0 keeps this core and removes the cognition layers that had grown on top of it (dual-loop cognition, L0 drive signals, the identity ritual, skills, the library): the memory tools are the whole interface.
 
 ## Data Flow
 
@@ -12,57 +12,56 @@ The following diagram illustrates how a memory flows through the system from ing
 
 ```mermaid
 flowchart LR
-    A[AI Agent] -->|POST /api/v1/remember| B[Security Middleware<br/>API Key + Rate Limit + Energy]
+    A[AI Agent] -->|POST /api/v1/remember| B[Security Middleware<br/>API Key + Rate Limit]
     B --> C[GatewayCenter]
     C --> D[Embedding ONNX bge-m3 1024-dim]
     C --> E[LLM Classification]
     C --> F[Spatial Placement]
-    D & E & F --> G[Space<br/>Tetrahedron + Auto-merge]
+    D & E & F --> G[Space<br/>5-cell + Auto-merge]
     G --> H[Knowledge Graph]
     H --> I[Scheduler]
-    I -->|periodic| J[Auto-pulse]
-    I -->|periodic| K[Auto-link]
-    I -->|periodic| L[Dedup]
-    I -->|periodic| M[Dream cycle]
-    H --> N[Search/Recall/Ask API]
+    I -->|periodic| J[Fission / Merge]
+    I -->|periodic| K[Decay / Contradiction governance]
+    I -->|periodic| L[Low-quality quarantine]
+    H --> N[Search / Recall API]
     N --> A
 ```
 
 ```text
-AI Agent → POST /api/v1/remember → Security Middleware (API Key + Rate Limit + Energy Check)
+AI Agent → POST /api/v1/remember → Security Middleware (API Key + Rate Limit)
     → GatewayCenter (Embedding → LLM Classification → Spatial Placement)
-    → New Tetrahedron placed into Space (Auto-merge nearby vertices → Natural clustering)
+    → New 5-cell placed into Space (Auto-merge nearby vertices → Natural clustering)
     → Knowledge Graph updated
-    → Scheduler runs periodically: Auto-pulse / Auto-link / Deduplication / Dream cycle
+    → Scheduler runs periodically: Fission / Merge / Decay / Quarantine
 ```
 
 ### Ingestion Path
 
-1. **Security Middleware** validates the API key, enforces rate limits, and checks the user's energy balance.
-2. **GatewayCenter** computes an embedding vector for the content, classifies it via LLM, and determines spatial placement.
-3. **Space** receives the new tetrahedron and automatically merges nearby vertices, forming natural clusters (polyhedra).
+1. **Security Middleware** validates the API key and enforces rate limits.
+2. **GatewayCenter** computes an embedding vector for the content, classifies it via LLM (skipped when the caller supplies labels), and determines spatial placement.
+3. **Space** receives the new cell and automatically merges nearby vertices, forming natural clusters (polyhedra).
 4. **Knowledge Graph** is updated with newly extracted relationships.
 
 ### Background Maintenance
 
-The scheduler periodically runs the following tasks:
+The scheduler periodically runs the following tasks. Its cadence is set by **Horizon**: a fixed base tick that stretches when the space is quiet and returns to the base interval when something is written.
 
-- **Auto-pulse** — propagates activation signals through the topology to strengthen frequently accessed memories.
-- **Auto-link** — discovers and creates new relationships between semantically similar memories.
-- **Deduplication** — identifies and merges duplicate or near-duplicate memories.
-- **Dream cycle** — consolidates memories and prunes weak connections during low-activity periods.
+- **Cluster fission and merge** — a cluster whose labels have become too mixed is split; two clusters that are close and label-similar are merged.
+- **Consolidation cycle** — decay of old, unaccessed memories, tombstones, and contradiction edges between contradicting pairs.
+- **Low-quality quarantine** — short, low-importance, never-accessed memories are labelled and demoted.
+- **Persistence** — periodic saves and a flush of the retrieval counters.
 
 ## Spatial Model
 
-Memories are stored as **regular tetrahedrons** (uniform edge length 1.0) in a continuous 3D space. This geometric representation enables natural clustering and topological operations.
+Memories are stored as **regular cells** (uniform edge length 1.0) in a continuous space. This geometric representation enables natural clustering and topological operations.
 
-### Tetrahedron Clustering
+### Clustering
 
-Tetrahedrons that share vertices naturally cluster into polyhedra. This physical clustering provides:
+Cells that share vertices naturally cluster into polyhedra. This physical clustering provides:
 
 - **Implicit grouping** — memories with shared concepts are spatially adjacent.
 - **Efficient traversal** — navigating from one memory to related memories is a local graph operation.
-- **Structural stability** — the rigid geometry of tetrahedrons resists arbitrary distortion.
+- **Structural stability** — the rigid geometry resists arbitrary distortion.
 
 ### Central Hollow Cylinder
 
@@ -75,19 +74,9 @@ A central hollow cylinder acts as the system hub, organized into six layers:
 | **Cognition** | Reasoning, inference, and dynamic thought processes |
 | **Service** | Operational utilities, tool execution, and external integrations |
 | **Cycle** | Proactive and recurring activity |
-| **Identity** | Self-model, persistent preferences, and long-term personality |
+| **Identity** | Who the account is: its name and self-related memories |
 
-Ports on the first five layers connect to external polyhedron clusters via a **star topology**; the Identity layer currently has no Ports. A seed tetrahedron can share a Port vertex geometrically. When an existing cluster is too far away, reseeding creates an explicit logical Port-to-tetra entry edge instead of moving or distorting its geometry. Pulses traverse either kind of edge. The logical edge is rebuilt in stable cluster order when the engine loads, so a distant cluster remains reachable after restart without claiming that it physically touches the cylinder.
-
-### Pulse Propagation
-
-Activation signals (pulses) travel through the topology in a defined path:
-
-```
-Instinct layer port → External polyhedron cluster → Same port returns
-```
-
-This cyclic propagation ensures that activation spreads through related memories while maintaining a predictable flow pattern. Pulses strengthen connections along their path, implementing a form of Hebbian learning. Edges are only created when similarity exceeds 0.2, preventing BFS-scan artifacts from consuming the per-node edge budget.
+Ports on the first five layers connect to external polyhedron clusters via a **star topology**; the Identity layer currently has no Ports. A seed tetrahedron can share a Port vertex geometrically. When an existing cluster is too far away, reseeding creates an explicit logical Port-to-tetra entry edge instead of moving or distorting its geometry. The logical edge is rebuilt in stable cluster order when the engine loads, so a distant cluster remains reachable after restart without claiming that it physically touches the cylinder.
 
 ### The Fourth Dimension: Time
 
@@ -95,32 +84,28 @@ Since v2.15 retrieval can run over a **4D space** maintained next to the 3D one.
 
 - **Cells** — regular 5-cells (pentachora) replace tetrahedra. Same-orientation cells share exactly 0, 1 or 5 vertices (theorem T1′), so "shares a vertex" remains an all-or-nothing cluster edge.
 - **Addresses** — topics live in the hub's six layers, eras in `w`-bands; a cluster's home is a (layer, band) crossing of a 6×W port lattice.
-- **Retrieval (`space4`)** — query text → label bridge (longest-first match against the account's label vocabulary; ASCII labels match as whole words, with a number or a regular inflection allowed after a long one — `python3`, `databases` — so `digital` does not reach `git` nor `email` `ai`) → the slice valid at `as_of` → era-proximal seeds → personalized PageRank over the vertex-sharing graph → fusion `0.6·ppr + 0.4·seed`. Only label seeds are hits: diffusion re-ranks what the labels picked out and never promotes an off-label cell. The ranking is one function (`domain::space4_search`) that the backend and the benchmark harness share. The **account default** ranks by space4 and lets hybrid fill only the tail, so recall never drops below the pre-4D floor; a query that bridges to no label goes straight to hybrid. Every explicit mode (`hybrid`, `exact`, `semantic`, `graph`, `auto`, `fusion`, `space4`) stays available.
-- **Lifecycle** — the 3D space remains the system of record; the 4D mirror is rebuilt from it on start and follows creates, label changes and removals in-process. `space_stats` reports the structural census (era purity, cluster sharing).
+- **Retrieval (`space4`)** — query text → label bridge (longest-first match against the account's label vocabulary; ASCII labels match as whole words, with a number or a regular inflection allowed after a long one — `python3`, `databases` — so `digital` does not reach `git` nor `email` `ai`) → the slice valid at `as_of` → era-proximal seeds → personalized PageRank over the vertex-sharing graph → blend `0.6·ppr + 0.4·seed`. Only label seeds are hits: diffusion re-ranks what the labels picked out and never promotes an off-label cell. The ranking is one function (`domain::space4_search`) that the backend and the benchmark harness share. The **account default** ranks by space4 and lets hybrid fill only the tail, so recall never drops below the pre-4D floor; a query that bridges to no label goes straight to hybrid. The explicit modes `hybrid`, `exact`, `semantic` and `space4` stay available.
+- **Lifecycle** — the 3D space remains the system of record; the 4D mirror is rebuilt from it on start and follows creates, label changes and removals in-process.
 
 Evidence: the S1 verdict on the [Benchmarks](benchmarks.md) page — multi-seed time-anchored nDCG and a comparison by three blind LLM judges on real queries.
 
-## Neural Architecture
+## Memory Dynamics
 
-Epicode implements a complete neuroscience-inspired architecture mapping brain regions to computational modules. All mechanisms below are in production (v2.7.0, November 2026).
+### Pattern Separation (Dentate Gyrus)
 
-### Hippocampus: Memory Core
+`engine/sparse_code.rs`: deterministic random projection (SplitMix64 weights, zero storage) to 256 dimensions, then Winner-Take-All top-16 bitmap. This separates paraphrases (rejected) from true duplicates (accepted) in the write-time dedup gate — preventing same-topic statements from being incorrectly superseded.
 
-**CA3 Auto-associative Memory (PPR)** — The Personalized PageRank equation `rank = 0.15·seed + 0.85·M·rank` is mathematically identical to the Successor Representation (Stachenfeld et al. 2017), which describes how hippocampal place cells encode predictive relationships. Graph-mode search uses this for associative recall. Directed traversal respects relation type: symmetric relations (SimilarTo, Contradicts) flow both ways; directional relations (Precedes, Contains) only forward — giving temporal mass a "what comes next" successor semantics.
+### Category-aware Supersede
 
-**Dentate Gyrus (Pattern Separation)** — `engine/sparse_code.rs`: deterministic random projection (SplitMix64 weights, zero storage) to 256 dimensions, then Winner-Take-All top-16 bitmap (6.25% sparsity, matching biological DG). This separates paraphrases (cosine 0.94, rejected) from true duplicates (cosine 0.999, accepted) in the Mem0 dedup gate — preventing same-topic statements from being incorrectly superseded.
+`engine/governor.rs`: a new memory supersedes an old one only above a similarity threshold that depends on the memory class — 0.92 for knowledge, 0.985 for dialogue, where consecutive turns are naturally near-identical. A single threshold once collapsed a LongMemEval pilot's 628 writes down to 86.
 
-**Entorhinal Cortex (Grid Codes)** — `engine/spectral.rs`: top-32 eigenvectors of the knowledge graph transition matrix, computed via power iteration with Gram-Schmidt deflation. Different eigenvalues correspond to different spatial resolution scales, directly analogous to grid cell firing at multiple scales. Spectral retrieval reconstructs approximate PPR for ANY seed without BFS — the entire graph is covered, not just the 3-hop neighborhood.
+### Recall-Gated Strengthening
 
-**Subiculum (Systems Consolidation)** — Dream Phase 4.5 (`corticalization`): clusters ≥4 tetrahedra are summarized into knowledge cards and sedimented into the Library layer. This is the sleep consolidation analog: hippocampal memories replay during sleep and consolidate into neocortex. Theme knowledge survives even if individual member memories are later quarantined.
+Every retrieval hit feeds `access_count` and `last_reviewed_ts`, which in turn feed the derived importance curve: memories that are recalled are strengthened; unused memories decay.
 
-**Free Association (memory_wander)** — `engine/wander.rs`: a clue-driven greedy random walk over the knowledge graph. Where `memory_recall` is query-driven fan-out retrieval (one seed explodes into a ranked list), wander follows **one** locally-most-interesting edge per step and emits an explainable associative chain A→B→C→… — every hop records the edge type, strength, and a reason. Four depth tiers: shallow (3 hops, τ0.1 — "what immediately comes to mind"), medium (8 hops), deep (16 hops, cross-domain), free (agent-chosen steps up to 64). Sampling is softmax over edge strength × strategy weight at a temperature that scales with depth — the divergence knob, isomorphic to LLM sampling. Strategies define "interesting": `novel` prefers cold low-access memories (surprise), `temporal` walks Precedes timelines forward (successor semantics), `contradict` walks Contradicts tension, `era` prefers hops that move exactly one log₂ time band (Δw≈±1, w computed from payload timestamps — walking the geological strata of a topic; the zero-4D-dependency port of the hyperspace EraJump finding). Traversal reuses the directed relation view of PPR (symmetric relations bidirectional, directional relations forward-only), forbids immediate backtracking, allows a single loop-relapse, and reports `dead_end` / `loop_closed` / `max_steps` as the stopping cause. When a region exhausts, **era-jumps** first (same-topic memory exactly one time band away, no graph edge required — edge type `EraJump`, budget 2 under the era strategy) and then **spectral far-jumps** project the current node onto the SR grid codes and teleport the chain to a distant unvisited region (edge type `FarJump`, budget shallow 0 / medium 1 / deep 2 / free 2, cap 4) — association never starves as long as the budget lasts. Dream Phase 4.6 (**associative replay**) closes the loop: each cycle, up to 2 high-salience seeds are deterministically wandered along their strongest edges (3 hops, τ0) and the walked edges are reinforced — the hippocampal sleep-replay analog, Hebbian consolidation of associative pathways that were used while awake.
+### Competitive Reinforcement
 
-### Synaptic Plasticity
-
-**Recall-Gated Strengthening** — Every retrieval hit feeds `access_count` and `last_reviewed_ts`, which in turn feed the derived importance curve. This matches selective consolidation theory (Lindsey & Litwin-Kumar 2024, eLife): memories that are recalled are strengthened; unused memories decay. The flush cycle (every 10 ticks) also feeds mass, giving retrieved memories physical weight that resists spatial eviction.
-
-**Competitive Reinforcement** — When an edge is reinforced, sibling edges sharing the same endpoint are competitively decayed (×0.99). Winning "trunk roads" steal weight from idle neighbors. Combined with uniform decay (×0.9995/cycle) and degree-cap LRU eviction (weakest edge replaced by stronger newcomer at 50 edges/node), the knowledge graph implements use-it-or-lose-it dynamics.
+When an edge is reinforced, sibling edges sharing the same endpoint are competitively decayed. Winning "trunk roads" steal weight from idle neighbors, so the knowledge graph implements use-it-or-lose-it dynamics.
 
 ### Forgetting Curve
 
@@ -130,16 +115,18 @@ Epicode implements a complete neuroscience-inspired architecture mapping brain r
 R(t) = (base + ln(access_count)·0.3) · 0.98^(days_since_last_review)
 ```
 
-- `base` changes only on semantic events (creation grading, cold-review KEEP, supersede, quarantine)
+- `base` changes only on semantic events (creation grading, supersede, quarantine)
 - Review (retrieval) resets the decay cadence — the spacing effect
-- Access history amplifies stability via logarithmic bonus
-- Floor deadlock fixed: quarantine eligibility checks the derived value (unclamped); retrieval scoring clamps to the constitutional floor (0.3) — "demote without retrieval-removal"
+- Access history amplifies stability via the logarithmic bonus
+- Lifecycle checks read the derived value (unclamped); retrieval scoring clamps to the constitutional floor (0.3) — "demote without retrieval-removal"
 
-### Constitutional Law
+### Importance Floor
 
-**Importance Floor (0.3)** — All live-memory automatic demotion paths respect a floor of 0.3. "Memories can be demoted, but not removed from retrieval." Explicit forgetting (user action, TTL expiry) is the only path below the floor (to 0.01).
+All automatic demotion paths of live memories respect a floor of 0.3. "Memories can be demoted, but not removed from retrieval." Explicit forgetting (user action, TTL expiry) is the only path below the floor (to 0.01), and it always sets a `valid_to`.
 
-**Memory Sanctity** — No hard deletion. Superseded memories are demoted and tombstoned; quarantined memories are labeled and demoted. The archive table (`tetrahedrons_archive`) preserves rows that leave the main table.
+### No Automatic Hard Deletion
+
+Maintenance paths only demote and tombstone: superseded memories keep their row with a `valid_to`, quarantined memories are labelled and demoted, and rows that leave the memory space through maintenance are preserved in `tetrahedrons_archive` rather than hard-deleted. Only an explicit delete (`DELETE /v1/memories/:id`, MCP `memory` operation `delete`) removes a memory from the space, the knowledge graph and the search index, and it refuses enforced rules and identity anchors.
 
 ### CJK Entity Extraction
 
@@ -162,7 +149,7 @@ Epicode uses a hybrid concurrency model combining Rust's ownership system with a
 
 Core domain structures use interior mutability via `RwLock`:
 
-- **Space** — the 3D tetrahedron container.
+- **Space** — the tetrahedron container.
 - **Cylinder** — the central hollow cylinder hub.
 - **KnowledgeGraph** — the relationship graph.
 
@@ -184,21 +171,18 @@ Engine subsystems communicate asynchronously through a `broadcast::EventBus`:
 
 Long-running and periodic work is executed via `tokio::task`:
 
-- The scheduler loop sequences pulse, fission, dream, eviction, and persistence maintenance.
-- Cloud startup atomically claims one scheduler loop per user, and `SchedulerCenter` rejects duplicate loop starts. Scheduler cycles use single-flight admission; full cognitive cycles run on the blocking pool, and if a cycle outlives its interval, later ticks are skipped rather than queued.
-- Self-driving selects `Explore` signals before applying its three-signal cycle limit, leaving other pending signal types available to external consumers.
-- The async loop remains available for events and shutdown while a full cognitive cycle is running.
+- The scheduler loop sequences fission, merge, the consolidation cycle, quarantine, and persistence.
+- Cloud startup atomically claims one scheduler loop per user, and `SchedulerCenter` rejects duplicate loop starts. Scheduler cycles use single-flight admission; a consolidation cycle runs on the blocking pool, and if a cycle outlives its interval, later ticks are skipped rather than queued.
+- The async loop remains available for events and shutdown while a consolidation cycle is running.
 - CPU-intensive work (ONNX embedding inference) runs on dedicated threads to avoid blocking the async executor.
 
-**Embedding budget.** One embedding covers the first 768 tokens of a text. That is the whole 2,000-character cap for English prose (about 730 tokens), so nothing changes for typical text; it only binds where a character carries more than English does — 2,000 Chinese characters are about 1,470 tokens, and 10% of the library's paper chunks exceed the cap in their first 2,000 characters. bge-m3 costs about 3–5 ms per token on a four-vCPU server: a full-length text takes 2–4 s, a short query 0.1–0.3 s. Batch embedding (library fill, batch-ingest prewarm) therefore runs in windows bounded by padded tokens — never more than one full-length text per `session.run` — so a search never waits behind a background batch for longer than one long text's own inference. Vectors stored before v2.15.6 for texts longer than 768 tokens were computed from the longer prefix and are kept as they are.
+**Embedding budget.** One embedding covers the first 768 tokens of a text. That is the whole 2,000-character cap for English prose (about 730 tokens), so nothing changes for typical text; it only binds where a character carries more than English does — 2,000 Chinese characters are about 1,470 tokens. bge-m3 costs about 3–5 ms per token on a four-vCPU server: a full-length text takes 2–4 s, a short query 0.1–0.3 s. Batch embedding (batch-ingest prewarm) therefore runs in windows bounded by padded tokens — never more than one full-length text per `session.run` — so a search never waits behind a background batch for longer than one long text's own inference. Vectors stored before v2.15.6 for texts longer than 768 tokens were computed from the longer prefix and are kept as they are.
 
-### Graph and Library Persistence
+### Graph Persistence
 
 Each user's knowledge graph is stored with that user's memory database. Incremental edge changes are coalesced by directed edge and relation type, then saved transactionally with the current concept snapshot. Bulk relation decay uses a full graph snapshot so changed strengths are not lost when no edge is removed.
 
-Concept snapshots persist the full unique tetra membership; `member_count` is derived from that set. Older databases did not persist membership IDs, so startup rebuilds their derived prototypes from stored tetra labels when those memories load successfully. This may regenerate concept labels/IDs, but does not alter memory records or relations. Older standalone graph snapshots cannot be repaired until a full tetra-label snapshot is supplied, so their unknown counts are preserved rather than silently undercounted.
-
-The Cloud L1 library database is stored as `library.db` in the configured data directory. Its shared HNSW graph is persisted as a snapshot in the library's own metadata table (connections and entry point only; the vectors stay with the chunks), and startup loads that snapshot and inserts only the chunks added since it was written. A full rebuild from persisted chunk embeddings happens only when no snapshot exists or it is unusable, and the result is saved immediately. Cloud startup fails if the persistent library cannot be opened; it does not accept writes into a volatile in-memory substitute.
+Concept snapshots persist the full unique tetra membership; `member_count` is derived from that set. Older databases did not persist membership IDs, so startup rebuilds their derived prototypes from stored tetra labels when those memories load successfully. This may regenerate concept labels/IDs, but does not alter memory records or relations.
 
 ## Related Documentation
 
@@ -208,17 +192,13 @@ The Cloud L1 library database is stored as `library.db` in the configured data d
 - [Development Guide](development.md) — Local setup, testing, debugging.
 - [Deployment Guide](deployment.md) — Production deployment, TLS, monitoring.
 
-## Legacy Compatibility
+## Legacy Naming
 
-Epicode was previously named Tetramem. The following legacy artifacts are preserved for backward compatibility and will be removed in a future major release (2.0):
+Epicode was previously named Tetramem. The old names are kept where renaming would break deployments:
 
 | Artifact | Location | Status |
 |----------|----------|--------|
-| `tetramem.db` database filename | `backend/src/engine/storage.rs` | Renamed to `epicode.db` in v2.0; migration script provided at release |
-| `TETRAMEM_*` environment variable prefix | Multiple `env_var()` helpers | Accepted as fallback; `EPICODE_*` preferred |
-| `tetramem-sdk` package name | README deprecation notice only | Already renamed to `epicode-sdk` |
-
-**Migration path (planned for v2.0)**:
-1. Backend auto-detects `tetramem.db` and renames to `epicode.db` on startup
-2. `TETRAMEM_*` env vars emit deprecation warning, still accepted
-3. v2.1 removes `TETRAMEM_*` fallback entirely
+| `tetramem.db` database filename | `backend/src/engine/storage.rs` | Kept; every deployment's data directory already uses it |
+| `TETRAMEM_*` environment variable prefix | `backend/src` | `EPICODE_ADMIN_KEY`, `EPICODE_MASTER_KEY` and `EPICODE_LISTEN_ADDR` are read first and the `TETRAMEM_*` names stay as fallbacks; older settings keep their `TETRAMEM_*` names |
+| `tm-` API key prefix | issued keys | Kept |
+| `tetramem-sdk` package name | README deprecation notice only | Renamed to `epicode-sdk` |

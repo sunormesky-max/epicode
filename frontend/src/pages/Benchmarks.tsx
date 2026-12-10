@@ -5,7 +5,7 @@ import { getPublicStats } from '@/lib/api';
 import { useI18nContext } from '@/i18n/useI18n';
 import { useChartTheme } from '@/lib/chartTheme';
 import {
-  Zap, Database, Brain, GitBranch,
+  Zap, Database, Brain,
   Activity, Server, Cpu
 } from 'lucide-react';
 import {
@@ -18,11 +18,8 @@ const BENCHMARK_DATA = {
     { op: 'memory_create', p50: 5.1, p95: 83.0, p99: 83.0 },
     { op: 'memory_search', p50: 11.7, p95: 36.2, p99: 36.2 },
     { op: 'memory_recall', p50: 9.9, p95: 28.8, p99: 28.8 },
-    { op: 'skill_execute', p50: 23.8, p95: 33.6, p99: 33.6 },
-    { op: 'skill_feedback', p50: 1.7, p95: 23.6, p99: 23.6 },
     { op: 'feedback_submit', p50: 0.8, p95: 1.0, p99: 1.0 },
     { op: 'knowledge_relations', p50: 0.7, p95: 0.8, p99: 0.8 },
-    { op: 'context_observe', p50: 59.6, p95: 59.6, p99: 59.6 },
   ],
   throughput: [
     { memories: 100, qps: 220, latency_p50: 5 },
@@ -70,11 +67,10 @@ const SMRP_STRUCT = [
 const SMRP_CREATE = { layer: 'instinct', is_seed: false, has_port: false, vertices_shared: 4, relations_formed: 17, latency: 282 };
 
 // ── 2026-08-19 新增实测基准(生产本机回环, 引擎内延迟; 脚本可复现) ──
-// 检索模式对比: 5查询×4模式×3次 (NEW — 四模式首次同台对比)
+// 检索模式对比: 5查询×3模式×3次 (graph 模式已于 v3.0 移除, 其行一并撤下)
 const MODE_BENCH_0819 = [
   { mode: 'exact', p50: 22.9, avg_results: 5.6 },
   { mode: 'semantic', p50: 7.5, avg_results: 10 },
-  { mode: 'graph', p50: 32.8, avg_results: 10 },
   { mode: 'hybrid', p50: 55.1, avg_results: 10 },
 ];
 // 知识图谱健康 (kg_quality, 2026-08-19) — KG质量首次作为基准项
@@ -89,6 +85,7 @@ const KG_HEALTH_0819 = [
 // SMRP 复测(2026-08-19 本机回环) vs 旧测(2026-06-19 公网) — 同工具两时点对照
 // ── 外部评测: LongMemEval-S oracle 全量500题(2026-08-19/20 实测, 沙盒空间9754记忆) ──
 // 指标: 检索证据命中率 hit@10 loose(答案文本含于top10) — 非LLM判分准确率, 与厂商公开数字不可直接比
+// graph+PPR 作为独立检索模式已于 v3.0 移除(图扩散并入默认 4D 检索); 以下为移除前的历史实测
 const LME_OVERALL = [
   { mode: 'hybrid', score: 56.4 },
   { mode: 'semantic', score: 62.0 },
@@ -210,7 +207,7 @@ export default function Benchmarks() {
   const TOOLTIP_CURSOR = { fill: chart.cursor, stroke: chart.grid };
   // 用 <Cell> 逐柱着色的图没有系列色,条目文字回落为默认灰;统一用 tooltip 文字色保证可读
   const CELL_ITEM_STYLE = { fontSize: '11px', color: chart.tooltip.color };
-  const [pubStats, setPubStats] = useState<{ total_memories: number; total_skills: number; total_users: number; total_mcp_tools?: number; total_mcp_operations?: number } | null>(null);
+  const [pubStats, setPubStats] = useState<{ total_memories: number; total_users: number; total_mcp_tools?: number; total_mcp_operations?: number } | null>(null);
 
   useEffect(() => {
     getPublicStats().then(d => setPubStats(d)).catch(() => {});
@@ -260,9 +257,8 @@ export default function Benchmarks() {
           </div>
 
           {pubStats && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-12">
               <MetricCard icon={Brain} label={t('bench.metric.globalMemories')} value={pubStats.total_memories.toLocaleString()} unit={t('bench.metric.unitRecords')} color="#8b7ec8" />
-              <MetricCard icon={GitBranch} label={t('bench.metric.skills')} value={String(pubStats.total_skills)} unit={t('bench.metric.unitItems')} color="#3ecfae" />
               <MetricCard icon={Activity} label={t('bench.metric.activeUsers')} value={String(pubStats.total_users)} unit={t('bench.metric.unitPeople')} color="#3ecfae" />
               <MetricCard icon={Zap} label={t('bench.metric.mcpTools' as never)} value={String(pubStats.total_mcp_operations ?? pubStats.total_mcp_tools ?? '—')} unit={t('bench.metric.unitItems')} color="#8b7ec8" />
             </div>
@@ -276,7 +272,7 @@ export default function Benchmarks() {
               <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>检索模式对比</h3>
               <span className="text-xs px-2 py-0.5 rounded-md" style={{ background: 'rgba(var(--accent-cyan-rgb), 0.12)', color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>2026-08-19 实测</span>
             </div>
-            <p className="text-xs mb-4" style={{ color: 'var(--text-tertiary)' }}>生产引擎本机回环 · 5 查询 × 4 模式 × 3 次 · semantic(纯向量)最快, hybrid(BM25+向量双路)最慢 — 模式选择即性能选择</p>
+            <p className="text-xs mb-4" style={{ color: 'var(--text-tertiary)' }}>生产引擎本机回环 · 5 查询 × 3 模式 × 3 次 · semantic(纯向量)最快, hybrid(BM25+向量双路)最慢 — 模式选择即性能选择</p>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={MODE_BENCH_0819}>
@@ -285,7 +281,7 @@ export default function Benchmarks() {
                   <YAxis tick={{ fontSize: 10, fill: chart.axis }} axisLine={false} tickLine={false} unit="ms" />
                   <Tooltip cursor={TOOLTIP_CURSOR} contentStyle={CUSTOM_TOOLTIP_STYLE} itemStyle={CELL_ITEM_STYLE} />
                   <Bar dataKey="p50" radius={[4,4,0,0]} name="p50 (ms)">
-                    {MODE_BENCH_0819.map((_, i) => <Cell key={i} fill={[MODE.exact, MODE.semantic, MODE.graph, MODE.hybrid][i]} />)}
+                    {MODE_BENCH_0819.map((_, i) => <Cell key={i} fill={[MODE.exact, MODE.semantic, MODE.hybrid][i]} />)}
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -382,11 +378,11 @@ export default function Benchmarks() {
                     <Legend wrapperStyle={{ fontSize: '11px', color: chart.axis }} />
                     <Bar dataKey="hybrid" fill={MODE.hybrid} radius={[3,3,0,0]} name="hybrid" />
                     <Bar dataKey="semantic" fill={MODE.semantic} radius={[3,3,0,0]} name="semantic" />
-                    <Bar dataKey="ppr" fill={MODE.graph} radius={[3,3,0,0]} name="graph+PPR" />
+                    <Bar dataKey="ppr" fill={MODE.graph} radius={[3,3,0,0]} name="graph+PPR (已移除)" />
                   </BarChart>
                 </ResponsiveContainer>
                 <p className="text-xs mt-2" style={{ color: 'var(--text-tertiary)' }}>
-                  PPR 扩散在 multi-session(+10.5pt)/temporal(+8.3pt)最强; 知识更新类纯向量占优。评测闭环: 发现调和缺陷→修复→10%→65.6%
+                  PPR 扩散在 multi-session(+10.5pt)/temporal(+8.3pt)最强; 知识更新类纯向量占优。评测闭环: 发现调和缺陷→修复→10%→65.6%。graph+PPR 独立模式已于 v3.0 移除, 图扩散并入默认 4D 检索
                 </p>
                 <div className="mt-2 p-2.5 rounded-lg" style={{ background: 'rgba(163,230,53,0.05)' }}>
                   <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>single-session-preference 类:</span>{' '}
@@ -630,13 +626,13 @@ export default function Benchmarks() {
               <span className="text-xs" style={{ color: 'var(--accent-purple)', fontFamily: 'var(--font-mono)', letterSpacing: '0.14em' }}>{t('bench.base.badge' as never)}</span>
             </div>
             {/* 层2·基线证据: 数字从 BENCHMARK_DATA 派生(单一事实源), 与上图同源 — 曾手抄第二份致两处漂移风险 */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {(['memory_create', 'memory_search', 'skill_execute', 'feedback_submit'] as const).map((op, i) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {(['memory_create', 'memory_search', 'feedback_submit'] as const).map((op, i) => {
                 const m = {
                   label: `${op} p50`,
                   value: `${BENCHMARK_DATA.latency.find(d => d.op === op)?.p50 ?? '—'}ms`,
-                  descKey: (['bench.kpi.createDesc', 'bench.kpi.searchDesc', 'bench.kpi.skillDesc', 'bench.kpi.feedbackDesc'] as const)[i],
-                  color: (['#8b7ec8', '#3ecfae', '#3ecfae', '#8b7ec8'])[i],
+                  descKey: (['bench.kpi.createDesc', 'bench.kpi.searchDesc', 'bench.kpi.feedbackDesc'] as const)[i],
+                  color: (['#8b7ec8', '#3ecfae', '#8b7ec8'])[i],
                 };
                 return m;}).map(m => (
                 <div key={m.label} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: 'rgba(var(--overlay-rgb), 0.02)' }}>

@@ -32,8 +32,6 @@ const PAGES: PageDef[] = [
   { path: '/guide', key: 'nav.quickStart', kw: 'guide quick start onboarding tutorial api key 快速上手 入门 教程 接入' },
   { path: '/docs', key: 'nav.docs', kw: 'docs api reference rest endpoint 文档 接口 参考 端点' },
   { path: '/smrp', label: { zh: 'SMRP 协议', en: 'SMRP Protocol' }, kw: 'smrp structured memory response protocol envelope 响应协议 信封' },
-  { path: '/l0', label: { zh: 'L0 协议', en: 'L0 Protocol' }, kw: 'l0 drive signal active inference grounding 主动推理 意志 驱动' },
-  { path: '/community', key: 'nav.community', kw: 'community skills marketplace share 社区 技能 市场 共享' },
   { path: '/benchmarks', key: 'nav.benchmarks', kw: 'benchmarks performance latency qps recall mrr 基准 性能 延迟 召回' },
   { path: '/themes', label: { zh: '主题中心', en: 'Theme Center' }, kw: 'themes theme dark light accent colour color 主题 深色 浅色 配色 强调色' },
   { path: '/register', key: 'nav.getStarted', kw: 'register sign up create account free 注册 开始使用 免费' },

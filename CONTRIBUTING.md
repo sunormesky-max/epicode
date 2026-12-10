@@ -42,9 +42,9 @@ npm run build
 # Terminal 1 — backend Cloud mode
 cd backend
 cargo build --release
-export EPICODE_API_KEY="$(openssl rand -base64 32)"
-export DEEPSEEK_API_KEY="your-deepseek-key"
-./target/release/epicode --cloud
+export EPICODE_ADMIN_KEY="$(openssl rand -base64 32)"
+export LLM_API_KEY="your-llm-provider-key"
+./target/release/epicode-cloud
 
 # Terminal 2 — frontend dev server
 cd frontend

@@ -70,7 +70,7 @@ pub async fn create_subaccount(
         return r;
     }
     // 保留名大小写不敏感拒绝(审计三轮高优): Sunorme 可绕过大小写敏感的
-    // 重名检查, 而 is_privileged_id 比较小写 — 子账户将获得库审批特权
+    // 重名检查, 而 is_privileged_id 比较小写 — 子账户将获得保留名对应的特权
     if epicode::engine::user_manager::UserManager::is_reserved_id(&req.user_id) {
         return forbidden("subaccount_create", "this username is reserved");
     }
@@ -144,7 +144,7 @@ pub async fn create_subaccount(
                     "user_id": info.user_id,
                     "api_key": info.api_key,
                     "role": info.role.as_str(),
-                    "message": "Sub-account created. The agent must confirm its identity on first connection. Identity is permanent and cannot be changed.",
+                    "message": "Sub-account created.",
                 }),
             )),
         ),

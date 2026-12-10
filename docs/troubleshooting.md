@@ -29,7 +29,15 @@ Make sure your reverse proxy or ingress sends:
 
 `deploy/nginx.conf` and `deploy/kubernetes/epicode.yaml` already implement this layout.
 
-## `ask` or recall quality is degraded
+## The backend refuses to start: `admin key must be set`
+
+The cloud binary reads `EPICODE_ADMIN_KEY` first and `TETRAMEM_ADMIN_KEY` as a fallback; it exits if neither is set, and it also exits on a known placeholder such as `replace-me` or an empty value. Generate a real secret:
+
+```bash
+export EPICODE_ADMIN_KEY="$(openssl rand -base64 32)"
+```
+
+## Recall or classification quality is degraded
 
 Check these first:
 
@@ -41,7 +49,7 @@ Check these first:
 
 The backend logs `[VectorLayer] ONNX inference timeout (30s, …) — disabling ONNX for 300s` and answers with BM25 keyword search only until the cooldown expires. The tag after the timeout says which case it is:
 
-- `queued behind the session lock` — another inference held the model for more than 30 s. Before v2.15.6 the library fill embedded 16 texts of up to 2,000 characters in one run, which takes 30–60 s and crosses the watchdog whenever the CPU is busy or the chunks are dense. Since v2.15.6 inputs are cut at 768 tokens and each batch window costs at most one full-length text (2–4 s), so this tag points at a host that is an order of magnitude slower or busier than that.
+- `queued behind the session lock` — another inference held the model for more than 30 s. Before v2.15.6 a batch embedded up to 16 texts of up to 2,000 characters in one run, which takes 30–60 s and crosses the watchdog whenever the CPU is busy or the texts are dense. Since v2.15.6 inputs are cut at 768 tokens and each batch window costs at most one full-length text (2–4 s), so this tag points at a host that is an order of magnitude slower or busier than that.
 - `session lock free` — this inference itself did not return: the CPU is oversubscribed or onnxruntime is stuck. Check the load on the host; if it repeats right after a restart, move background work off the machine.
 
 ## Container starts but healthcheck fails
@@ -55,10 +63,6 @@ curl http://localhost:9111/health
 ```
 
 If you override `EPICODE_LISTEN_ADDR`, keep the healthcheck, ingress, and port mappings aligned.
-
-## Cache features do not use Redis
-
-That is expected unless `REDIS_URL` is set. Without it, Epicode still uses the in-process L1 cache.
 
 ## Swagger UI is missing
 

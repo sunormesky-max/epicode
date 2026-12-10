@@ -141,22 +141,13 @@ class TestMCPMemoryRecall:
                 mock_recall.assert_called_once_with("query", depth=3)
 
 
-class TestMCPMemoryAsk:
-    def test_memory_ask_tool_passes_depth(self, api_key):
-        with mock.patch.dict("os.environ", {"EPICODE_API_KEY": api_key}):
-            with mock.patch.object(
-                server.EpicodeClient, "ask", return_value={"answer": "yes"}
-            ) as mock_ask:
-                server.memory_ask("question", depth=2)
-                mock_ask.assert_called_once_with("question", depth=2)
-
-
 class TestMCPToolRegistration:
-    def test_at_least_five_tools_registered(self):
+    def test_memory_tools_registered(self):
         tools = asyncio.run(server.mcp.list_tools())
         tool_names = {t.name for t in tools}
-        required = {"health", "memory_create", "memory_search", "memory_recall", "memory_ask"}
+        required = {"health", "memory_create", "memory_search", "memory_recall"}
         assert required.issubset(tool_names), f"Missing tools: {required - tool_names}"
+        assert "memory_ask" not in tool_names
 
         search_tool = next(tool for tool in tools if tool.name == "memory_search")
         assert {"offset", "labels", "mode", "strict_filter"}.issubset(
@@ -165,39 +156,41 @@ class TestMCPToolRegistration:
         mode_ref = search_tool.inputSchema["properties"]["mode"]["anyOf"][0]["$ref"]
         mode_schema_name = mode_ref.rsplit("/", maxsplit=1)[-1]
         assert search_tool.inputSchema["$defs"][mode_schema_name]["enum"] == [
+            "default",
             "hybrid",
             "exact",
             "semantic",
-            "graph",
-            "auto",
-            "fusion",
+            "space4",
         ]
         assert search_tool.outputSchema["type"] == "object"
 
-    def test_memory_ask_returns_structured_smrp_and_legacy_text(self, api_key):
+    def test_memory_search_tool_passes_space4_mode(self, api_key):
+        with mock.patch.dict("os.environ", {"EPICODE_API_KEY": api_key}):
+            with mock.patch.object(
+                server.EpicodeClient, "search", return_value={"results": []}
+            ) as mock_search:
+                server.memory_search("query", mode="space4")
+                assert mock_search.call_args.kwargs["mode"] == "space4"
+
+    def test_memory_recall_returns_structured_smrp_and_legacy_text(self, api_key):
         envelope = {
             "protocol": {
                 "schema_version": "1.0",
-                "tool": "memory_ask",
+                "tool": "memory_recall",
                 "ok": True,
                 "error": None,
             },
-            "data": {
-                "question": "What happened?",
-                "answer": "A grounded answer.",
-                "memory_count": 1,
-                "memories": [{"id": 7, "labels": ["test"], "content": "Evidence", "relevance": 0.8}],
-            },
-            "status": {"identity": {"system": "Epicode"}, "space": {"memories": 1}},
+            "data": {"query": "What happened?", "seed_count": 1, "associated_count": 0, "tiers": {}},
+            "status": {"identity": {"name": "Ada"}, "space": {"memories": 1}},
         }
         with mock.patch.dict("os.environ", {"EPICODE_API_KEY": api_key}):
             with mock.patch.object(
-                server.EpicodeClient, "ask", return_value=envelope
-            ) as mock_ask:
+                server.EpicodeClient, "recall", return_value=envelope
+            ) as mock_recall:
                 content, structured = asyncio.run(
-                    server.mcp.call_tool("memory_ask", {"question": "What happened?"})
+                    server.mcp.call_tool("memory_recall", {"query": "What happened?"})
                 )
 
-        mock_ask.assert_called_once_with("What happened?", depth=None)
+        mock_recall.assert_called_once_with("What happened?", depth=None)
         assert structured == envelope
         assert json.loads(content[0].text) == envelope
