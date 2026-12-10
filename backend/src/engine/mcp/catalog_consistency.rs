@@ -1,3 +1,4 @@
+use super::registry::{ToolClass, TOOLS};
 use super::{CatalogProfile, McpHandler, FAMILIES};
 use std::collections::BTreeSet;
 
@@ -17,70 +18,80 @@ fn names(catalog: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-/// Quoted identifiers between `start` and the first `end` after it.
-fn quoted_between(src: &str, start: &str, end: &str) -> BTreeSet<String> {
-    let s = src
-        .find(start)
-        .unwrap_or_else(|| panic!("{start} not found"));
-    let e = s + src[s..]
-        .find(end)
-        .unwrap_or_else(|| panic!("{end} not found"));
-    src[s..e]
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .filter(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
-        .map(String::from)
-        .collect()
-}
-
+/// The table is the whole registry: `tools/list` is the table in order, every
+/// row sits in exactly one listed family, a family name never shadows a flat
+/// tool, and each row carries the permission and annotation class the gates
+/// read. Dispatch reads the same rows, so nothing can be listed but missing.
 #[test]
-fn registry_dispatch_permission_annotation_agree() {
-    // Refactor(modularize-engine): the registry now lives in sibling files;
-    // dispatch arms in dispatch.rs, permission/annotation maps in annotations.rs.
-    let src = include_str!("dispatch.rs");
-    let full = names(&McpHandler::tool_catalog());
-    let listed: BTreeSet<String> = full.iter().cloned().collect();
-    assert_eq!(listed.len(), full.len(), "duplicate tool names in catalog");
+fn the_table_is_the_whole_registry() {
+    let listed = names(&McpHandler::tool_catalog());
+    let table: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
+    assert_eq!(listed, table, "tools/list must be the table, in order");
+    let unique: BTreeSet<&str> = table.iter().copied().collect();
+    assert_eq!(
+        unique.len(),
+        table.len(),
+        "duplicate tool names in the table"
+    );
 
-    let dispatch: BTreeSet<String> = src
-        .lines()
-        .map(str::trim)
-        .filter(|l| l.starts_with('"') && l.contains("=> self.tool_"))
-        .filter_map(|l| l[1..].split('"').next().map(String::from))
-        .collect();
-    assert_eq!(listed, dispatch, "tools/list vs tools/call dispatch drift");
+    let family_names: BTreeSet<&str> = FAMILIES.iter().map(|f| f.name).collect();
+    assert_eq!(family_names.len(), FAMILIES.len(), "duplicate family names");
+    let mut covered: BTreeSet<&str> = BTreeSet::new();
+    for family in FAMILIES {
+        let mut ops = BTreeSet::new();
+        let mut rows = 0;
+        for t in family.tools() {
+            assert!(
+                !family_names.contains(t.name),
+                "family {} collides with the flat tool {}",
+                family.name,
+                t.name
+            );
+            assert!(covered.insert(t.name), "{} sits in two families", t.name);
+            assert!(
+                ops.insert(t.op),
+                "family {}: duplicate op {}",
+                family.name,
+                t.op
+            );
+            rows += 1;
+        }
+        assert!(rows > 0, "family {} has no tools", family.name);
+    }
+    let orphans: Vec<_> = table.iter().filter(|n| !covered.contains(**n)).collect();
+    assert!(
+        orphans.is_empty(),
+        "tools without a listed family: {orphans:?}"
+    );
 
-    for n in &listed {
-        assert!(
-            McpHandler::tool_permission(n).is_some(),
-            "{n}: listed but no permission (subaccounts get 403)"
+    for t in TOOLS {
+        let is_read_only = t.class == ToolClass::ReadOnly;
+        assert_eq!(
+            t.annotations()["readOnlyHint"].as_bool(),
+            Some(is_read_only),
+            "{}: readOnlyHint must follow its class",
+            t.name
         );
+        let is_destructive = t.class == ToolClass::Destructive;
+        assert_eq!(
+            t.annotations()["destructiveHint"].as_bool(),
+            Some(is_destructive),
+            "{}: destructiveHint must follow its class",
+            t.name
+        );
+        assert_eq!(
+            McpHandler::tool_permission(t.name),
+            Some(t.permission),
+            "{}: the role gate must read the row's permission",
+            t.name
+        );
+        // the selector key must stay free: no flat tool may take an `operation`
         assert!(
-            McpHandler::tool_annotation_class(n).is_some(),
-            "{n}: listed but no explicit annotation class"
+            t.input_schema()["properties"].get("operation").is_none(),
+            "{} takes an `operation` param, which the family selector reserves",
+            t.name
         );
     }
-    let perm = quoted_between(
-        include_str!("annotations.rs"),
-        "fn tool_permission(",
-        "_ => None",
-    );
-    let stale: Vec<_> = perm.difference(&listed).collect();
-    assert!(
-        stale.is_empty(),
-        "permission map names non-existent MCP tools: {stale:?}"
-    );
-    let ann = quoted_between(
-        include_str!("annotations.rs"),
-        "fn tool_annotation_class(",
-        "_ => return None",
-    );
-    let stale: Vec<_> = ann.difference(&listed).collect();
-    assert!(
-        stale.is_empty(),
-        "annotation map names non-existent MCP tools: {stale:?}"
-    );
 }
 
 #[test]
@@ -102,50 +113,6 @@ fn schemas_are_well_formed() {
                 );
             }
         }
-    }
-}
-
-/// The compact catalog is a pure re-indexing of the flat registry: every flat
-/// tool sits in exactly one family, family names never collide with flat
-/// names, and ops are unique inside a family.
-#[test]
-fn families_partition_the_registry() {
-    let full = names(&McpHandler::tool_catalog());
-    let family_names: BTreeSet<&str> = FAMILIES.iter().map(|f| f.name).collect();
-    assert_eq!(family_names.len(), FAMILIES.len(), "duplicate family names");
-    let mut covered: BTreeSet<&str> = BTreeSet::new();
-    for family in FAMILIES {
-        let mut ops = BTreeSet::new();
-        for (op, legacy) in family.ops {
-            assert!(
-                full.iter().any(|t| t == legacy),
-                "family {} op {op}: unknown tool {legacy}",
-                family.name
-            );
-            assert!(
-                !family_names.contains(legacy),
-                "family {} collides with the flat tool {legacy}",
-                family.name
-            );
-            assert!(covered.insert(legacy), "{legacy} sits in two families");
-            assert!(ops.insert(op), "family {}: duplicate op {op}", family.name);
-        }
-    }
-    let missing: Vec<_> = full
-        .iter()
-        .filter(|t| !covered.contains(t.as_str()))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "flat tools without a family: {missing:?}"
-    );
-    // the selector key must stay free: no flat tool may take an `operation`
-    for t in McpHandler::tool_catalog()["tools"].as_array().unwrap() {
-        assert!(
-            t["inputSchema"]["properties"].get("operation").is_none(),
-            "{} takes an `operation` param, which the family selector reserves",
-            t["name"]
-        );
     }
 }
 
@@ -212,7 +179,7 @@ fn advertised_catalog_matches_registry() {
             assert_eq!(
                 d[key], l[key],
                 "discovery.json {key} of {} drifted from tools/list — run \
-                     `cargo test --lib regenerate_discovery_manifest -- --ignored`",
+                 `cargo test --lib regenerate_discovery_manifest -- --ignored`",
                 l["name"]
             );
         }

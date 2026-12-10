@@ -106,61 +106,41 @@ fn frontend_api_calls_have_backend_routes() {
     );
 }
 
+/// MCP: every tool `tools/list` advertises must also dispatch. Called with
+/// empty arguments a dispatched tool answers with its own validation error or
+/// a result; a listed tool that is not dispatched answers "unknown tool".
 #[test]
 fn mcp_tools_list_matches_dispatch() {
-    // Refactor(modularize-engine): dispatch arms live in mcp/dispatch.rs, the
-    // advertised catalog in mcp/catalog.rs — same contract, two files now.
-    let src = read("backend/src/engine/mcp/dispatch.rs");
-    // dispatch分支: 行首 "name" => self.tool_xxx( — 仅工具方法(排除RPC方法)
-    let dispatch: BTreeSet<String> = src
-        .lines()
-        .filter_map(|l| {
-            let t = l.trim();
-            if !t.contains("=> self.tool_") {
-                return None;
-            }
-            t.strip_prefix('"')
-                .and_then(|r| r.split('"').next())
-                .filter(|n| !n.is_empty())
-                .map(String::from)
-        })
-        .collect();
-    // 声明体: tool_catalog() 单一事实源(拆分后独占 mcp/catalog.rs)
-    let catalog = read("backend/src/engine/mcp/catalog.rs");
-    let tl_start = catalog
-        .find("fn tool_catalog")
-        .expect("tool_catalog not found");
-    let tl_end = catalog[tl_start..]
-        .find(
-            "
-    fn ",
-        )
-        .map(|e| tl_start + e)
-        .unwrap_or(catalog.len());
-    let tl_body = &catalog[tl_start..tl_end];
-    let mut declared = BTreeSet::new();
-    let mut rest = tl_body;
-    while let Some(pos) = rest.find("\"name\": \"") {
-        let after = &rest[pos + 9..];
-        if let Some(close) = after.find('"') {
-            let name = &after[..close];
-            if !name.is_empty() {
-                declared.insert(name.to_string());
-            }
+    use epicode::engine::mcp::McpHandler;
+    let dir = std::env::temp_dir().join(format!("epicode-dispatch-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let handler = McpHandler::new(std::sync::Arc::new(epicode::engine::Engine::with_data_dir(
+        dir.clone(),
+    )));
+    let mut checked = 0;
+    let mut undispatched = Vec::new();
+    for tool in McpHandler::tool_catalog()["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let request = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": name, "arguments": {} }
+        });
+        let response: serde_json::Value =
+            serde_json::from_str(&handler.process_json(&request.to_string())).unwrap();
+        let unknown = response["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("unknown tool"));
+        if unknown {
+            undispatched.push(name.to_string());
         }
-        rest = &after[1.min(after.len())..];
+        checked += 1;
     }
+    drop(handler);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(checked >= 30, "tools/list extraction broke ({checked})");
     assert!(
-        !dispatch.is_empty() && !declared.is_empty(),
-        "dispatch={} declared={}",
-        dispatch.len(),
-        declared.len()
-    );
-    let undeclared: Vec<_> = dispatch.difference(&declared).collect();
-    let unimplemented: Vec<_> = declared.difference(&dispatch).collect();
-    assert!(
-        undeclared.is_empty() && unimplemented.is_empty(),
-        "MCP工具清单不一致 — dispatch有未声明: {undeclared:?}, 声明无dispatch: {unimplemented:?}"
+        undispatched.is_empty(),
+        "listed but not dispatched: {undispatched:?}"
     );
 }
 

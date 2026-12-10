@@ -213,7 +213,7 @@ fn mcp_tools_list() {
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names.len(),
-        FAMILIES.iter().map(|f| f.ops.len()).sum::<usize>(),
+        FAMILIES.iter().map(|f| f.tools().count()).sum::<usize>(),
         "the flat registry is exactly the tools behind the families"
     );
     for tool in [
@@ -322,7 +322,10 @@ fn mcp_tools_list_is_the_family_catalog_by_default() {
     // every op is spelled out with the params its flat tool takes
     let memory = tools.iter().find(|t| t["name"] == "memory").unwrap();
     let op = &memory["inputSchema"]["properties"]["operation"];
-    assert_eq!(op["enum"].as_array().unwrap().len(), FAMILIES[0].ops.len());
+    assert_eq!(
+        op["enum"].as_array().unwrap().len(),
+        FAMILIES[0].ops().len()
+    );
     let op_text = op["description"].as_str().unwrap();
     let search_line = op_text
         .lines()
