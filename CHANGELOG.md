@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0](https://github.com/sunormesky-max/epicode/compare/v2.15.9...v3.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* cut the library, the skills, L0 and the self-management loops ([#462](https://github.com/sunormesky-max/epicode/issues/462))
+
+### Features
+
+* cut the library, the skills, L0 and the self-management loops ([#462](https://github.com/sunormesky-max/epicode/issues/462)) ([59d9428](https://github.com/sunormesky-max/epicode/commit/59d94287d54903edcb56637c3b40f9a1ac895a91))
+
 ## [2.15.9](https://github.com/sunormesky-max/epicode/compare/v2.15.8...v2.15.9) (2026-12-07)
 
 
