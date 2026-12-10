@@ -13,7 +13,7 @@ description = "S1 shadow integration binary: mirrors production memory traffic i
 # rusqlite reads production SQLite; the crypto set mirrors backend versions
 # to decrypt the per-user AES-GCM `labels` column in place (read-only).
 [dependencies]
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 aes-gcm = "0.10"
 hmac = "0.12"
 sha2 = "0.10"
