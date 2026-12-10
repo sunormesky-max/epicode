@@ -10,7 +10,9 @@ Production showed that only the core was used: the memory tools (write, search, 
 - [x] Keep the knowledge graph; remove the graph/auto/fusion search modes (4D ranking is the account default, hybrid fills the tail).
 - [x] Identity is a name: set or change it at any time, nothing is gated on it.
 - [x] 7 MCP tools over 30 operations; flat tool names stay callable.
+- [x] One table for the MCP tools: a tool is one row, and the catalog, its family, dispatch, the permission and the annotations all read that row.
 - [x] Drop the unused Redis service from the deployment assets and make the backend read the documented `EPICODE_*` variable names.
+- [x] Move the research code out of the main branch, into a separate private repository: the S1 shadow engine (`hyperspace-shadow`) and the July open-source modules (`legacy/`). What they proved is already in the 4D channel.
 
 ## Spatial Memory Algorithm Research (completed November 2026)
 
@@ -38,7 +40,7 @@ All items from the seven-dimension deep research roadmap landed in production (v
 
 ## Long term (6+ months)
 
-- [~] Distributed deployment support with replicated state. (in progress: cluster module with consistent hashing + gossip)
+- [ ] Distributed deployment support with replicated state. (the uncompiled cluster draft left with the legacy archive; this starts over if it is picked up)
 - [ ] Web-based model management and embedding fine-tuning UI.
 - [ ] Migration path from v1 to future storage formats.
 

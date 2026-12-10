@@ -99,12 +99,13 @@ pub struct McpHandler {
     catalog_profile: CatalogProfile,
 }
 
-mod annotations;
 mod catalog;
 mod dispatch;
 mod handlers;
+mod registry;
 
-pub use catalog::{CatalogProfile, Family, FAMILIES};
+pub use catalog::CatalogProfile;
+pub use registry::{Family, FAMILIES};
 
 #[cfg(test)]
 mod tests;
@@ -112,8 +113,8 @@ mod tests;
 mod recall_self_tests;
 
 /// Catalog consistency contract: what Epicode ADVERTISES (tools/list, discovery
-/// manifest, public tool count, marketing copy) must equal what it can actually
-/// DO (dispatch arms, permission gate, annotations, handler params).
+/// manifest, public tool count, marketing copy) must equal the tool table —
+/// the same rows that dispatch, the permission gate and the annotations read.
 #[cfg(test)]
 mod catalog_consistency;
 

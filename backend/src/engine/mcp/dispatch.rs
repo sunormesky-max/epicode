@@ -165,15 +165,16 @@ impl McpHandler {
             Err(msg) => return self.error(id, -32602, &msg),
         };
         let name = name.as_str();
+        let row = super::registry::tool(name);
 
-        // Subaccount role gate: an unmapped tool is denied until it is explicitly
-        // classified above. Owners and local handlers have no role gate.
+        // Subaccount role gate: a tool outside the table is denied until it is
+        // registered there. Owners and local handlers have no role gate.
         if let Some(role) = self.role_gate {
-            let allowed = Self::tool_permission(name).is_some_and(|perm| {
+            let allowed = row.is_some_and(|t| {
                 if let Some(custom) = &self.custom_permissions {
-                    custom.iter().any(|n| n == perm.as_str())
+                    custom.iter().any(|n| n == t.permission.as_str())
                 } else {
-                    role.can(perm)
+                    role.can(t.permission)
                 }
             });
             if !allowed {
@@ -193,39 +194,10 @@ impl McpHandler {
             }
         }
 
-        let result = match name {
-            "memory_create" => self.tool_memory_create(&args),
-            "memory_search" => self.tool_memory_search(&args),
-            "memory_recall" => self.tool_memory_recall(&args),
-            "memory_get" => self.tool_memory_get(&args),
-            "memory_list" => self.tool_memory_list(&args),
-            "memory_update" => self.tool_memory_update(&args),
-            "memory_delete" => self.tool_memory_delete(&args),
-            "ctx_load" => self.tool_ctx_load(&args),
-            "ctx_save" => self.tool_ctx_save(&args),
-            "pattern_learn" => self.tool_pattern_learn(&args),
-            "pattern_recall" => self.tool_pattern_recall(&args),
-            "decision_record" => self.tool_decision_record(&args),
-            "bug_memory" => self.tool_bug_memory(&args),
-            "session_summary" => self.tool_session_summary(&args),
-            "space_stats" => self.tool_space_stats(),
-            "knowledge_relations" => self.tool_knowledge_relations(&args),
-            "concepts" => self.tool_concepts(),
-            "context_observe" => self.tool_context_observe(&args),
-            "identity_confirm" => self.tool_identity_confirm(&args),
-            "feedback_submit" => self.tool_feedback_submit(&args),
-            "enforced_rules" => self.tool_enforced_rules(&args),
-            "project_list" => self.tool_project_list(),
-            "embedding_diagnostic" => self.tool_embedding_diagnostic(),
-            "embedding_migrate" => self.tool_embedding_migrate(),
-            "kg_quality" => self.tool_kg_quality(&args),
-            "memory_export" => self.tool_memory_export(&args),
-            "session_list" => self.tool_session_list(&args),
-            "memory_restore" => self.tool_memory_restore(&args),
-            "memory_improve" => self.tool_memory_improve(&args),
-            "memory_forget" => self.tool_memory_forget(&args),
-            _ => return self.error(id, -32601, &format!("unknown tool: {}", name)),
+        let Some(row) = row else {
+            return self.error(id, -32601, &format!("unknown tool: {}", name));
         };
+        let result = row.call(self, &args);
 
         let is_error = result["protocol"]["ok"].as_bool() == Some(false);
         let text = match serde_json::to_string(&result) {
