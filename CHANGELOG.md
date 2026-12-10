@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1](https://github.com/sunormesky-max/epicode/compare/v3.0.0...v3.0.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **hnsw:** choose the extra start points of a search so every process agrees ([#466](https://github.com/sunormesky-max/epicode/issues/466)) ([05fa13d](https://github.com/sunormesky-max/epicode/commit/05fa13dc6b96fd1b8acec2eb8f4b565c4d07b58e)), closes [#451](https://github.com/sunormesky-max/epicode/issues/451)
+
 ## [3.0.0](https://github.com/sunormesky-max/epicode/compare/v2.15.9...v3.0.0) (2026-12-10)
 
 
