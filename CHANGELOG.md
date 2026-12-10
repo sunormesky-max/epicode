@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * cut the library, the skills, L0 and the self-management loops ([#462](https://github.com/sunormesky-max/epicode/issues/462)) ([59d9428](https://github.com/sunormesky-max/epicode/commit/59d94287d54903edcb56637c3b40f9a1ac895a91))
 
+### Upgrade notes
+
+3.0.0 is the pruning release. What stays is the memory core — remember, search, recall, decay and promotion by use — and the maintenance loop that keeps the store healthy. The features built around it are gone.
+
+* **MCP.** `tools/list` advertises 7 tools covering 30 operations (memory, identity, context, pattern, workspace, space, system); flat tool names stay callable, and `EPICODE_MCP_CATALOG=full` restores the flat listing. The `library`, `skill`, `task`, `action`, `drive` and `worker` tools are gone, and so is `memory_ask`. `/.well-known/mcp/discovery.json` lists what remains.
+* **REST.** 53 routes instead of 97. Gone: `/v1/library/*`, `/v1/drive/*`, `/v1/skills/*`, `/v1/archive/*`, `/v1/runtime/*`, `/v1/stream*`, `/v1/docs*`, `/v1/ask`, the knowledge cards, the persona import and export, the identity steps, and the LLM-driven self-management routes (`/v1/consciousness/think`, `/v1/wander`, `/v1/digest`).
+* **Search modes.** `graph`, `auto` and `fusion` are gone; a retired or unknown mode name resolves to `hybrid`. A request without a mode returns what it returned before.
+* **Background work.** No LLM call runs in the background any more and `ENABLE_COGNITIVE` no longer selects a different loop. An empty search no longer writes a `[knowledge-gap]` memory.
+* **Environment.** The backend also reads `EPICODE_ADMIN_KEY`, `EPICODE_MASTER_KEY` and `EPICODE_LISTEN_ADDR`, the names `deploy/` had been setting; the `TETRAMEM_*` names keep working.
+* **Packages.** The release archive and the Docker image no longer contain the single-user `epicode` binary.
+* **Data.** Existing databases are not modified: the tables of the removed features stay as they are, so 2.15.9 can be put back. Stop the librarian service where it runs, since `/v1/library/ingest` is gone; its `library.db` file is neither read nor deleted.
+* **Dependencies.** rand 0.9, rusqlite 0.43 (the bundled SQLite stays at 3.54.1) and ureq 3. No request changes on the wire.
+
 ## [2.15.9](https://github.com/sunormesky-max/epicode/compare/v2.15.8...v2.15.9) (2026-12-07)
 
 
