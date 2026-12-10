@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::tetra::MemoryPayload;
 use crate::engine::Engine;
 
 pub const MAX_MCP_REQUEST_BYTES: usize = 1024 * 1024;
@@ -87,7 +86,6 @@ pub struct QuotaContext {
 
 pub struct McpHandler {
     engine: Arc<Engine>,
-    pub_skills: Option<Arc<super::skills::SkillEngine>>,
     /// 配额上下文:None 时跳过配额检查(本地 MCP / mcp_server 二进制)。
     quota: Option<QuotaContext>,
     /// A01(审计#134): 子账户角色门 — None=主账户/本地全权; Some(role)时
@@ -111,9 +109,6 @@ pub use catalog::{CatalogProfile, Family, FAMILIES};
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-mod input_validation_tests;
-
 mod recall_self_tests;
 
 /// Catalog consistency contract: what Epicode ADVERTISES (tools/list, discovery
@@ -125,21 +120,10 @@ mod catalog_consistency;
 #[cfg(test)]
 mod recall_outcome_log_mcp_tests;
 
-#[cfg(test)]
-mod ask_assoc_tests;
-/// Manual-rot guard: executor-facing manuals may only reference tools, tool
-/// parameters and HTTP endpoints that exist today, the canonical manual must
-/// cover the whole catalog, carry the build version, and be what the handshake
-/// serves. Historical documents (with the "Historical document" banner) are
-/// exempt; everything an executor is pointed at is not.
-#[cfg(test)]
-mod manual_rot;
-
 impl McpHandler {
     pub fn new(engine: Arc<Engine>) -> Self {
         Self {
             engine,
-            pub_skills: None,
             quota: None,
             role_gate: None,
             custom_permissions: None,
@@ -175,28 +159,6 @@ impl McpHandler {
     /// 错误信封（SMRP §4.1：失败也走信封，ok=false）。
     fn smrp_err(&self, tool: &str, code: i64, msg: &str) -> serde_json::Value {
         super::smrp::envelope_err(&self.engine, tool, code, msg)
-    }
-
-    /// 409 Conflict helper that also appends an `http_409` outcome_event (design-draft §b).
-    fn smrp_conflict(&self, tool: &str, msg: &str) -> serde_json::Value {
-        self.log_outcome_event(
-            "http_409",
-            None,
-            &[],
-            &[],
-            &[],
-            &serde_json::json!({"tool": tool, "msg": msg}),
-        );
-        self.smrp_err(tool, 409, msg)
-    }
-
-    /// Route 409 through `smrp_conflict` (outcome log); other codes stay as plain errors.
-    fn smrp_err_or_conflict(&self, tool: &str, code: i64, msg: &str) -> serde_json::Value {
-        if code == 409 {
-            self.smrp_conflict(tool, msg)
-        } else {
-            self.smrp_err(tool, code, msg)
-        }
     }
 
     fn sha256_hex(text: &str) -> String {
@@ -264,10 +226,6 @@ impl McpHandler {
             return;
         }
         let (returned, sources) = Self::extract_returned_and_sources(data);
-        let task_id = self
-            .engine
-            .storage
-            .get_active_task_for_user(&self.engine.user_id);
         // S1 基准埋点(#369): 明文查询(锚词解析需要)仅在 env 显式开启时落库
         let query_text = if super::spike_flags::env_flag("EPICODE_QUERY_TEXT_LOG") {
             Some(query)
@@ -276,7 +234,7 @@ impl McpHandler {
         };
         let rec = super::storage::RecallLogRecord {
             user_id: &self.engine.user_id,
-            task_id: task_id.as_deref(),
+            task_id: None,
             tool,
             query_hash: &Self::sha256_hex(query),
             query_text,
@@ -299,7 +257,6 @@ impl McpHandler {
     fn log_outcome_event(
         &self,
         kind: &str,
-        task_id: Option<&str>,
         recall_ids: &[String],
         surfaced: &[u64],
         adopted: &[u64],
@@ -311,128 +268,13 @@ impl McpHandler {
         if let Err(e) = self.engine.storage.log_outcome(
             &self.engine.user_id,
             kind,
-            task_id,
+            None,
             recall_ids,
             surfaced,
             adopted,
             payload,
         ) {
             tracing::warn!("[outcome_event] log_outcome({}) failed: {}", kind, e);
-        }
-    }
-
-    /// Strict param check for action/worker tools: unknown top-level keys are a
-    /// 400 (schema error) so typos like `evidence` / `worker` never silently
-    /// change semantics or consume requeue budget.
-    fn reject_unknown_args(
-        &self,
-        tool: &str,
-        args: &serde_json::Value,
-        allowed: &[&str],
-    ) -> Option<serde_json::Value> {
-        let obj = match args {
-            serde_json::Value::Null => return None,
-            serde_json::Value::Object(o) => o,
-            _ => {
-                return Some(self.smrp_err(
-                    tool,
-                    400,
-                    "invalid params: arguments must be an object",
-                ))
-            }
-        };
-        let mut unknown: Vec<&str> = obj
-            .keys()
-            .map(|k| k.as_str())
-            .filter(|k| !allowed.contains(k))
-            .collect();
-        if unknown.is_empty() {
-            return None;
-        }
-        unknown.sort_unstable();
-        Some(self.smrp_err(
-            tool,
-            400,
-            &format!(
-                "invalid params: unknown field(s) {} (allowed: {})",
-                unknown.join(", "),
-                allowed.join(", ")
-            ),
-        ))
-    }
-
-    /// Resolve the worker label: `claimed_by`, with `worker_id` accepted as an
-    /// alias. Both present and different → 400. Neither → engine user.
-    fn resolve_worker_label(
-        &self,
-        tool: &str,
-        args: &serde_json::Value,
-    ) -> Result<String, serde_json::Value> {
-        let pick = |k: &str| -> Result<Option<String>, serde_json::Value> {
-            match args.get(k) {
-                None | Some(serde_json::Value::Null) => Ok(None),
-                Some(serde_json::Value::String(s)) => {
-                    let t = s.trim();
-                    Ok(if t.is_empty() {
-                        None
-                    } else {
-                        Some(t.to_string())
-                    })
-                }
-                Some(_) => {
-                    Err(self.smrp_err(tool, 400, &format!("invalid params: {k} must be a string")))
-                }
-            }
-        };
-        let cb = pick("claimed_by")?;
-        let wid = pick("worker_id")?;
-        match (cb, wid) {
-            (Some(a), Some(b)) if a != b => Err(self.smrp_err(
-                tool,
-                400,
-                "invalid params: claimed_by and worker_id disagree (worker_id is an alias of claimed_by)",
-            )),
-            (Some(a), _) | (None, Some(a)) => Ok(a),
-            (None, None) => Ok(self.engine.user_id.clone()),
-        }
-    }
-
-    /// Parse an optional array-of-strings param. Non-array / non-string items → 400.
-    /// `allow_scalar`: a bare string is accepted as a single-item list.
-    fn parse_str_list(
-        &self,
-        tool: &str,
-        args: &serde_json::Value,
-        key: &str,
-        allow_scalar: bool,
-    ) -> Result<Vec<String>, serde_json::Value> {
-        match args.get(key) {
-            None | Some(serde_json::Value::Null) => Ok(Vec::new()),
-            Some(serde_json::Value::String(s)) if allow_scalar => {
-                let t = s.trim();
-                Ok(if t.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![t.to_string()]
-                })
-            }
-            Some(serde_json::Value::Array(a)) => a
-                .iter()
-                .map(|x| {
-                    x.as_str().map(|s| s.to_string()).ok_or_else(|| {
-                        self.smrp_err(
-                            tool,
-                            400,
-                            &format!("invalid params: {key} items must be strings"),
-                        )
-                    })
-                })
-                .collect(),
-            Some(_) => Err(self.smrp_err(
-                tool,
-                400,
-                &format!("invalid params: {key} must be an array of strings"),
-            )),
         }
     }
 
@@ -597,110 +439,6 @@ impl McpHandler {
         Some(f)
     }
 
-    fn build_action_items(
-        &self,
-        sched: &super::scheduler::SchedulerCenter,
-    ) -> Vec<serde_json::Value> {
-        let mut items: Vec<serde_json::Value> = Vec::new();
-        let now_ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-
-        let sessions = sched.api_list_by_labels(&["session-summary"], 10);
-        for (_, p) in sessions.iter().take(3) {
-            if let Some(pos) = p.content.find("next_steps") {
-                let start = pos + 11;
-                if let Some(slice) = p.content.get(start..) {
-                    let end = slice.find('\n').unwrap_or(slice.len());
-                    let next = truncate_str(&slice[..end], 150).trim();
-                    if !next.is_empty() && next.len() > 5 {
-                        let age_days = (now_ts - p.timestamp) / 86400;
-                        items.push(serde_json::json!({
-                            "type": "incomplete_task",
-                            "detail": truncate_str(next, 120),
-                            "age_days": age_days,
-                            "source_memory_id": p.content_hash,
-                        }));
-                    }
-                }
-            }
-        }
-
-        let all = sched.api_load_context(50);
-        let mut potential_dupes: Vec<(String, String, u64, u64)> = Vec::new();
-        for i in 0..all.len() {
-            for j in (i + 1)..all.len().min(i + 10) {
-                let (_, s1, c1, l1) = &all[i];
-                let (_, s2, c2, l2) = &all[j];
-                if *s1 > 1.5 && *s2 > 1.5 {
-                    let overlap_labels: Vec<_> = l1.iter().filter(|l| l2.contains(l)).collect();
-                    if overlap_labels.len() >= 2 && (c1.len() > 30 || c2.len() > 30) {
-                        let sim = super::intake::MemoryIntake::text_similarity(c1, c2);
-                        if sim > 0.55 {
-                            potential_dupes.push((
-                                c1.chars().take(60).collect(),
-                                c2.chars().take(60).collect(),
-                                0,
-                                0,
-                            ));
-                            if potential_dupes.len() >= 3 {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            if potential_dupes.len() >= 3 {
-                break;
-            }
-        }
-        for (a, b, _, _) in &potential_dupes {
-            items.push(serde_json::json!({
-                "type": "potential_duplicate",
-                "detail": format!("Two memories may overlap: '{}' vs '{}'", a, b),
-            }));
-        }
-
-        let low_imp_stale: Vec<_> = all
-            .iter()
-            .filter(|(_, s, c, _)| *s < 0.5 && c.len() > 20)
-            .take(2)
-            .collect();
-        for (_, _, content, _) in low_imp_stale {
-            items.push(serde_json::json!({
-                "type": "low_relevance",
-                "detail": format!("Low-relevance memory may need cleanup: '{}'", truncate_str(content, 80)),
-            }));
-        }
-
-        let outdated = sched.api_list_by_labels(&["outdated"], 5);
-        if !outdated.is_empty() {
-            items.push(serde_json::json!({
-                "type": "outdated_memories",
-                "detail": format!("{} memories marked outdated, consider cleanup or restore", outdated.len()),
-                "count": outdated.len(),
-            }));
-        }
-
-        items.truncate(5);
-        items
-    }
-
-    pub fn with_pub_skills(
-        engine: Arc<Engine>,
-        pub_skills: Arc<super::skills::SkillEngine>,
-    ) -> Self {
-        Self {
-            engine,
-            pub_skills: Some(pub_skills),
-            quota: None,
-            role_gate: None,
-            custom_permissions: None,
-            catalog_profile: CatalogProfile::from_env(),
-        }
-    }
-
     /// List the flat registry instead of the family catalog.
     pub fn with_catalog_profile(mut self, profile: CatalogProfile) -> Self {
         self.catalog_profile = profile;
@@ -755,40 +493,6 @@ impl McpHandler {
             },
         }
     }
-
-    /// zod严格客户端友好: 递归移除值为null的对象字段(缺席比null类型更兼容)
-    fn strip_null_fields(v: &mut serde_json::Value) {
-        match v {
-            serde_json::Value::Object(m) => {
-                m.retain(|_, val| !val.is_null());
-                for val in m.values_mut() {
-                    Self::strip_null_fields(val);
-                }
-            }
-            serde_json::Value::Array(a) => {
-                for val in a.iter_mut() {
-                    Self::strip_null_fields(val);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn smrp_ok_nn(&self, tool: &str, mut data: serde_json::Value) -> serde_json::Value {
-        Self::strip_null_fields(&mut data);
-        self.smrp_ok(tool, data)
-    }
-
-    /// P22 对时协议: 现实时间权威源 — 服务端物理时区时间, 每次交互下发
-    fn server_now_json() -> serde_json::Value {
-        let now = chrono::Utc::now();
-        let beijing = now + chrono::Duration::hours(8);
-        serde_json::json!({
-            "epoch_ms": now.timestamp_millis(),
-            "iso": beijing.format("%Y-%m-%dT%H:%M:%S%.3f+08:00").to_string(),
-            "human": beijing.format("%H:%M:%S").to_string() + " CST(UTC+8, 服务器权威)",
-        })
-    }
 }
 
 fn strip_html(s: &str) -> String {
@@ -826,34 +530,6 @@ fn sanitize_label(s: &str) -> String {
         .collect()
 }
 
-fn regex_captures(name: &str) -> String {
-    if let Some(start) = name.find('(') {
-        if let Some(end) = name.find(')') {
-            if start < end {
-                let eng = &name[start + 1..end];
-                let slug: String = eng
-                    .to_lowercase()
-                    .replace(&[':', '/', '\\', ' '][..], "-")
-                    .chars()
-                    .map(|c| {
-                        if c.is_alphanumeric() || c == '-' {
-                            c
-                        } else {
-                            '-'
-                        }
-                    })
-                    .collect();
-                return slug
-                    .split('-')
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("-");
-            }
-        }
-    }
-    String::new()
-}
-
 fn serialize_mcp_response(response: McpResponse, request_id: Option<serde_json::Value>) -> String {
     match serde_json::to_string(&response) {
         Ok(serialized) if serialized.len() <= MAX_MCP_RESPONSE_BYTES => serialized,
@@ -879,29 +555,4 @@ fn serialize_mcp_response(response: McpResponse, request_id: Option<serde_json::
             .to_string()
         }
     }
-}
-
-#[cfg(test)]
-type TransitionHook = Box<dyn Fn()>;
-
-#[cfg(test)]
-thread_local! {
-    /// Test seam: runs between outcome-memory write and frontier transition in
-    /// action_complete, to make the cancel/stop race deterministic.
-    static BEFORE_COMPLETE_TRANSITION: std::cell::RefCell<Option<TransitionHook>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-pub(crate) fn set_before_complete_transition_hook(h: Option<TransitionHook>) {
-    BEFORE_COMPLETE_TRANSITION.with(|c| *c.borrow_mut() = h);
-}
-
-#[cfg(test)]
-fn run_before_complete_transition_hook() {
-    BEFORE_COMPLETE_TRANSITION.with(|c| {
-        if let Some(f) = c.borrow().as_ref() {
-            f();
-        }
-    });
 }

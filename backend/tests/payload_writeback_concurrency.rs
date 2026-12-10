@@ -21,10 +21,11 @@ fn rand_id() -> u64 {
 }
 
 fn seed(e: &Engine, n: usize) -> Vec<u64> {
+    // labels are given, so seed through the plain create path (no intake pass)
     (0..n)
         .map(|i| {
-            e.gateway()
-                .create_memory(
+            e.scheduler()
+                .api_remember_with_labels(
                     &format!("seed memory {i} about topic{i} with details{i} kappa{i}"),
                     if i % 3 == 0 {
                         vec![format!("t{i}"), "quarantine".to_string()]
@@ -33,7 +34,7 @@ fn seed(e: &Engine, n: usize) -> Vec<u64> {
                     },
                 )
                 .unwrap()
-                .id
+                .0
         })
         .collect()
 }

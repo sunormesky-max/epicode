@@ -51,9 +51,6 @@ pub struct SearchEngineState {
     df_cache: Mutex<Option<DfCache>>,
     /// Document tokens are reused only within the searchable-memory revision.
     doc_token_cache: Mutex<DocTokenCache>,
-    /// P3-2 SR 谱网格码索引(与 HNSW 同步重建)。
-    /// PPR BFS 只覆盖 3 跳/2000 节点, 谱检索覆盖全图——补全远距离关联。
-    pub spectral: RwLock<Option<super::spectral::SpectralIndex>>,
 }
 
 struct DfCache {
@@ -89,7 +86,6 @@ impl SearchEngineState {
             access_counts: Mutex::new(HashMap::new()),
             df_cache: Mutex::new(None),
             doc_token_cache: Mutex::new(DocTokenCache::default()),
-            spectral: RwLock::new(None),
         }
     }
 
@@ -252,13 +248,6 @@ pub enum SearchMode {
     Exact,
     /// 纯向量(关 BM25), 适合概念相似性查询
     Semantic,
-    /// Hybrid seed retrieval + knowledge-graph PPR expansion.
-    Graph,
-    /// D2.2 模式路由器: 按查询形态自动选 semantic 或 graph+PPR
-    Auto,
-    /// D2.2b RRF融合: semantic+graph双跑, 排序倒数融合(Reciprocal Rank Fusion, k=60)
-    /// 规则路由失败(55.0%)后的正确答案——不预测类型, 直接取两模式之长
-    Fusion,
     /// S4 M6 (#398): 4D 几何检索——文本→标签桥 → as_of 切片 → era 邻近种子
     /// → 空间 PPR(顶点共享图) → 融合。需要 space4_enabled 为 mirror 或 live;
     /// 未开启时退回 Hybrid, 标签桥为空时返回空(显式模式的纯语义)。
@@ -267,14 +256,11 @@ pub enum SearchMode {
 }
 
 impl SearchMode {
-    /// 从字符串解析(用于 MCP / REST 参数)
+    /// 从字符串解析(用于 MCP / REST 参数)。未知的 mode 名按 Hybrid 处理。
     pub fn from_str_lossy(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "exact" => SearchMode::Exact,
             "semantic" => SearchMode::Semantic,
-            "graph" => SearchMode::Graph,
-            "auto" => SearchMode::Auto,
-            "fusion" => SearchMode::Fusion,
             "space4" => SearchMode::Space4,
             "default" => SearchMode::Default,
             _ => SearchMode::Hybrid,
@@ -381,51 +367,6 @@ fn ascii_label_in_query(low: &str, lab: &str) -> bool {
     let sibilant =
         needle.ends_with(['s', 'x', 'z']) || needle.ends_with("ch") || needle.ends_with("sh");
     sibilant && label_heads_word(low, &needle, &["es"], false)
-}
-
-/// D2.2: 查询是否需要图扩散(时序推理/跨会话聚合特征)
-/// 启发式线索表 — 由 LongMemEval 分类别成绩背书
-fn query_needs_diffusion(query: &str) -> bool {
-    const TEMPORAL_CUES: &[&str] = &[
-        "first",
-        "before",
-        "after",
-        "when did",
-        "when was",
-        "how many days",
-        "how long",
-        "used to",
-        "previously",
-        "no longer",
-        "switched",
-        "changed",
-        "moved to",
-        "最初",
-        "之前",
-        "之后",
-        "先",
-        "几月",
-        "哪年",
-        "什么时候",
-        "多久",
-        "换了",
-        "改了",
-    ];
-    const AGGREGATION_CUES: &[&str] = &[
-        "total",
-        "both",
-        "combined",
-        "all the",
-        "how many",
-        "in total",
-        "altogether",
-        "一共",
-        "总共",
-        "都",
-        "哪些",
-    ];
-    let q = query.to_lowercase();
-    TEMPORAL_CUES.iter().any(|c| q.contains(c)) || AGGREGATION_CUES.iter().any(|c| q.contains(c))
 }
 
 /// 每条搜索结果的命中来源(可解释性, Phase 1)
@@ -824,7 +765,7 @@ pub type ScoredWithMatch = (TetraId, f64, f64, MemoryPayload, MatchedBy);
 ///
 /// 路由:
 /// - Exact → search_exact() 纯 BM25, 不向量, 返回 matched_by
-/// - Hybrid → legacy hybrid search; Semantic/Graph/Auto/Fusion retain their source projections.
+/// - Hybrid → legacy hybrid search; Semantic/Space4 retain their source projections.
 ///
 /// gateway 层调用此函数; 老 search() 保留向后兼容(内部调本函数丢 matched_by)
 pub fn search_with_mode(
@@ -842,67 +783,6 @@ pub fn search_with_mode(
             Ok(scored)
         }
         SearchMode::Semantic => search_semantic(ctx, query, k, vector, filters),
-        SearchMode::Graph => search_graph(ctx, query, k, vector, filters),
-        // D2.2 模式路由器: 路由表由 LongMemEval 全量500题实测定义——
-        // 时序/聚合类查询 → graph+PPR(temporal 57.9/multi-session 57.9 优于 semantic 49.6/47.4),
-        // 其余(知识/事实类) → semantic(91.0/89.3/85.7 占优, 且 p50 52ms vs 254ms)
-        // D2.2b: RRF融合 — 双模式并行, score(d)=Σ 1/(60+rank_i), 无路由智能取两模式之长
-        SearchMode::Fusion => {
-            let sem = search_semantic(ctx, query, k, vector, filters)?;
-            let grp = search_graph(ctx, query, k, vector, filters)?;
-            let mut rrf: std::collections::HashMap<u64, (f64, usize, usize)> =
-                std::collections::HashMap::new();
-            let mut payloads: std::collections::HashMap<
-                u64,
-                (f64, crate::domain::tetra::MemoryPayload, Vec<&'static str>),
-            > = std::collections::HashMap::new();
-            for (rank, (id, _sim, mass, payload, src)) in sem.into_iter().enumerate() {
-                let e = rrf.entry(id).or_insert((0.0, rank, usize::MAX));
-                e.0 += 1.0 / (60.0 + rank as f64);
-                if rank < e.1 {
-                    e.1 = rank;
-                }
-                payloads.insert(id, (mass, payload, src.clone()));
-                if let Some(p) = payloads.get_mut(&id) {
-                    p.2 = src.clone();
-                }
-            }
-            for (rank, (id, _sim, mass, payload, src)) in grp.into_iter().enumerate() {
-                let e = rrf.entry(id).or_insert((0.0, usize::MAX, rank));
-                e.0 += 1.0 / (60.0 + rank as f64);
-                if rank < e.2 {
-                    e.2 = rank;
-                }
-                payloads.entry(id).or_insert((mass, payload, src.clone()));
-                if let Some(p) = payloads.get_mut(&id) {
-                    p.2.extend(src);
-                }
-            }
-            #[allow(clippy::type_complexity)] // 集成清偿: 类型别名重构另立
-            let mut fused: Vec<(
-                u64,
-                f64,
-                (f64, crate::domain::tetra::MemoryPayload, Vec<&'static str>),
-            )> = rrf
-                .into_iter()
-                .map(|(id, (score, _, _))| (id, score, payloads.remove(&id).unwrap()))
-                .collect();
-            fused.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            Ok(fused
-                .into_iter()
-                .take(k)
-                .map(|(id, score, (mass, payload, src))| (id, score, mass, payload, src))
-                .collect())
-        }
-        SearchMode::Auto => {
-            if query_needs_diffusion(query) {
-                tracing::debug!("[Search] auto-routed: graph+PPR (temporal/aggregation cues)");
-                search_graph(ctx, query, k, vector, filters)
-            } else {
-                tracing::debug!("[Search] auto-routed: semantic (fact/knowledge query)");
-                search_semantic(ctx, query, k, vector, filters)
-            }
-        }
         SearchMode::Hybrid => search_hybrid_scored(ctx, query, k, vector, filters),
         SearchMode::Default => search_account_default(ctx, query, k, vector, filters),
         SearchMode::Space4 => search_space4(ctx, query, k, filters),
@@ -1029,218 +909,6 @@ fn search_semantic(
     out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     out.truncate(k);
     Ok(out)
-}
-
-fn search_graph(
-    ctx: &SearchCtx,
-    query: &str,
-    k: usize,
-    vector: Option<&crate::engine::vector::VectorLayer>,
-    filters: Option<&SearchFilters>,
-) -> Result<Vec<ScoredWithMatch>, String> {
-    let seeds = search(ctx, query, k.max(16), vector, filters)?;
-
-    // ── D2.1: Personalized PageRank 海马式扩散激活(HippoRAG式) ──
-    // 曾为单跳邻居扩展: gsim=seed_sim×strength, 深层关联记忆永远够不到。
-    // PPR: rank = 0.15·seed + 0.85·M·rank, 受限BFS建邻接(3跳/2000节点封顶), 15次幂迭代
-    // 融合: final = 0.6·ppr_norm + 0.4·seed_norm (检索精度与扩散召回的平衡)
-    const PPR_RESTART: f64 = 0.15;
-    const PPR_ITER: usize = 15;
-    const PPR_FRONTIER: usize = 2000;
-
-    let seed_vec: Vec<(u64, f64)> = seeds.iter().take(16).map(|r| (r.0, r.1)).collect();
-    let seed_sum: f64 = seed_vec.iter().map(|r| r.1).sum();
-    if seed_sum <= 0.0 || ctx.knowledge.relation_count() == 0 {
-        // 无KG或零分种子: 退化为纯base检索
-        return Ok(seeds
-            .into_iter()
-            .take(k)
-            .map(|(id, sim, mass, payload)| (id, sim, mass, payload, vec!["hybrid"]))
-            .collect());
-    }
-    let mut seed_dist: HashMap<u64, f64> = HashMap::new();
-    for (id, s) in &seed_vec {
-        seed_dist.insert(*id, s / seed_sum);
-    }
-
-    // 1) 受限BFS建邻接(含过滤: 无效记忆不入图)
-    let mut adj: HashMap<u64, Vec<(u64, f64)>> = HashMap::new();
-    let mut frontier: Vec<u64> = seed_dist.keys().copied().collect();
-    let mut node_count = frontier.len();
-    for _hop in 0..3 {
-        let mut next_frontier: Vec<u64> = Vec::new();
-        for u in &frontier {
-            if adj.contains_key(u) {
-                continue;
-            }
-            let edges: Vec<(u64, f64)> = ctx
-                .knowledge
-                .query_relations_directed(*u)
-                .into_iter()
-                .filter(|(v, _, _)| passes_filters_id(ctx, *v, filters))
-                .map(|(v, _, w)| (v, w.max(0.05)))
-                .collect();
-            for (v, _) in &edges {
-                if !adj.contains_key(v) && node_count < PPR_FRONTIER {
-                    next_frontier.push(*v);
-                    node_count += 1;
-                }
-            }
-            adj.insert(*u, edges);
-        }
-        if next_frontier.is_empty() || node_count >= PPR_FRONTIER {
-            break;
-        }
-        frontier = next_frontier;
-    }
-    // 叶子节点的空邻接(幂迭代需要)
-    let leaf_targets: Vec<u64> = {
-        let mut v: Vec<u64> = Vec::new();
-        for edges in adj.values() {
-            for (t, _) in edges {
-                v.push(*t);
-            }
-        }
-        v
-    };
-    for t in leaf_targets {
-        adj.entry(t).or_default();
-    }
-
-    // 检索强化(记忆巩固/时间效性): 移至幂迭代后——只回报实际承载扩散质量的边
-    // (见下方 trunk-road 阈值), 死边/双向重复不再被强化。
-
-    // 2) 幂迭代
-    let mut rank: HashMap<u64, f64> = seed_dist.clone();
-    for _ in 0..PPR_ITER {
-        let mut next: HashMap<u64, f64> = HashMap::with_capacity(rank.len());
-        for (u, edges) in &adj {
-            let ru = *rank.get(u).unwrap_or(&0.0);
-            if ru <= 1e-12 || edges.is_empty() {
-                continue;
-            }
-            let wsum: f64 = edges.iter().map(|(_, w)| *w).sum();
-            if wsum <= 0.0 {
-                continue;
-            }
-            for (v, w) in edges {
-                *next.entry(*v).or_insert(0.0) += ru * w / wsum;
-            }
-        }
-        for v in next.values_mut() {
-            *v *= 1.0 - PPR_RESTART;
-        }
-        for (s, v) in &seed_dist {
-            *next.entry(*s).or_insert(0.0) += PPR_RESTART * v;
-        }
-        rank = next;
-    }
-
-    // 3) 融合与输出
-    let ppr_max = rank.values().cloned().fold(0.0_f64, f64::max).max(1e-9);
-
-    // 检索强化(记忆巩固/时间效性): 只强化本轮实际承载扩散质量的"主干道"——
-    // 两端 rank ≥ PPR_REINFORCE_MIN(相对 ppr_max 的 1%)才算走过; 去重防止 (u,v)/(v,u) 双计。
-    // BFS 建图扫到的全邻域边不再被强化, 避免邻域级富者愈富把衰减通道焊死。
-    {
-        const PPR_REINFORCE_MIN_FRAC: f64 = 0.01;
-        let min_rank = ppr_max * PPR_REINFORCE_MIN_FRAC;
-        let mut seen: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
-        let mut pairs: Vec<(u64, u64)> = Vec::new();
-        for (u, es) in &adj {
-            if rank.get(u).copied().unwrap_or(0.0) < min_rank {
-                continue;
-            }
-            for (v, _) in es {
-                if rank.get(v).copied().unwrap_or(0.0) < min_rank {
-                    continue;
-                }
-                if seen.insert((*u, *v)) {
-                    pairs.push((*u, *v));
-                }
-            }
-        }
-        if !pairs.is_empty() {
-            ctx.knowledge.reinforce_edges(&pairs);
-        }
-    }
-
-    let seed_max = seed_vec
-        .iter()
-        .map(|r| r.1)
-        .fold(0.0_f64, f64::max)
-        .max(1e-9);
-    let mut scored: Vec<(u64, f64, bool)> = Vec::new();
-    for (id, p) in &rank {
-        let s = seed_vec
-            .iter()
-            .find(|r| r.0 == *id)
-            .map(|r| r.1)
-            .unwrap_or(0.0);
-        scored.push((*id, 0.6 * (p / ppr_max) + 0.4 * (s / seed_max), s > 0.0));
-    }
-    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
-    let mut out: Vec<ScoredWithMatch> = Vec::new();
-
-    // P3-2 SR 谱网格码补全: PPR BFS 只覆盖 3 跳/2000 节点——远端同主题记忆
-    // 无法到达。谱检索从预计算特征基重建全图 PPR 近似, 补入 PPR 错过的节点。
-    // 谱-only 命中给 0.35 权重(有图论证据的 PPR 命中保持 0.6+ 权重优势)。
-    {
-        let spectral_idx = ctx.state.spectral.read();
-        if let Some(ref idx) = *spectral_idx {
-            if idx.is_ready(ctx.knowledge) {
-                let code = idx.project(&seed_vec);
-                let spectral_results = idx.retrieve(&code, k);
-                let in_ppr: std::collections::HashSet<u64> =
-                    scored.iter().map(|(id, _, _)| *id).collect();
-                let mut additions: Vec<(u64, f64, bool)> = Vec::new();
-                for (id, spec_score) in spectral_results {
-                    if !in_ppr.contains(&id)
-                        && passes_filters_id(ctx, id, filters)
-                        && spec_score > 0.15
-                    {
-                        additions.push((id, spec_score * 0.35, false));
-                    }
-                }
-                if !additions.is_empty() {
-                    tracing::debug!(
-                        "[Search] spectral grid-code: +{} remote nodes beyond PPR frontier",
-                        additions.len()
-                    );
-                    scored.extend(additions);
-                    scored
-                        .sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-                }
-            }
-        }
-    }
-
-    for (id, score, is_seed) in scored.into_iter().take(k) {
-        if let Some(t) = ctx.space.get_tetrahedron(id) {
-            // 可塑性回写: PPR 命中与 base 检索命中同权进入 access_counts 缓存,
-            // 由 scheduler::flush_access_counts 统一落盘并重置复习节拍(遗忘曲线)。
-            // 此前图模式 ~30% 检索流量绕过该回路, 扩散命中的记忆永不"被复习"。
-            if score > 0.25 {
-                *ctx.state.access_counts.lock().entry(id).or_insert(0) += 1;
-            }
-            let src: Vec<&str> = if is_seed {
-                vec!["hybrid", "kg-ppr"]
-            } else {
-                vec!["kg-ppr"]
-            };
-            out.push((id, score, t.mass, t.data, src));
-        }
-    }
-    Ok(out)
-}
-
-/// PPR辅助: 按id过滤(建图阶段剔除无效记忆, 防扩散污染)
-fn passes_filters_id(ctx: &SearchCtx, id: u64, filters: Option<&SearchFilters>) -> bool {
-    match ctx.space.get_tetrahedron(id) {
-        Some(t) => passes_filters(&t, filters),
-        None => false,
-    }
 }
 
 fn candidate_tetrahedrons(
@@ -2315,10 +1983,11 @@ mod search_mode_tests {
         assert_eq!(SearchMode::from_str_lossy("hybrid"), SearchMode::Hybrid);
         assert_eq!(SearchMode::from_str_lossy("exact"), SearchMode::Exact);
         assert_eq!(SearchMode::from_str_lossy("semantic"), SearchMode::Semantic);
-        assert_eq!(SearchMode::from_str_lossy("graph"), SearchMode::Graph);
-        assert_eq!(SearchMode::from_str_lossy("auto"), SearchMode::Auto);
-        assert_eq!(SearchMode::from_str_lossy("fusion"), SearchMode::Fusion);
         assert_eq!(SearchMode::from_str_lossy("space4"), SearchMode::Space4);
+        // Retired modes (graph / auto / fusion) fall back to hybrid.
+        assert_eq!(SearchMode::from_str_lossy("graph"), SearchMode::Hybrid);
+        assert_eq!(SearchMode::from_str_lossy("auto"), SearchMode::Hybrid);
+        assert_eq!(SearchMode::from_str_lossy("fusion"), SearchMode::Hybrid);
     }
 
     #[test]

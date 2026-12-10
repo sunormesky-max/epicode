@@ -176,15 +176,7 @@ export default function DashboardOverview() {
             <p style={{ ...HUD_VAL, marginTop: 6, fontFamily: 'var(--font-mono)', fontSize: 16, color: 'var(--accent-cyan-bright)' }}>
               {stats?.time_context?.now ?? '--:--:--'}
             </p>
-            {stats?.time_context?.active_task && (
-              <p style={{ ...HUD_VAL, marginTop: 3, fontSize: 10 }}>
-                Δ {Math.floor((stats.time_context.active_task.elapsed_s || 0) / 60)}m{(stats.time_context.active_task.elapsed_s || 0) % 60}s
-                {' '}/{' '}
-                {Math.floor((stats.time_context.active_task.budget_ms || 0) / 60000)}m
-              </p>
-            )}
             <p style={HUD_LABEL}><Activity size={10} style={{ verticalAlign: -1, marginRight: 6 }} />VITALS</p>
-            {/* energy 常驻侧轨遥测仪, 此处去重 */}
             <p style={{ ...HUD_VAL, marginTop: 8 }}>
               <Layers size={10} style={{ verticalAlign: -1, marginRight: 6 }} />
               <span style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600 }}>{stats?.clusters ?? 0}</span> clusters
@@ -217,7 +209,7 @@ export default function DashboardOverview() {
           <div style={isMobile ? { borderLeft: '2px solid var(--accent-purple)', paddingLeft: 12 } : { position: 'absolute', bottom: 10, left: 12 }}>
             <p style={HUD_LABEL}><User size={10} style={{ verticalAlign: -1, marginRight: 6 }} />IDENTITY</p>
             <p style={{ ...HUD_VAL, marginTop: 6 }}>
-              <span style={{ color: 'var(--text-primary)' }}>{stats?.identity?.confirmed ? stats.identity.name : t('dash.overview.not_configured')}</span>
+              <span style={{ color: 'var(--text-primary)' }}>{stats?.identity?.name ?? t('dash.overview.not_configured')}</span>
             </p>
             <p style={{ ...HUD_VAL, marginTop: 3 }}>
               <Shield size={10} style={{ verticalAlign: -1, marginRight: 6 }} />

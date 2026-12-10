@@ -3,7 +3,6 @@ import { Routes, Route, Navigate, useLocation } from 'react-router';
 import { I18nProvider } from '@/i18n/I18nContext';
 import PageBackground from '@/components/PageBackground';
 import AudioField from "./components/AudioField";
-import { CognitiveProvider } from '@/components/CognitiveContext';
 import { AUTH_CHANGE_EVENT, getUserId, isAuthenticated } from '@/lib/api';
 import { useI18nContext } from '@/i18n/useI18n';
 import { applyPageMeta } from '@/lib/page-meta';
@@ -14,20 +13,11 @@ const Register = lazy(() => import('@/pages/Register'));
 const DashboardOverview = lazy(() => import('@/pages/DashboardOverview'));
 const DashboardMemories = lazy(() => import('@/pages/DashboardMemories'));
 const DashboardGraph = lazy(() => import('@/pages/DashboardGraph'));
-const DashboardWander = lazy(() => import('@/pages/DashboardWander'));
-const DashboardSkills = lazy(() => import('@/pages/DashboardSkills'));
-const DashboardLibrary = lazy(() => import('@/pages/DashboardLibrary'));
-const DashboardArchive = lazy(() => import('@/pages/DashboardArchive'));
 const DashboardSubAccounts = lazy(() => import('@/pages/DashboardSubAccounts'));
-const DashboardCognitive = lazy(() => import('@/pages/DashboardCognitive'));
-const DashboardChat = lazy(() => import('@/pages/DashboardChat'));
-const DashboardObserve = lazy(() => import('@/pages/DashboardObserve'));
 const Docs = lazy(() => import('@/pages/Docs'));
 const Guide = lazy(() => import('@/pages/Guide'));
-const Community = lazy(() => import('@/pages/Community'));
 const Benchmarks = lazy(() => import('@/pages/Benchmarks'));
 const SmrpProtocol = lazy(() => import('@/pages/SmrpProtocol'));
-const L0Protocol = lazy(() => import('@/pages/L0Protocol'));
 const ThemeCenter = lazy(() => import('@/pages/ThemeCenter'));
 const DashboardPermissions = lazy(() => import('@/pages/DashboardPermissions'));
 
@@ -114,9 +104,8 @@ export default function App() {
   return (
     <ErrorBoundary>
       <I18nProvider>
-        <CognitiveProvider>
         <PageMetaSync />
-        {/* 全局统一背景: 所有页面共享一个NeuralNetworkBackground实例(含SSE绑定) */}
+        {/* 全局统一背景: 所有页面共享同一个背景实例 */}
         <PageBackground />
         <div className="relative z-10">
         <Suspense fallback={<Loading />}>
@@ -127,30 +116,20 @@ export default function App() {
             <Route path="/dashboard" element={<ProtectedRoute><DashboardOverview /></ProtectedRoute>} />
             <Route path="/dashboard/memories" element={<ProtectedRoute><DashboardMemories /></ProtectedRoute>} />
             <Route path="/dashboard/graph" element={<ProtectedRoute><DashboardGraph /></ProtectedRoute>} />
-          <Route path="/dashboard/wander" element={<ProtectedRoute><DashboardWander /></ProtectedRoute>} />
-            <Route path="/dashboard/skills" element={<ProtectedRoute><DashboardSkills /></ProtectedRoute>} />
-            <Route path="/dashboard/library" element={<ProtectedRoute><DashboardLibrary /></ProtectedRoute>} />
-            <Route path="/dashboard/archive" element={<ProtectedRoute><DashboardArchive /></ProtectedRoute>} />
-            <Route path="/dashboard/cognitive" element={<ProtectedRoute><DashboardCognitive /></ProtectedRoute>} />
-            <Route path="/dashboard/chat" element={<ProtectedRoute><DashboardChat /></ProtectedRoute>} />
-            <Route path="/dashboard/observe" element={<ProtectedRoute><DashboardObserve /></ProtectedRoute>} />
             <Route path="/dashboard/accounts" element={<ProtectedRoute><DashboardSubAccounts /></ProtectedRoute>} />
             <Route path="/docs" element={<Docs />} />
             <Route path="/guide" element={<Guide />} />
-            <Route path="/community" element={<Community />} />
             <Route path="/benchmarks" element={<Benchmarks />} />
             <Route path="/themes" element={<ThemeCenter />} />
             <Route path="/dashboard/themes" element={<ProtectedRoute><ThemeCenter /></ProtectedRoute>} />
             <Route path="/dashboard/permissions" element={<ProtectedRoute><DashboardPermissions /></ProtectedRoute>} />
             <Route path="/smrp" element={<SmrpProtocol />} />
-            <Route path="/l0" element={<L0Protocol />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
         </div>
         {/* 固定定位的声音开关放在内容之后:Tab 顺序先到"跳到内容"再到页面,视觉位置不变 */}
         <AudioField />
-        </CognitiveProvider>
       </I18nProvider>
     </ErrorBoundary>
   );

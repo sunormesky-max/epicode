@@ -6,9 +6,7 @@ use std::sync::Arc;
 use epicode::engine::mcp::{read_mcp_line, McpHandler};
 use epicode::engine::user_manager::UserInfo;
 
-use super::mcp_endpoint::{
-    guard_mcp_request, persona_readiness_response, start_cognitive_loop_if_needed,
-};
+use super::mcp_endpoint::{persona_readiness_response, start_maintenance_loop_if_needed};
 use super::state::CloudState;
 
 pub fn run_tcp_server(
@@ -174,19 +172,6 @@ fn handle_tcp_connection(stream: std::net::TcpStream, state: &CloudState, peer: 
                 state.user_mgr.touch(user_id);
             }
             let current_handler = tcp_handler_for_user(handler.engine(), state, user);
-            let request = serde_json::from_str::<serde_json::Value>(trimmed).ok();
-            if let (Some(user_id), Some(request)) = (authenticated_user.as_deref(), request) {
-                let engine = current_handler.engine();
-                if let Some(rejection) = guard_mcp_request(state, user_id, &engine, &request) {
-                    if writeln!(writer, "{}", rejection.response).is_err() {
-                        break;
-                    }
-                    if writer.flush().is_err() {
-                        break;
-                    }
-                    continue;
-                }
-            }
             let t = std::time::Instant::now();
             let response = current_handler.process_json(trimmed);
             if t.elapsed().as_millis() > 100 {
@@ -257,7 +242,7 @@ pub fn tcp_try_authenticate(
                 }
             })?;
 
-        start_cognitive_loop_if_needed(state, &user_info.user_id, engine.clone());
+        start_maintenance_loop_if_needed(state, &user_info.user_id, engine.clone());
         let handler = tcp_handler_for_user(engine, state, &user_info);
         tracing::info!("TCP user '{}' authenticated", user_info.user_id);
         Ok((user_info.user_id, handler))
@@ -274,12 +259,10 @@ fn tcp_handler_for_user(
     state: &CloudState,
     user: &UserInfo,
 ) -> Arc<McpHandler> {
-    let handler = McpHandler::with_pub_skills(engine, state.pub_skills.clone()).with_quota(
-        epicode::engine::mcp::QuotaContext {
-            user_mgr: Arc::clone(&state.user_mgr),
-            user_id: user.user_id.clone(),
-        },
-    );
+    let handler = McpHandler::new(engine).with_quota(epicode::engine::mcp::QuotaContext {
+        user_mgr: Arc::clone(&state.user_mgr),
+        user_id: user.user_id.clone(),
+    });
     Arc::new(tcp_authorize_handler(handler, user))
 }
 
@@ -348,13 +331,14 @@ mod tests {
         .unwrap();
 
         let first = tcp_authorize_handler(McpHandler::new(Arc::clone(&engine)), &user);
-        // The role allows this write; the next gate rejects unconfirmed identity.
-        assert_eq!(tool_error_code(&first, "ctx_save"), 4003);
+        // The role allows this write: the call reaches the tool and fails on its own validation.
+        assert_eq!(tool_error_code(&first, "ctx_save"), 400);
 
         user.role = UserRole::Viewer;
         let downgraded = tcp_authorize_handler(McpHandler::new(Arc::clone(&engine)), &user);
         assert_eq!(tool_error_code(&downgraded, "ctx_save"), 403);
-        assert_eq!(tool_error_code(&downgraded, "space_stats"), 4003);
+        // the read-only role still reaches reads
+        assert!(tool_error_code(&downgraded, "space_stats").is_null());
 
         user.custom_permissions = Some(Vec::new());
         let revoked = tcp_authorize_handler(McpHandler::new(engine), &user);

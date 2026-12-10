@@ -11,12 +11,7 @@ use axum::Json;
 use epicode::engine::mcp::{McpHandler, MAX_MCP_REQUEST_BYTES};
 
 use super::helpers::truncate_str;
-use super::state::{CloudState, ExecutorBinding};
-
-pub(super) struct McpGateRejection {
-    pub status: StatusCode,
-    pub response: serde_json::Value,
-}
+use super::state::CloudState;
 
 pub(super) fn persona_readiness_response(
     id: Option<serde_json::Value>,
@@ -43,109 +38,8 @@ pub(super) fn persona_readiness_response(
     })
 }
 
-fn mcp_gate_error(
-    status: StatusCode,
-    request: &serde_json::Value,
-    code: i64,
-    message: &str,
-) -> McpGateRejection {
-    McpGateRejection {
-        status,
-        response: serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": request.get("id").cloned().unwrap_or(serde_json::Value::Null),
-            "error": {"code": code, "message": message}
-        }),
-    }
-}
-
-fn check_mcp_request_access(
-    engine: &epicode::engine::Engine,
-    binding: Option<ExecutorBinding>,
-    has_binding: bool,
-    request: &serde_json::Value,
-) -> Option<McpGateRejection> {
-    if request["method"].as_str() != Some("tools/call") {
-        return None;
-    }
-
-    let name = request["params"]["name"].as_str().unwrap_or("");
-    if name == "identity_finalize" {
-        let require_binding = std::env::var("REQUIRE_BINDING_FOR_IDENTITY")
-            .map(|value| value != "0")
-            .unwrap_or(true);
-        if require_binding
-            && engine.space.identity_info().is_some()
-            && binding.as_ref().is_none_or(|binding| binding.is_expired())
-        {
-            return Some(mcp_gate_error(
-                StatusCode::FORBIDDEN,
-                request,
-                -32004,
-                "identity already sealed: re-finalize requires assembled executor. First-time finalize is always allowed.",
-            ));
-        }
-    }
-
-    if name != "drive_ack" {
-        return None;
-    }
-
-    let binding = binding.filter(|binding| !binding.is_expired());
-    let binding = match binding {
-        Some(binding) => binding,
-        None => {
-            return Some(mcp_gate_error(
-                StatusCode::FORBIDDEN,
-                request,
-                -32002,
-                if has_binding {
-                    "primary_executor expired (heartbeat >120s): heartbeat revives, no re-register needed"
-                } else {
-                    "not primary_executor: register first via POST /v1/runtime/register"
-                },
-            ));
-        }
-    };
-
-    let drive_id = request["params"]["arguments"]["drive_id"]
-        .as_u64()
-        .unwrap_or(0);
-    let signal = engine.scheduler().drive_queue().get_signal(drive_id);
-    if signal.is_some_and(|signal| {
-        matches!(
-            signal.urgency,
-            epicode::engine::drive::DriveUrgency::High
-                | epicode::engine::drive::DriveUrgency::Critical
-        ) && !binding.e2e_enabled
-    }) {
-        return Some(mcp_gate_error(
-            StatusCode::FORBIDDEN,
-            request,
-            -32003,
-            "e2e=false: high/critical signal requires e2e registration",
-        ));
-    }
-    None
-}
-
-pub(super) fn guard_mcp_request(
-    state: &CloudState,
-    user_id: &str,
-    engine: &epicode::engine::Engine,
-    request: &serde_json::Value,
-) -> Option<McpGateRejection> {
-    let (binding, has_binding) = {
-        let executors = state.primary_executors.read();
-        (
-            executors.get(user_id).cloned(),
-            executors.contains_key(user_id),
-        )
-    };
-    check_mcp_request_access(engine, binding, has_binding, request)
-}
-
-pub(super) fn start_cognitive_loop_if_needed(
+/// 首次访问时启动该用户的维护调度器（幂等）。
+pub(super) fn start_maintenance_loop_if_needed(
     state: &CloudState,
     user_id: &str,
     engine: Arc<epicode::engine::Engine>,
@@ -153,12 +47,11 @@ pub(super) fn start_cognitive_loop_if_needed(
     if state.user_mgr.try_mark_loop_started(user_id) {
         let uid = user_id.to_string();
         tokio::spawn(async move {
-            if std::env::var("ENABLE_COGNITIVE").as_deref() == Ok("1") {
-                engine.start_full_arc(120000);
-            } else {
-                engine.start_quiet_arc(120000);
-            }
-            tracing::info!("[MCP] cognitive loop started for user {} (async once)", uid);
+            engine.start_arc(120000);
+            tracing::info!(
+                "[MCP] maintenance loop started for user {} (async once)",
+                uid
+            );
         });
     }
 }
@@ -286,30 +179,12 @@ pub async fn mcp_endpoint(
         }
     };
 
-    let engine_for_guard = engine.clone();
-    if let Some(request) = req_parsed.as_ref() {
-        if let Some(rejection) =
-            guard_mcp_request(&st, &user_info.user_id, &engine_for_guard, request)
-        {
-            if is_notification {
-                tracing::warn!(
-                    "[MCP] notification {} rejected by access gate",
-                    notification_method.unwrap_or("unknown")
-                );
-                return StatusCode::ACCEPTED.into_response();
-            }
-            return (rejection.status, Json(rejection.response)).into_response();
-        }
-    }
+    start_maintenance_loop_if_needed(&st, &user_info.user_id, engine.clone());
 
-    start_cognitive_loop_if_needed(&st, &user_info.user_id, engine.clone());
-
-    let mut handler = McpHandler::with_pub_skills(engine, st.pub_skills.clone()).with_quota(
-        epicode::engine::mcp::QuotaContext {
-            user_mgr: Arc::clone(&st.user_mgr),
-            user_id: user_info.user_id.clone(),
-        },
-    );
+    let mut handler = McpHandler::new(engine).with_quota(epicode::engine::mcp::QuotaContext {
+        user_mgr: Arc::clone(&st.user_mgr),
+        user_id: user_info.user_id.clone(),
+    });
     // A01(审计#134): 子账户注入角色门 — 主账户不设(全权)
     if user_info.parent.is_some() {
         handler = handler
@@ -416,125 +291,6 @@ pub async fn mcp_endpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 测试专用:每次调用使用全新的唯一临时数据目录,不再共享 `./data`。
-    fn isolated_engine() -> epicode::engine::Engine {
-        let dir = std::env::temp_dir().join(format!(
-            "epicode-mcp-endpoint-test-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        epicode::engine::Engine::with_data_dir(dir)
-    }
-
-    #[test]
-    fn shared_mcp_gate_requires_executor_for_drive_ack_and_preserves_id() {
-        let engine = isolated_engine();
-        let request = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": "drive-ack-request",
-            "method": "tools/call",
-            "params": {
-                "name": "drive_ack",
-                "arguments": {"drive_id": 1, "executed": true, "outcome": "done"}
-            }
-        });
-
-        let rejection = check_mcp_request_access(&engine, None, false, &request).unwrap();
-        assert_eq!(rejection.status, StatusCode::FORBIDDEN);
-        assert_eq!(rejection.response["id"], "drive-ack-request");
-        assert_eq!(rejection.response["error"]["code"], -32002);
-    }
-
-    #[test]
-    fn high_urgency_e2e_gate_checks_signals_beyond_the_inbox_page() {
-        let engine = isolated_engine();
-        let queue = engine.scheduler().drive_queue();
-        let now = chrono::Utc::now().timestamp();
-        let high_id = queue.enqueue(epicode::engine::drive::DriveSignal {
-            id: 0,
-            timestamp: now,
-            intent_type: epicode::engine::drive::DriveIntent::Warn,
-            description: "high urgency signal".into(),
-            evidence: Vec::new(),
-            urgency: epicode::engine::drive::DriveUrgency::High,
-            target_capability: None,
-            emotion: None,
-            origin_tick: 0,
-            status: epicode::engine::drive::DriveStatus::Pending,
-            feedback: None,
-            retry_count: 0,
-            expires_at: None,
-            enqueued_at_ms: 0,
-            time_budget_ms: None,
-            grounding: None,
-            terminal_reason: None,
-        });
-        assert_eq!(queue.poll(1).len(), 1);
-        for index in 0..200 {
-            queue.enqueue(epicode::engine::drive::DriveSignal {
-                id: 0,
-                timestamp: now,
-                intent_type: epicode::engine::drive::DriveIntent::Warn,
-                description: format!("pending signal {index}"),
-                evidence: Vec::new(),
-                urgency: epicode::engine::drive::DriveUrgency::Low,
-                target_capability: None,
-                emotion: None,
-                origin_tick: 0,
-                status: epicode::engine::drive::DriveStatus::Pending,
-                feedback: None,
-                retry_count: 0,
-                expires_at: None,
-                enqueued_at_ms: 0,
-                time_budget_ms: None,
-                grounding: None,
-                terminal_reason: None,
-            });
-        }
-        assert!(queue
-            .peek_unacked(200)
-            .iter()
-            .all(|signal| signal.id != high_id));
-
-        let request = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 77,
-            "method": "tools/call",
-            "params": {
-                "name": "drive_ack",
-                "arguments": {"drive_id": high_id, "executed": true, "outcome": "done"}
-            }
-        });
-        let binding = ExecutorBinding {
-            agent_id: "authorized-executor".into(),
-            user_id: "user".into(),
-            capabilities: vec!["ack".into()],
-            registered_at: now,
-            last_heartbeat: now,
-            e2e_enabled: false,
-            e2e_public_key: None,
-            machine_fingerprint: None,
-            manifest_version: None,
-        };
-        let rejection = check_mcp_request_access(&engine, Some(binding), true, &request).unwrap();
-
-        assert_eq!(rejection.status, StatusCode::FORBIDDEN);
-        assert_eq!(rejection.response["error"]["code"], -32003);
-    }
-
-    #[test]
-    fn shared_mcp_gate_keeps_memory_ask_available_without_executor_binding() {
-        let engine = isolated_engine();
-        let request = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "memory_ask", "arguments": {"question": "What happened?"}}
-        });
-
-        assert!(check_mcp_request_access(&engine, None, false, &request).is_none());
-    }
 
     #[test]
     fn persona_readiness_response_is_retryable_and_preserves_request_id() {

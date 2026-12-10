@@ -57,7 +57,7 @@ fn concurrent_user_edits_survive_dream_cycles() {
         let (space, kg) = (space.clone(), kg.clone());
         std::thread::spawn(move || {
             for _ in 0..cycles {
-                DreamEngine::cycle(&space, &kg, 0.99, 5, false);
+                DreamEngine::cycle(&space, &kg, 0.99, 5);
             }
         })
     };
@@ -99,7 +99,7 @@ fn dream_is_idempotent_over_many_cycles() {
     let kg = KnowledgeGraph::new();
     let mut per_cycle = Vec::new();
     for _ in 0..40 {
-        let r = DreamEngine::cycle(&space, &kg, 0.99, 5, false);
+        let r = DreamEngine::cycle(&space, &kg, 0.99, 5);
         per_cycle.push((r.junk_evicted, r.duplicates_merged));
     }
     let all = space.all_tetrahedrons();
@@ -151,7 +151,7 @@ fn bench_dream_cycle_throughput() {
     let t = Instant::now();
     let n = 10;
     for _ in 0..n {
-        DreamEngine::cycle(&space, &kg, 0.99, 5, false);
+        DreamEngine::cycle(&space, &kg, 0.99, 5);
     }
     eprintln!("BENCH dream_cycle N=1000 avg={:?}", t.elapsed() / n);
 }

@@ -39,8 +39,9 @@ pub struct CryptoEngine {
 
 impl CryptoEngine {
     pub fn from_env() -> Result<Self, String> {
-        let key_b64 = std::env::var("TETRAMEM_MASTER_KEY")
-            .map_err(|_| "TETRAMEM_MASTER_KEY not set".to_string())?;
+        let key_b64 = std::env::var("EPICODE_MASTER_KEY")
+            .or_else(|_| std::env::var("TETRAMEM_MASTER_KEY"))
+            .map_err(|_| "EPICODE_MASTER_KEY not set".to_string())?;
         let key = STANDARD
             .decode(&key_b64)
             .map_err(|e| format!("invalid master key base64: {}", e))?;

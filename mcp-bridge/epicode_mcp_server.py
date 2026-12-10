@@ -2,7 +2,7 @@
 """MCP server bridge for the Epicode spatial memory service.
 
 This server exposes Epicode's cloud REST API as MCP tools so that MCP hosts such
-as Claude Desktop and Cursor can create, search, recall and ask memories stored
+as Claude Desktop and Cursor can create, search and recall memories stored
 at https://epicode.cn.
 
 Tools
@@ -10,7 +10,6 @@ Tools
 - memory_create  -> POST /api/v1/remember
 - memory_search  -> POST /api/v1/search
 - memory_recall  -> POST /api/v1/recall
-- memory_ask     -> POST /api/v1/ask
 - health         -> GET  /health
 
 Environment variables
@@ -50,12 +49,11 @@ class EpicodeClientError(Exception):
 
 
 class SearchModeOption(str, Enum):
+    DEFAULT = "default"
     HYBRID = "hybrid"
     EXACT = "exact"
     SEMANTIC = "semantic"
-    GRAPH = "graph"
-    AUTO = "auto"
-    FUSION = "fusion"
+    SPACE4 = "space4"
 
 
 class EpicodeClient:
@@ -186,13 +184,6 @@ class EpicodeClient:
             payload["depth"] = depth
         return self._request("POST", "/api/v1/recall", json_payload=payload)
 
-    def ask(self, question: str, depth: int | None = None) -> dict[str, Any]:
-        """Ask a question grounded in memories."""
-        payload: dict[str, Any] = {"question": question}
-        if depth is not None:
-            payload["depth"] = depth
-        return self._request("POST", "/api/v1/ask", json_payload=payload)
-
 
 # ---------------------------------------------------------------------------
 # MCP server
@@ -252,7 +243,7 @@ def memory_search(
         min_importance: Optional minimum importance filter.
         project: Optional project filter.
         since_days: Optional age filter in days.
-        mode: hybrid, exact, semantic, graph, auto, or fusion.
+        mode: default, hybrid, exact, semantic, or space4.
         strict_filter: Disable semantic backfill when applying filters.
     """
     return _get_client().search(
@@ -277,20 +268,6 @@ def memory_recall(query: str, depth: int | None = None) -> dict[str, Any]:
         depth: Associative recall depth (optional).
     """
     return _get_client().recall(query, depth=depth)
-
-
-@mcp.tool()
-def memory_ask(question: str, depth: int | None = None) -> dict[str, Any]:
-    """Synthesize an answer from memories and return structured source evidence.
-
-    Args:
-        question: The question to ask.
-        depth: Recall depth used to ground the answer (optional).
-
-    Use memory_search or memory_recall when the caller needs to inspect evidence
-    without synthesis. A zero memory_count means no relevant memory evidence was found.
-    """
-    return _get_client().ask(question, depth=depth)
 
 
 if __name__ == "__main__":

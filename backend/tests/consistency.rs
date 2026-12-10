@@ -184,10 +184,14 @@ fn cloud_mcp_transports_share_handler_and_access_gates() {
     let tcp = read("backend/src/bin/cloud/tcp.rs");
     for (transport, source) in [("HTTP", http.as_str()), ("TCP", tcp.as_str())] {
         for contract in [
-            "McpHandler::with_pub_skills",
+            "McpHandler::new",
             "QuotaContext",
-            "guard_mcp_request",
-            "start_cognitive_loop_if_needed",
+            // v3.0: the executor-binding gate (guard_mcp_request) left with the
+            // executor manual; the subaccount role gate is the access gate both
+            // transports must keep.
+            "with_role_gate",
+            "with_custom_permissions",
+            "start_maintenance_loop_if_needed",
             "process_json",
         ] {
             assert!(

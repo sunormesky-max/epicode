@@ -149,41 +149,14 @@ pub fn get_engine(
         .map_err(|e| Json(serde_json::json!({"success": false, "error": e})))
 }
 
-/// 对于没有 per-user 上下文的公共/管理端点（如 explore_public_skills），
-/// 取任意一个已加载 engine 仅为填充 SMRP status 段；空系统时返回 None。
+/// 对于没有 per-user 上下文的公共/管理端点，取任意一个已加载 engine
+/// 仅为填充 SMRP status 段；空系统时返回 None。
 pub fn first_engine(st: &CloudState) -> Option<std::sync::Arc<epicode::engine::Engine>> {
     st.user_mgr
         .list_users()
         .into_iter()
         .filter_map(|u| st.user_mgr.get_engine(&u.user_id).ok())
         .next()
-}
-
-/// D2.3: Check if current request is from the primary_executor
-pub fn check_primary_executor(
-    st: &CloudState,
-    user_id: &str,
-) -> Option<super::state::ExecutorBinding> {
-    let executors = st.primary_executors.read();
-    executors.get(user_id).filter(|b| !b.is_expired()).cloned()
-}
-
-pub fn require_identity(engine: &Engine) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
-    if engine.space.identity_info().is_none() {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "success": false,
-                "error": "identity_not_confirmed",
-                "message": "Identity confirmation required. Call POST /v1/identity/confirm first.",
-                "required_flow": {
-                    "step1": "POST /v1/identity/confirm with {name, mission, author}",
-                    "step2": "After confirmation, all memory operations will be available"
-                }
-            })),
-        ));
-    }
-    Ok(())
 }
 
 pub fn validate_user_id(id: &str) -> Result<(), String> {
@@ -280,7 +253,7 @@ pub fn require_perm(
 }
 
 // ── H5: AuthedEngine extractor ──
-// 消除 41 处 `let engine = match get_engine(&st,&user) {...}; if let Err(r) = require_identity(&engine) {return r;}` 样板。
+// 消除各处 `let engine = match get_engine(&st,&user) {...};` 样板。
 // axum 0.7: FromRequestParts<CloudState> 直接访问 state(不需要 FromRef)。
 use axum::extract::FromRequestParts;
 use axum::response::{IntoResponse, Response};
@@ -310,30 +283,15 @@ impl FromRequestParts<CloudState> for AuthedEngine {
                 let engine = state.user_mgr.get_engine(&user.user_id).map_err(|e| {
                     error_response(StatusCode::INTERNAL_SERVER_ERROR, &e).into_response()
                 })?;
-                require_identity(&engine).map_err(|e| e.into_response())?;
 
-                // P0-2b: 在 async 路径 once-start quiet loop（Tester-Q契约 #1658）
+                // P0-2b: 在 async 路径 once-start 维护循环（Tester-Q契约 #1658）
                 // 只在 Ready 后、在 async 线程启动，不在 spawn_blocking 里
                 if state.user_mgr.try_mark_loop_started(&user.user_id) {
                     let engine_clone = engine.clone();
                     let uid = user.user_id.clone();
                     tokio::spawn(async move {
-                        // P0-2b: 根据 ENABLE_COGNITIVE 选择 quiet 或 full mode
-                        if std::env::var("ENABLE_COGNITIVE").as_deref() == Ok("1") {
-                            engine_clone.start_full_arc(120000);
-                        } else {
-                            engine_clone.start_quiet_arc(120000);
-                        }
-                        let mode = if std::env::var("ENABLE_COGNITIVE").as_deref() == Ok("1") {
-                            "full"
-                        } else {
-                            "quiet"
-                        };
-                        tracing::info!(
-                            "[AuthedEngine] {} loop started for user {} (async once)",
-                            mode,
-                            uid
-                        );
+                        engine_clone.start_arc(120000);
+                        tracing::info!("[AuthedEngine] loop started for user {} (async once)", uid);
                     });
                 }
 

@@ -2,7 +2,7 @@
 
 This document describes the core HTTP endpoints and MCP tools exposed by the Epicode memory system. For the complete OpenAPI specification, see `backend/docs/openapi.yaml`.
 
-> **MCP catalog (v2.15).** `tools/list` advertises 13 family tools covering the 70 operations: call a family with `operation` plus that operation's params, e.g. `memory(operation="search", query="...")` or `task(operation="start", description, budget_minutes)`. The flat names used throughout this document (`memory_search`, `task_start`, …) are those operations and remain callable; they are no longer listed. `EPICODE_MCP_CATALOG=full` restores the flat listing. See [mcp-protocol.md](mcp-protocol.md) for the family table.
+> **MCP catalog (v3.0).** `tools/list` advertises 7 MCP tools covering 30 operations: call a tool with `operation` plus that operation's params, e.g. `memory(operation="search", query="...")` or `context(operation="load", project="my-service")`. The flat names used throughout this document (`memory_search`, `ctx_save`, …) are those operations and remain callable; they are no longer listed. `EPICODE_MCP_CATALOG=full` restores the flat listing. See [mcp-protocol.md](mcp-protocol.md) for the tool table.
 
 ## Base URL
 
@@ -10,25 +10,32 @@ Online deployments typically expose endpoints under the `/api/v1` public prefix.
 
 ## Account Authorization
 
-Cloud subaccounts use their role template or an explicit custom permission list. An empty custom list grants no permissions. Private memory, archive and skill reads require `memory_read`; memory/context writes and runtime binding changes require `memory_write`; quarantine, restore and destructive operation previews/confirmation require `memory_delete`. Skill installation requires `skill_manage`. Editing a subaccount's grants is reserved for its main account, even when a custom grant list includes `permission_edit`.
+Cloud subaccounts use their role template or an explicit custom permission list. An empty custom list grants no permissions. Private memory reads require `memory_read`; memory and context writes require `memory_write`; deletion, forgetting, restore and the destructive-operation preview/confirmation require `memory_delete`. Editing a subaccount's grants is reserved for its main account, even when a custom grant list includes `permission_edit`.
 
 `POST /v1/operations/dry-run` issues a random, five-minute confirmation token bound to the authenticated account, operation and exact ordered target ID list. Bulk endpoints reject a token when the operation or IDs differ. `/v1/operations/confirm` uses the operation and IDs saved in the token. A matching token is consumed once, and protected targets are checked again before execution. Clients must request a new preview after expiry or consumption.
-
-`POST /v1/consciousness/think` can invoke delegates against shared server files, so it is restricted to configured platform operators who are main accounts. The operator IDs use `TETRAMEM_OWNER_IDS` / `EPICODE_OWNER_IDS` (default `sunorme`); being an ordinary tenant main account does not grant this server capability. Diagnostic delegates execute fixed program/argument forms without a shell. Pipes, redirection, quoted arguments and unlisted options are rejected; file delegates also verify canonical path containment.
 
 ## Core Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/remember` | Store a new memory. Accepts content, labels, and optional metadata. Computes embeddings and places the memory in 3D space. |
-| `POST` | `/search` | Search memories with BM25, HNSW, graph, or fusion routing. Supports filters and `offset`/`limit` pagination. |
-| `POST` | `/recall` | Deep recall operation. Combines semantic search with knowledge graph expansion to retrieve richly connected memories. |
-| `POST` | `/wander` | Free-association wander. Same engine as the MCP `memory_wander` tool: walk the knowledge graph from a clue (`start_id` or top `query` hit) and return an explainable associative chain A→B→C — every hop records edge type, strength, and reason. Four depth tiers (shallow/medium/deep/free), four strategies (strongest/novel/temporal/contradict), a divergence temperature, and a spectral far-jump budget. |
-| `POST` | `/ask` | Return an answer grounded in retrieved memories, plus structured source memories and any matched knowledge card. |
-| `GET` | `/stats` | Retrieve spatial statistics. Returns tetrahedron count, vertex count, cluster count, energy levels, and other system metrics. |
-| `GET` | `/graph/analysis` | Knowledge graph analysis. Returns node/edge counts, centrality metrics, and community structure of the relationship graph. |
+| `POST` | `/remember` | Store a new memory. Accepts `content`, optional `labels` and an optional `timestamp` (Unix seconds; the "story time" the memory is about). Computes embeddings and places the memory in the 4D space. |
+| `POST` | `/ingest/batch` | Store up to 64 memories in one request (`{items: [{content, labels?}]}`). |
+| `POST` | `/search` | Search memories with exact, semantic, hybrid or 4D ranking. Supports filters and `offset`/`limit` pagination. |
+| `POST` | `/recall` | Deep recall. Combines semantic search with knowledge-graph expansion and returns SMRP tiers. |
+| `GET` | `/memories/:id` | Fetch one memory. |
+| `PUT` | `/memories/:id` | Update a memory's content. |
+| `POST` | `/memories/:id/forget` | Recoverable forget: the memory is marked superseded. |
+| `DELETE` | `/memories/:id` | Permanent purge. Enforced rules and identity anchors are refused. |
+| `POST` | `/nodes` | Create a memory node (`{content, labels?, timestamp?}`). |
+| `GET` | `/nodes/:id` | Read a memory node. |
+| `POST` | `/knowledge` | Relations of one memory (`{id}`). |
+| `GET` | `/identity` | The account's name: `{confirmed, identity: {name} or null}`. |
+| `PUT` | `/identity` | Set or replace the account's name (`{name}`); `POST /identity/confirm` is equivalent. |
+| `GET` | `/stats` | Space statistics: memory count, clusters, API call counters. |
+| `GET` | `/timeline` | Memory timeline. |
+| `GET` | `/graph/export`, `/graph/analysis` | Knowledge-graph export and analysis. |
 | `GET` | `/health` | Health check endpoint. Returns system status and basic liveness information. |
-| `GET` | `/smrp` | Fetch the canonical SMRP 1.0 HTML specification (public, no authentication). |
+| `GET` | `/smrp` | Fetch the canonical SMRP 1.0 specification (public, no authentication). |
 
 ### Example: Store a Memory
 
@@ -39,7 +46,7 @@ curl -X POST https://epicode.cn/api/v1/remember \
   -d '{"content": "Epicode is a spatial AI memory system", "labels": ["project", "ai"]}'
 ```
 
-The `mode` property accepts `hybrid` (default vector+BM25), `exact` (BM25 token match), `semantic` (vector), `graph` (hybrid-search seeds with KG-PPR expansion), `auto` (temporal/aggregation queries use graph; other queries use semantic), and `fusion` (reciprocal-rank fusion of semantic and graph results). REST and MCP search use the same mode routing.
+The `mode` property accepts `hybrid` (vector + BM25 with the rerank pipeline), `exact` (BM25 token match), `semantic` (vector), and `space4` (pure 4D geometric retrieval — empty when the query bridges to no label). Omitting it uses the account default: on epicode.cn, 4D ranking with hybrid filling only the tail; elsewhere hybrid. REST and MCP search use the same mode routing.
 
 REST search defaults to 20 results; native MCP `memory_search` defaults to 10. Both support up to 200 results and use `offset` for pagination.
 
@@ -59,35 +66,6 @@ curl -H "X-API-Key: your-api-key" \
   https://epicode.cn/api/v1/graph/analysis
 ```
 
-## L0 Drive Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/v1/drive/inbox` | Return an SMRP envelope with unacknowledged (`pending` and `delivered`) signals, queue stats, and `empty_reason`. Each signal includes `retryable`. |
-| `POST` | `/v1/drive/ack` | Acknowledge using `{drive_id, executed, outcome, reflection?}`. Requires an active primary-executor binding. |
-| `POST` | `/v1/runtime/register` | Register the primary executor required to acknowledge signals. |
-| `GET` | `/v1/runtime/status` | Read the current primary-executor binding, capabilities, E2E flag, and lease status. |
-| `POST` | `/v1/runtime/heartbeat` | Refresh or revive the existing primary-executor binding after its lease expires. |
-| `POST` | `/v1/runtime/unregister` | Remove the primary-executor binding for the authenticated account. |
-| `POST` | `/v1/stream/ticket` | Mint a 120-second single-use ticket for browser/server SSE clients authenticated by cookie or API key. |
-| `GET` | `/v1/stream?ticket=...` | Open the SSE stream; mint a fresh ticket after every disconnect. Never put a long-lived API key in the URL. |
-
-Runtime register, status, heartbeat, and unregister responses use an SMRP envelope when that account's engine is loaded; otherwise the endpoint returns the corresponding raw JSON payload. A heartbeat returns `success: false` when no binding exists.
-
-Register, heartbeat, unregister and drive acknowledgement require `memory_write`; runtime status requires `memory_read`. Drive acknowledgement additionally requires the existing active primary-executor and E2E checks.
-
-The MCP `drive_inbox` tool returns the same inbox data and defaults to a limit of 50. MCP `drive_ack` takes the same acknowledgement argument names. Both acknowledgement transports require an active primary executor; High/Critical signals additionally require E2E-enabled registration.
-
-For both inbox transports, `empty_reason` is `has_signals` when proposals are returned, `no_signals` when the current queue is empty, and `no_pending` when the queue retains only terminal signals. It does not infer whether an internal or external executor acknowledged historical signals.
-
-Memory-backed signals may include an additive `grounding` object with the rule reason, source memory IDs and revisions, recorded/reviewed timestamps, and explicit uncertainty flags. It is provenance, not a confidence score. The inbox rechecks those source revisions and freshness windows before returning a signal; changed or stale evidence is expired. With E2E enabled, `description` and `grounding` are null and their ciphertexts are returned as `description_e2e` and `grounding_e2e`; the legacy `evidence` ID array remains available.
-
-The existing detector windows remain 10 minutes for high-importance rule memories, 30 minutes for follow-up memories, and 60 minutes for knowledge-gap memories. Queue stats include the existing 2,000-signal capacity and `capacity_rejected`/`stale_evidence_expired` counters; `capacity_rejected` is process-local and resets on restart, while signal state remains persisted. `ENABLE_COGNITIVE=1` enables full cognitive ticks; otherwise the operator-wide loop stays quiet. `POST /v1/runtime/unregister` revokes the primary executor but does not disable proposal generation. There is no per-account proposal pause in the current API.
-
-Drive signals are proposals, not authorization to execute. Acknowledgement requires the registered primary executor; High/Critical signals still require E2E registration. The executor must separately obtain explicit user confirmation before any external, destructive, or high-impact operation. These changes add no action execution privilege and do not change signal TTLs or scheduler cadence.
-
-Periodic saves do not acknowledge pending or delivered signals. The internal `explore` path acknowledges only after it has attempted its local-memory action; other proposals remain available to the inbox until an executor reports an outcome or the existing expiry rules apply.
-
 ## MCP Tools
 
 Epicode exposes tools through the Model Context Protocol (MCP). The live `tools/list` response is authoritative because the catalog changes over time. Any MCP-compatible agent can discover and invoke the available tools without custom integration.
@@ -101,72 +79,72 @@ curl -X POST https://epicode.cn/api/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-For a grounded answer, call `memory_ask` with `question` and optional `depth`; use `memory_search` or `memory_recall` when the agent needs to inspect evidence without synthesis.
+The sections below list the 30 operations by the tool that owns them.
 
-### Memory Operations
+### `memory` — Memory Lifecycle
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `memory_create` | Store a new memory into the system. |
-| `memory_search` | Search for memories using semantic or keyword queries. |
-| `memory_recall` | Deep recall with knowledge graph expansion. |
-| `memory_ask` | Synthesize a memory-grounded answer with structured source memories. |
-| `memory_get` | Retrieve a specific memory by ID. |
-| `memory_list` | List memories with optional filtering and pagination. |
-| `memory_update` | Update an existing memory's content or metadata. |
-| `memory_delete` | Remove a memory from the system. |
+| `create` (`memory_create`) | Store a new memory; similar memories cluster together automatically. |
+| `search` (`memory_search`) | Ranked search with pagination and `default`, `hybrid`, `exact`, `semantic` and `space4` modes. |
+| `recall` (`memory_recall`) | Search and expand through knowledge-graph associations; returns SMRP tiers. |
+| `get` (`memory_get`) | Retrieve a memory by ID. |
+| `list` (`memory_list`) | List memories with label filtering and pagination. |
+| `update` (`memory_update`) | Update content, labels or aliases by ID; the ID, relations and cluster topology are preserved. |
+| `delete` (`memory_delete`) | Permanently purge a memory — same semantics as REST `DELETE /v1/memories/:id`. |
+| `forget` (`memory_forget`) | Mark a memory superseded and drop its importance; recoverable. |
+| `restore` (`memory_restore`) | Restore a superseded or expired memory. |
+| `export` (`memory_export`) | Export memories as JSON, filtered by labels, project or memory class. |
+| `improve` (`memory_improve`) | Rewrite low-quality memories (short or unlabelled) with the LLM. |
 
-### Context & Session Management
+### `identity` — The Account's Name
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `ctx_load` | Load a session context, restoring previously saved state. |
-| `ctx_save` | Save the current session context for later retrieval. |
-| `session_summary` | Generate a summary of the current session's activities. |
-| `context_observe` | Observe and auto-extract memories from the current context. |
+| `confirm` (`identity_confirm`) | Set or replace the account's name — the only identity Epicode keeps. Nothing is gated on it. |
 
-### Pattern & Decision Tracking
+### `context` — Working Context
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `pattern_learn` | Learn and record a recurring pattern from observed behavior. |
-| `pattern_recall` | Recall previously learned patterns relevant to a query. |
-| `decision_record` | Record a decision with its rationale and context. |
-| `bug_memory` | Store a bug or issue with associated context for future avoidance. |
+| `load` (`ctx_load`) | Load project context for the current coding session. |
+| `save` (`ctx_save`) | Save a finding or decision from the current session. |
+| `observe` (`context_observe`) | Send recent dialogue; the system extracts and stores memories, deduplicating against existing ones. |
 
-### Space & Knowledge Graph
+### `pattern` — Enforced Patterns
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `space_stats` | Retrieve statistics about the spatial memory structure. |
-| `dream_cycle` | Trigger a dream cycle for memory consolidation. |
-| `knowledge_relations` | Query relationships in the knowledge graph. |
-| `concepts` | Retrieve extracted concept prototypes from the knowledge graph. |
+| `learn` (`pattern_learn`) | Store a pattern or convention; `enforced=true` makes it a hard constraint. |
+| `recall` (`pattern_recall`) | Recall the patterns that apply to the task at hand. |
 
-### L0 Drive
+### `workspace` — Projects and Sessions
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `drive_inbox` | Return unacknowledged drive signals, queue stats, and an `empty_reason`; default limit is 50. |
-| `drive_ack` | Submit execution feedback using `drive_id`, `executed`, `outcome`, and optional `reflection`. Requires a live primary-executor binding. |
+| `projects` (`project_list`) | List the projects that have memories, with counts. |
+| `sessions` (`session_list`) | List recent session summaries. |
+| `session_summary` (`session_summary`) | Record what a session accomplished and what to do next. |
 
-### Identity & Skills
+### `space` — Read-only Views of the Space
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `identity_confirm` | Confirm or verify identity-related information. |
-| `identity_step` | Perform a step in the identity setup or verification flow. |
-| `identity_finalize` | Finalize the identity configuration. |
-| `skill_execute` | Execute a registered skill. |
-| `skills_sync` | Synchronize available skills with the agent. |
-| `feedback_submit` | Submit feedback on a memory, skill, or system behavior. |
+| `stats` (`space_stats`) | Memory count, vertex count and clusters of the space. |
+| `concepts` (`concepts`) | Concept prototypes discovered by the knowledge graph. |
+| `relations` (`knowledge_relations`) | Relations of one memory. |
+| `kg_quality` (`kg_quality`) | Relation density, orphan rate, average strength and cluster connectivity. |
 
-### Project & Rules
+### `system` — Governance and Diagnostics
 
-| Tool | Description |
+| Operation | Description |
 |------|-------------|
-| `project_list` | List projects associated with the current account. |
-| `enforced_rules` | Retrieve or validate enforced rules for the current context. |
+| `rules` (`enforced_rules`) | The hard constraints marked with `enforced=true`. |
+| `bug` (`bug_memory`) | Record a bug pattern and its fix. |
+| `decision` (`decision_record`) | Record a design decision with its rationale. |
+| `feedback` (`feedback_submit`) | Feedback on a previous search or recall; adjusts memory importance. |
+| `embedding_diagnostic` (`embedding_diagnostic`) | Detect stale embeddings that are excluded from vector search. |
+| `embedding_migrate` (`embedding_migrate`) | Re-embed every memory with the current model (heavy). |
 
 ## SMRP Structured Response
 
@@ -196,7 +174,7 @@ SMRP (Structured Memory Response Protocol) is the transport-independent response
 | `protocol.ok` | Boolean indicating whether the operation succeeded. |
 | `protocol.error` | `null` on success; `{code, message}` on an SMRP tool error. |
 | `data` | Tool-specific payload. Search returns tiers, flat results, and score notes; create returns intake, classification, dedup, and placement data. |
-| `status` | Current backend identity and space summary (`memories`, `energy`) in Epicode responses. |
+| `status` | Current backend identity and space summary (`identity.name`, `space.memories`) in Epicode responses. |
 
 Memory items use `tier` as the role of a result in the current retrieval response and `source` as retrieval provenance (including `bm25` for exact mode). `topology` is optional.
 

@@ -193,7 +193,7 @@ impl LayerPipeline {
     }
 
     fn service_layer(&self, ctx: &mut RequestContext) -> Result<(), String> {
-        ctx.stamp(CylinderLayer::Service, "skills", "skill matching checked");
+        ctx.stamp(CylinderLayer::Service, "validate", "request accepted");
         Ok(())
     }
 
@@ -208,7 +208,7 @@ impl LayerPipeline {
     fn identity_layer(&self, ctx: &mut RequestContext) {
         let identity = self.space.identity_info();
         if let Some(ref info) = identity {
-            let hash = Self::compute_identity_hash(&info.system_name, &info.mission, &info.author);
+            let hash = Self::compute_identity_hash(&info.system_name);
             ctx.identity_hash = Some(hash.clone());
             ctx.stamp(
                 CylinderLayer::Identity,
@@ -216,27 +216,21 @@ impl LayerPipeline {
                 &format!("identity={} hash={}chars", info.system_name, hash.len()),
             );
         } else {
-            ctx.stamp(
-                CylinderLayer::Identity,
-                "no-stamp",
-                "identity not confirmed",
-            );
+            ctx.stamp(CylinderLayer::Identity, "no-stamp", "identity not set");
         }
     }
 
-    pub fn compute_identity_hash(name: &str, mission: &str, author: &str) -> String {
+    pub fn compute_identity_hash(name: &str) -> String {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
         let mut hasher = DefaultHasher::new();
         name.hash(&mut hasher);
-        mission.hash(&mut hasher);
-        author.hash(&mut hasher);
         format!("{:016x}", hasher.finish())
     }
 
     pub fn identity_short_hash(space: &Space) -> Option<String> {
         space.identity_info().map(|info| {
-            let h = Self::compute_identity_hash(&info.system_name, &info.mission, &info.author);
+            let h = Self::compute_identity_hash(&info.system_name);
             format!("{}:{}", info.system_name, &h[..8.min(h.len())])
         })
     }
@@ -363,10 +357,10 @@ mod tests {
 
     #[test]
     fn test_identity_hash_deterministic() {
-        let h1 = LayerPipeline::compute_identity_hash("David", "memory", "Liu");
-        let h2 = LayerPipeline::compute_identity_hash("David", "memory", "Liu");
+        let h1 = LayerPipeline::compute_identity_hash("Epicode");
+        let h2 = LayerPipeline::compute_identity_hash("Epicode");
         assert_eq!(h1, h2);
-        let h3 = LayerPipeline::compute_identity_hash("David", "memory", "Other");
+        let h3 = LayerPipeline::compute_identity_hash("Other");
         assert_ne!(h1, h3);
     }
 

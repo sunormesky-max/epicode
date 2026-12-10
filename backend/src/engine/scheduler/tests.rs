@@ -2,6 +2,7 @@ use super::*;
 use crate::domain::tetra::EDGE_LENGTH;
 use crate::domain::tetra::{MemoryPayload, Tetrahedron};
 use crate::domain::vertex::Point3;
+use crate::engine::dynamics;
 use crate::engine::EmbeddingService;
 use crate::engine::GatewayCenter;
 use crate::engine::StorageManager;
@@ -51,11 +52,11 @@ impl MemoryImproveMockServer {
                         };
                         let body = serde_json::to_vec(&response).unwrap();
                         write!(
-                                stream,
-                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                                body.len()
-                            )
-                            .unwrap();
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .unwrap();
                         stream.write_all(&body).unwrap();
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -160,359 +161,54 @@ impl Drop for MemoryImproveTestDir {
     }
 }
 
-#[test]
-fn periodic_save_never_acks_unexecuted_signals() {
-    // An enabled cognitive engine used to turn the text "do not execute" into
-    // an executed acknowledgement. Keep the model available so this test
-    // exercises the production configuration without making an external call.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_server = Arc::clone(&stop);
-    let model_requests = Arc::new(AtomicUsize::new(0));
-    let request_counter = Arc::clone(&model_requests);
-    let server = std::thread::spawn(move || {
-        while !stop_server.load(Ordering::Relaxed) {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    request_counter.fetch_add(1, Ordering::Relaxed);
-                    stream
-                        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
-                        .unwrap();
-                    let mut request = [0u8; 4096];
-                    let _ = stream.read(&mut request);
-                    let body = r#"{"choices":[{"message":{"content":"do not execute"}}]}"#;
-                    let response = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        );
-                    let _ = stream.write_all(response.as_bytes());
+/// Model fixture that only counts connections and drops them: enough to tell
+/// whether the maintenance loop reached the model at all.
+struct CountingModel {
+    base_url: String,
+    requests: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl CountingModel {
+    fn start() -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let requests = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let (requests, stop) = (Arc::clone(&requests), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            requests.fetch_add(1, Ordering::Relaxed);
+                            drop(stream);
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        Err(error) => panic!("model fixture failed: {error}"),
+                    }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                Err(error) => panic!("local model fixture failed: {error}"),
-            }
+            })
+        };
+        Self {
+            base_url,
+            requests,
+            stop,
+            thread: Some(thread),
         }
-    });
-
-    let cognitive = Arc::new(CognitiveEngine::with_base(
-        "test-key",
-        "test-model",
-        &base_url,
-    ));
-    let (scheduler, _, _) = build_scheduler_with_cognitive(cognitive);
-    let queue = scheduler.drive_queue();
-    let make_signal = |description: &str| super::super::drive::DriveSignal {
-        id: 0,
-        timestamp: chrono::Utc::now().timestamp(),
-        intent_type: super::super::drive::DriveIntent::Suggest,
-        description: description.into(),
-        evidence: vec![],
-        urgency: super::super::drive::DriveUrgency::Medium,
-        target_capability: Some("conversation".into()),
-        emotion: None,
-        origin_tick: 0,
-        status: super::super::drive::DriveStatus::Pending,
-        feedback: None,
-        retry_count: 0,
-        expires_at: None,
-        enqueued_at_ms: 0,
-        time_budget_ms: None,
-        grounding: None,
-        terminal_reason: None,
-    };
-    let delivered = queue.enqueue(make_signal("Review this decision with the agent"));
-    let pending = queue.enqueue(make_signal("Present this suggestion to the user"));
-    assert_eq!(queue.poll(1)[0].id, delivered);
-
-    scheduler.auto_save();
-    scheduler.set_runtime_primary(true);
-    scheduler.auto_save();
-
-    stop.store(true, Ordering::Relaxed);
-    server.join().unwrap();
-    assert_eq!(model_requests.load(Ordering::Relaxed), 0);
-
-    let delivered_signal = queue.get_signal(delivered).unwrap();
-    assert!(matches!(
-        delivered_signal.status,
-        super::super::drive::DriveStatus::Delivered
-    ));
-    let pending_signal = queue.get_signal(pending).unwrap();
-    assert!(matches!(
-        pending_signal.status,
-        super::super::drive::DriveStatus::Pending
-    ));
-    for signal in [&delivered_signal, &pending_signal] {
-        assert!(signal.feedback.is_none());
-        assert_eq!(signal.retry_count, 0);
     }
-    assert_eq!(queue.stats()["executed"], 0);
-    assert_eq!(queue.stats()["rejected"], 0);
-    assert_eq!(queue.peek_unacked(10).len(), 2);
-}
 
-#[test]
-fn grounded_signal_expires_when_its_persistent_source_changes() {
-    let (scheduler, space, _) = build_scheduler();
-    let id = add_tetra_to_space(
-        &space,
-        Point3 {
-            x: 50.0,
-            y: 50.0,
-            z: 50.0,
-        },
-        "a current decision memory",
-        vec!["decision".into()],
-    );
-    let source = space.get_tetrahedron(id).unwrap();
-    let revision = super::super::drive::memory_revision(&source.data);
-    let signal = super::super::drive::DriveSignal {
-        id: 0,
-        timestamp: chrono::Utc::now().timestamp(),
-        intent_type: super::super::drive::DriveIntent::Suggest,
-        description: "Review a memory-backed decision".into(),
-        evidence: vec![id],
-        urgency: super::super::drive::DriveUrgency::Medium,
-        target_capability: Some("conversation".into()),
-        emotion: None,
-        origin_tick: 0,
-        status: super::super::drive::DriveStatus::Pending,
-        feedback: None,
-        retry_count: 0,
-        expires_at: None,
-        enqueued_at_ms: 0,
-        time_budget_ms: None,
-        grounding: Some(super::super::drive::DriveGrounding {
-            reason: "recent decision memory".into(),
-            evidence: vec![super::super::drive::DriveMemoryEvidence {
-                id,
-                revision: format!("{:016x}", revision),
-                recorded_at: source.data.timestamp,
-                last_reviewed_at: source.data.last_reviewed_ts,
-                importance: source.data.importance,
-            }],
-            uncertainty: vec![super::super::drive::DriveGroundingUncertainty::SingleMemorySource],
-            fresh_until: None,
-            complete: true,
-        }),
-        terminal_reason: None,
-    };
-    let now = chrono::Utc::now().timestamp();
-    assert!(scheduler.signal_evidence_is_current(&signal, now));
-    let drive_id = scheduler
-        .drive_queue()
-        .try_enqueue(signal)
-        .expect("grounded signal should be admitted");
-
-    let mut reviewed_memory = space.get_tetrahedron(id).unwrap().data;
-    reviewed_memory.last_reviewed_ts = Some(now);
-    space.update_payload(id, reviewed_memory).unwrap();
-    let mut projection = scheduler.drive_queue().get_signal(drive_id).unwrap();
-    scheduler.refresh_signal_grounding(&mut projection, now);
-    assert!(!projection
-        .grounding
-        .as_ref()
-        .unwrap()
-        .uncertainty
-        .contains(&super::super::drive::DriveGroundingUncertainty::NotReviewed));
-    assert!(scheduler.signal_evidence_is_current(&projection, now));
-
-    let mut updated = space.get_tetrahedron(id).unwrap().data;
-    updated.content = "the decision has changed".into();
-    updated.content_hash += 1;
-    space.update_payload(id, updated).unwrap();
-
-    let signal = scheduler.drive_queue().get_signal(drive_id).unwrap();
-    assert!(!scheduler.signal_evidence_is_current(&signal, now));
-    assert_eq!(
-        scheduler.drive_queue().expire_stale_evidence(&[drive_id]),
-        1
-    );
-    assert_eq!(scheduler.drive_queue().stats()["stale_evidence_expired"], 1);
-}
-
-#[test]
-fn l0_label_selection_filters_stale_sources_before_applying_the_limit() {
-    let (scheduler, space, _) = build_scheduler();
-    let now = chrono::Utc::now().timestamp();
-    let labels = vec!["decision".to_string()];
-    let stale_id = add_tetra_to_space(
-        &space,
-        Point3 {
-            x: 60.0,
-            y: 60.0,
-            z: 60.0,
-        },
-        "newest but expired decision",
-        labels.clone(),
-    );
-    let current_id = add_tetra_to_space(
-        &space,
-        Point3 {
-            x: 70.0,
-            y: 70.0,
-            z: 70.0,
-        },
-        "older current decision",
-        labels.clone(),
-    );
-    let mut stale = space.get_tetrahedron(stale_id).unwrap().data;
-    stale.timestamp = now - 10;
-    stale.valid_from = now - 10;
-    stale.expired_at = Some(now - 1);
-    space.update_payload(stale_id, stale).unwrap();
-    scheduler.gateway.update_label_index(stale_id, &[], &labels);
-
-    let mut current = space.get_tetrahedron(current_id).unwrap().data;
-    current.timestamp = now - 100;
-    current.valid_from = now - 100;
-    space.update_payload(current_id, current).unwrap();
-    scheduler
-        .gateway
-        .update_label_index(current_id, &[], &labels);
-
-    assert_eq!(
-        scheduler.gateway.list_by_labels(&["decision"], 1)[0].0,
-        stale_id
-    );
-    let selected = scheduler
-        .gateway
-        .list_by_labels_matching(&["decision"], 1, |_, memory| {
-            super::super::drive::memory_is_recent(memory, now, 1_800)
-        });
-    assert_eq!(selected[0].0, current_id);
-}
-
-#[test]
-fn new_contradiction_withholds_a_queued_action_suggestion() {
-    let (scheduler, space, knowledge) = build_scheduler();
-    let source_id = add_tetra_to_space(
-        &space,
-        Point3 {
-            x: 80.0,
-            y: 80.0,
-            z: 80.0,
-        },
-        "current decision source",
-        vec!["decision".into()],
-    );
-    let conflicting_id = add_tetra_to_space(
-        &space,
-        Point3 {
-            x: 90.0,
-            y: 90.0,
-            z: 90.0,
-        },
-        "current conflicting source",
-        vec!["decision".into()],
-    );
-    let source = space.get_tetrahedron(source_id).unwrap();
-    let signal = super::super::drive::DriveSignal {
-        id: 0,
-        timestamp: chrono::Utc::now().timestamp(),
-        intent_type: super::super::drive::DriveIntent::Suggest,
-        description: "Review a decision follow-up".into(),
-        evidence: vec![source_id],
-        urgency: super::super::drive::DriveUrgency::Medium,
-        target_capability: Some("conversation".into()),
-        emotion: None,
-        origin_tick: 0,
-        status: super::super::drive::DriveStatus::Pending,
-        feedback: None,
-        retry_count: 0,
-        expires_at: None,
-        enqueued_at_ms: 0,
-        time_budget_ms: None,
-        grounding: Some(super::super::drive::DriveGrounding {
-            reason: "recent decision memory".into(),
-            evidence: vec![super::super::drive::DriveMemoryEvidence {
-                id: source_id,
-                revision: format!(
-                    "{:016x}",
-                    super::super::drive::memory_revision(&source.data)
-                ),
-                recorded_at: source.data.timestamp,
-                last_reviewed_at: source.data.last_reviewed_ts,
-                importance: source.data.importance,
-            }],
-            uncertainty: vec![super::super::drive::DriveGroundingUncertainty::SingleMemorySource],
-            fresh_until: None,
-            complete: true,
-        }),
-        terminal_reason: None,
-    };
-    let now = chrono::Utc::now().timestamp();
-    assert!(scheduler.signal_evidence_is_current(&signal, now));
-    let drive_id = scheduler
-        .drive_queue()
-        .try_enqueue(signal)
-        .expect("suggestion should be admitted before contradiction appears");
-
-    knowledge.add_relation(
-        source_id,
-        conflicting_id,
-        super::super::knowledge::RelationType::Contradicts,
-        0.5,
-    );
-
-    let signal = scheduler.drive_queue().get_signal(drive_id).unwrap();
-    assert!(!scheduler.signal_evidence_is_current(&signal, now));
-    assert_eq!(
-        scheduler.drive_queue().expire_stale_evidence(&[drive_id]),
-        1
-    );
-    assert_eq!(scheduler.drive_queue().stats()["stale_evidence_expired"], 1);
-}
-
-#[test]
-fn l0_recall_fixture_preserves_real_sources_and_orders_by_retrieval_signal() {
-    let recall = serde_json::json!({
-        "results": {
-            "decision": [
-                {"id": 12, "content": "Highest duplicate", "timestamp": 100, "relevance": [0.95, 0.1]},
-                {"id": 12, "content": "Lower duplicate", "timestamp": 100, "relevance": [0.1, 0.1]},
-                {"id": 13, "content": "Second relevance", "timestamp": 101, "relevance": [0.9, 0.2]},
-                {"id": 14, "timestamp": 102, "relevance": [1.0, 0.0]}
-            ]
+    fn finish(mut self) -> usize {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
         }
-    });
-
-    let evidence = recalled_drive_evidence(&recall);
-
-    assert_eq!(evidence.len(), 2);
-    assert_eq!(evidence[0].id, 12);
-    assert_eq!(evidence[0].content, "Highest duplicate");
-    assert_eq!(evidence[1].id, 13);
-    let summary = local_exploration_summary("question", &evidence, &[]).unwrap();
-    assert!(summary.contains("[#13]"));
-    assert!(summary.contains("[#12]"));
-    assert!(summary.contains("not independent verification"));
-}
-
-#[test]
-fn sparse_or_conflicting_recall_never_becomes_an_answer_memory() {
-    assert_eq!(
-        local_exploration_summary("question", &[], &[]),
-        Err(ExploreBlockReason::NoCurrentEvidence)
-    );
-    let one_source = vec![RecalledDriveEvidence {
-        id: 42,
-        content: "One related source".into(),
-        timestamp: 100,
-        relevance: 0.1,
-    }];
-    let summary = local_exploration_summary("question", &one_source, &[]).unwrap();
-    assert!(summary.contains("One related memory only"));
-    assert!(summary.contains("[#42]"));
-    assert_eq!(
-        local_exploration_summary("question", &one_source, &[42, 43]),
-        Err(ExploreBlockReason::ConflictingEvidence)
-    );
-    assert!(recalled_drive_evidence(&serde_json::json!({"results": null})).is_empty());
+        self.requests.load(Ordering::Relaxed)
+    }
 }
 
 #[test]
@@ -613,11 +309,9 @@ fn build_scheduler_with_services(
     let bus = super::super::bus::EventBus::new(64);
     let tx = bus.sender();
     let rx = bus.subscribe();
-    let energy = Arc::new(EnergyCenter::new(10000.0, 8.0, tx.clone(), bus.subscribe()));
     let knowledge = Arc::new(KnowledgeGraph::new());
     let gateway = Arc::new(GatewayCenter::new(
         space.clone(),
-        energy.clone(),
         cognitive.clone(),
         tx.clone(),
         bus.subscribe(),
@@ -625,17 +319,15 @@ fn build_scheduler_with_services(
         embedding.clone(),
         None,
     ));
-    let security = Arc::new(SecurityGuard::from_env());
+    let security = Arc::new(SecurityGuard::default());
     let scheduler = Arc::new(SchedulerCenter::with_security(
         space.clone(),
-        energy.clone(),
         knowledge.clone(),
         cognitive.clone(),
         gateway.clone(),
         tx,
         rx,
         1000,
-        10000.0,
         security,
         storage,
     ));
@@ -891,37 +583,6 @@ fn seed_reality(space: &Space) -> Vec<TetraId> {
     ids
 }
 
-#[test]
-fn api_search_scored_routes_auto_and_fusion_through_mode_specific_search() {
-    let (scheduler, space, _knowledge) = build_scheduler();
-    seed_reality(&space);
-
-    for mode in [
-        super::super::search_engine::SearchMode::Auto,
-        super::super::search_engine::SearchMode::Fusion,
-    ] {
-        let filters = super::super::search_engine::SearchFilters {
-            mode,
-            ..Default::default()
-        };
-        let (results, notes) = scheduler
-            .api_search_scored(
-                "what happened before quantum wave function",
-                5,
-                Some(&filters),
-            )
-            .expect("mode-specific search should succeed");
-        assert!(
-            !results.is_empty(),
-            "{mode:?} should return fixture matches"
-        );
-        assert!(
-            !notes.matched_by_map.is_empty(),
-            "{mode:?} should preserve the sources reported by search_with_mode"
-        );
-    }
-}
-
 /// The account default on a live 4D dial (M10): the scheduler backfills a
 /// short page only — after governance, against the caller's real limit — and
 /// hands a query that 4D and the base search both miss to the full Hybrid
@@ -993,8 +654,8 @@ fn live_default_backfills_after_governance_and_keeps_the_hybrid_recall_floor() {
 
     // the only thing the raw query reaches is quarantined: 4D and the base
     // search both come back empty after governance, and the full Hybrid
-    // pipeline answers instead — the recall floor is the pre-4D one, and no
-    // knowledge-gap note is written for an answered query
+    // pipeline answers instead — the recall floor is the pre-4D one, and a
+    // read never writes anything back into the space
     let before = space.tetra_count();
     let (results, _notes) = scheduler
         .api_search_scored("runbook 部署", 5, None)
@@ -1006,7 +667,7 @@ fn live_default_backfills_after_governance_and_keeps_the_hybrid_recall_floor() {
     assert_eq!(space.tetra_count(), before);
 
     // the explicit mode stays pure 4D: the quarantined hit is filtered and
-    // nothing else is searched — empty, and no note either
+    // nothing else is searched — empty
     let filters = super::super::search_engine::SearchFilters {
         mode: super::super::search_engine::SearchMode::Space4,
         ..Default::default()
@@ -1117,71 +778,38 @@ fn snapshot_matches_space_state() {
     assert_eq!(clustered.len(), 21, "all 21 tetras should be in a cluster");
 }
 
-// ---- Test: collect_state_from_snap produces correct metrics ----
+// ---- Test: a cohesive cluster has lower label entropy than a mixed one ----
 
 #[test]
-fn collect_state_accurate_metrics() {
+fn cluster_entropy_ranks_cohesive_below_diverse() {
     let (sched, space, _kg) = build_scheduler();
     seed_reality(&space);
 
     let snap = sched.build_snapshot();
-    let state = sched.collect_state_from_snap(&snap);
+    let entropy_of = |label: &str| {
+        let cluster = snap
+            .clusters
+            .iter()
+            .find(|c| {
+                c.tetra_ids
+                    .iter()
+                    .any(|id| snap.labels_map[id].iter().any(|l| l == label))
+            })
+            .unwrap_or_else(|| panic!("no cluster holds the {label} memories"));
+        dynamics::compute_entropy_from_labels(&cluster.tetra_ids, &snap.labels_map)
+    };
+    let physics = entropy_of("physics");
+    let mixed = entropy_of("cooking");
 
-    assert_eq!(state.total_tetras, 21);
-    assert_eq!(state.total_clusters, 3);
-
-    // Cluster 0 (physics, 7 tetras) should have lower entropy than mixed cluster
+    // Cluster A (physics, 7 tetras) should be reasonably cohesive
     assert!(
-        state.clusters[0].entropy < 0.7,
-        "physics cluster should be moderately cohesive, entropy={}",
-        state.clusters[0].entropy
+        physics < 0.7,
+        "physics cluster should be moderately cohesive, entropy={physics}"
     );
-
-    // Cluster 2 (mixed, 7 tetras) should have the highest entropy (all different labels)
+    // Cluster C (mixed, 7 tetras) carries the most different labels
     assert!(
-        state.clusters[2].entropy >= state.clusters[0].entropy,
-        "mixed cluster entropy ({}) >= physics cluster entropy ({})",
-        state.clusters[2].entropy,
-        state.clusters[0].entropy
-    );
-
-    // Memory info should have correct cluster assignments
-    let physics_memories: Vec<_> = state
-        .memories
-        .iter()
-        .filter(|m| m.labels.contains(&"physics".to_string()))
-        .collect();
-    assert_eq!(physics_memories.len(), 7);
-    assert!(physics_memories
-        .iter()
-        .all(|m| m.cluster_index == 0 || m.cluster_index < 3));
-
-    // Energy should match
-    assert!(
-        state.energy > 9000.0,
-        "energy should be near max after replenish"
-    );
-}
-
-// ---- Test: auto_pulse reads from snapshot without crashing ----
-
-#[test]
-fn auto_pulse_uses_snapshot() {
-    let (sched, space, _kg) = build_scheduler();
-    seed_reality(&space);
-
-    // Manually tick to set tick_count > 0
-    sched.tick_count.fetch_add(1, Ordering::SeqCst);
-    sched.energy.replenish(100.0);
-
-    let snap = sched.build_snapshot();
-    sched.auto_pulse(&snap);
-
-    // Verify pulse actually ran — should not panic, clusters should still be valid
-    let clusters = space.find_clusters();
-    assert!(
-        clusters.len() >= 3,
-        "clusters should remain intact after pulse"
+        mixed >= physics,
+        "mixed cluster entropy ({mixed}) >= physics cluster entropy ({physics})"
     );
 }
 
@@ -1259,39 +887,16 @@ fn auto_fission_splits_diverse_cluster() {
     );
 }
 
-// ---- Test: perform_fission_from_snap uses snapshot data ----
-
-#[test]
-fn fission_from_snap_no_extra_locks() {
-    let (sched, space, _kg) = build_scheduler();
-    // Create a diverse cluster at EDGE_LENGTH spacing
-    for i in 0..8 {
-        let label = format!("label-{}", i);
-        let core = Point3::new(i as f64 * EDGE_LENGTH, 0.0, 0.0);
-        add_tetra_to_space(&space, core, &format!("content {}", i), vec![label]);
-    }
-
-    sched.tick_count.fetch_add(20, Ordering::SeqCst);
-    let snap = sched.build_snapshot();
-
-    let result = sched.perform_fission_from_snap(0, 0, 8.0, "TestFission", &snap);
-    assert!(result, "fission should succeed on diverse cluster");
-
-    // Should have split — at minimum tetras are now in different spatial positions
-    let after_tetras = space.all_tetrahedrons();
-    assert!(after_tetras.len() == 8, "no tetras lost");
-}
-
-// ---- Test: Full tick cycle with snapshot (tick_and_maybe_think) ----
+// ---- Test: maintenance ticks keep the space intact ----
 
 #[test]
 fn full_tick_cycle_consistent() {
     let (sched, space, _kg) = build_scheduler();
     seed_reality(&space);
 
-    // Simulate 25 ticks (covers tick%5 and tick%10 paths)
+    // 25 ticks (covers the tick%5 fission/save/flush path)
     for _ in 0..25 {
-        let _ = sched.tick_and_maybe_think();
+        sched.maintenance_tick();
     }
 
     let final_tetras = space.all_tetrahedrons();
@@ -1300,7 +905,7 @@ fn full_tick_cycle_consistent() {
     let clusters = space.find_clusters();
     assert!(!clusters.is_empty(), "clusters should still exist");
 
-    // Verify mass has been updated (auto_pulse adds mass) or at minimum no data loss
+    // Verify mass has not shrunk and no data was lost
     let total_mass: f64 = final_tetras.iter().map(|t| t.mass).sum();
     assert!(
         total_mass >= 21.0,
@@ -1308,10 +913,58 @@ fn full_tick_cycle_consistent() {
         total_mass
     );
 
-    // Verify decision history was recorded (tick%5 triggers cognitive path)
-    let state = sched.collect_state_internal();
-    assert_eq!(state.tick, 25);
-    assert!(state.total_tetras >= 21);
+    assert_eq!(sched.tick_count.load(Ordering::SeqCst), 25);
+}
+
+/// The scheduler is the governance layer: the maintenance loop never calls
+/// the model, even with a configured cognitive engine — the LLM is only
+/// consulted on demand (classification, memory_improve). 205 ticks cover the
+/// fission cadence, four consolidation cycles and one low-quality sweep.
+#[test]
+fn maintenance_never_calls_the_model_and_keeps_every_memory() {
+    let model = CountingModel::start();
+    let cognitive = Arc::new(CognitiveEngine::with_base(
+        "test-key",
+        "test-model",
+        &model.base_url,
+    ));
+    let (sched, space, _kg) = build_scheduler_with_cognitive(cognitive);
+    seed_reality(&space);
+
+    for _ in 0..205 {
+        sched.maintenance_tick();
+    }
+
+    let final_tetras = space.all_tetrahedrons();
+    assert_eq!(
+        final_tetras.len(),
+        21,
+        "no tetras lost across the full cycle"
+    );
+    for t in &final_tetras {
+        assert!(
+            t.core.x.is_finite(),
+            "x should be finite for tetra {}",
+            t.id
+        );
+        assert!(
+            t.core.y.is_finite(),
+            "y should be finite for tetra {}",
+            t.id
+        );
+        assert!(
+            t.core.z.is_finite(),
+            "z should be finite for tetra {}",
+            t.id
+        );
+        assert!(t.mass > 0.0, "mass should be positive for tetra {}", t.id);
+    }
+    assert_eq!(
+        model.requests.load(Ordering::Relaxed),
+        0,
+        "maintenance must stay model-free"
+    );
+    assert_eq!(model.finish(), 0);
 }
 
 // ---- Test: Memory creation through API path ----
@@ -1364,7 +1017,7 @@ fn repeated_fission_stable() {
 
     // Run 50 ticks to trigger multiple fission cycles
     for _ in 0..50 {
-        let _ = sched.tick_and_maybe_think();
+        sched.maintenance_tick();
     }
 
     let final_tetras = space.all_tetrahedrons();
@@ -1444,256 +1097,6 @@ fn snapshot_is_consistent_view() {
     }
 }
 
-// ---- Test: generate_aliases doesn't crash with snapshot ----
-
-/// Reproduction: the same first 10 cold memories were re-sampled on every
-/// review, so one KEEP verdict was applied again and again (importance
-/// ratcheted to the 3.0 cap) and the remaining cold memories were never seen.
-#[test]
-fn cold_review_applies_each_verdict_once_and_covers_all_cold_memories() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let base_url = format!("http://{}", listener.local_addr().unwrap());
-    let stop = Arc::new(AtomicBool::new(false));
-    let calls = Arc::new(AtomicUsize::new(0));
-    let server = {
-        let (stop, calls) = (Arc::clone(&stop), Arc::clone(&calls));
-        std::thread::spawn(move || {
-            let verdicts: String = (0..64).map(|i| format!("#{i}:KEEP\\n")).collect();
-            let body = format!(r#"{{"choices":[{{"message":{{"content":"{verdicts}"}}}}]}}"#);
-            while !stop.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        calls.fetch_add(1, Ordering::Relaxed);
-                        let _ = stream.set_nonblocking(false);
-                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                        let mut request = [0u8; 65536];
-                        let _ = stream.read(&mut request);
-                        let response = format!(
-                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                                body.len(),
-                                body
-                            );
-                        let _ = stream.write_all(response.as_bytes());
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(2));
-                    }
-                    Err(e) => panic!("model fixture failed: {e}"),
-                }
-            }
-        })
-    };
-    let cognitive = Arc::new(CognitiveEngine::with_base(
-        "test-key",
-        "test-model",
-        &base_url,
-    ));
-    let (scheduler, space, _) = build_scheduler_with_cognitive(cognitive);
-    let ids: Vec<TetraId> = (0..30)
-        .map(|i| {
-            add_tetra_to_space(
-                &space,
-                Point3 {
-                    x: 20.0 * i as f64,
-                    y: 7.0,
-                    z: 3.0,
-                },
-                &format!("cold memory {i}"),
-                vec!["note".into()],
-            )
-        })
-        .collect();
-    let rounds = 10;
-    let reviewed: usize = (0..rounds).map(|_| scheduler.review_cold_memories()).sum();
-    stop.store(true, Ordering::Relaxed);
-    server.join().unwrap();
-
-    let importances: Vec<f64> = ids
-        .iter()
-        .map(|id| space.get_tetrahedron(*id).unwrap().data.importance)
-        .collect();
-    let max = importances.iter().cloned().fold(0.0, f64::max);
-    let covered = importances.iter().filter(|v| **v > 1.0).count();
-    eprintln!(
-            "R11COLD rounds={rounds} model_calls={} reviewed={reviewed} covered={covered}/30 max_importance={max:.2}",
-            calls.load(Ordering::Relaxed)
-        );
-    assert_eq!(covered, 30, "every cold memory reviewed once");
-    assert!(
-        (max - 1.3).abs() < 1e-9,
-        "one KEEP verdict = one +0.3 boost"
-    );
-    assert_eq!(reviewed, 30);
-    assert_eq!(
-        calls.load(Ordering::Relaxed),
-        3,
-        "no model call once nothing is due"
-    );
-}
-
-/// Reproduction: personality export/import used to drop every temporal and
-/// provenance field — imported memories were re-dated to "now", cut to a
-/// 150-char preview, and lost their validity window, class and source agent.
-#[test]
-fn personality_round_trip_preserves_memory_time_and_provenance() {
-    let base = std::env::temp_dir().join(format!("epicode-persona-{}", uuid::Uuid::new_v4()));
-    let src = crate::engine::Engine::with_data_dir(base.join("src"));
-    let body = format!(
-        "Decision record: {}",
-        "we keep sqlite for local durability because it survives power loss. ".repeat(5)
-    );
-    let ts = 1_735_689_600; // 2025-01-01T00:00:00Z
-    let (id, _) = src
-        .scheduler
-        .api_create_memory_with_time(&body, vec!["decision".into()], ts)
-        .unwrap();
-    let mut d = src.space.get_tetrahedron(id).unwrap().data.clone();
-    d.importance = 2.5;
-    d.valid_from = ts;
-    d.valid_to = Some(ts + 30 * 86_400);
-    d.invalidated_at = Some(ts + 31 * 86_400);
-    d.memory_class = Some("permanent".into());
-    d.source_agent = Some("agent-alpha".into());
-    src.space.update_payload(id, d).unwrap();
-    let pkg = src.scheduler.api_export_personality().unwrap();
-
-    let dst = crate::engine::Engine::with_data_dir(base.join("dst"));
-    let result = dst.scheduler.api_import_personality(&pkg).unwrap();
-    assert_eq!(result["core_memories_restored"], 1);
-    let (_, got) = dst
-        .space
-        .all_tetras_meta()
-        .into_iter()
-        .filter_map(|m| dst.space.get_tetrahedron(m.id).map(|t| (m.id, t.data)))
-        .find(|(_, p)| p.labels.iter().any(|l| l == "imported"))
-        .unwrap();
-    assert_eq!(got.timestamp, ts);
-    assert_eq!(got.valid_from, ts);
-    assert_eq!(got.valid_to, Some(ts + 30 * 86_400));
-    assert_eq!(got.invalidated_at, Some(ts + 31 * 86_400));
-    assert_eq!(got.memory_class.as_deref(), Some("permanent"));
-    assert_eq!(got.source_agent.as_deref(), Some("agent-alpha"));
-    assert_eq!(got.content, format!("[imported] {}", body.trim()));
-    assert!(got.labels.iter().any(|l| l == "decision"));
-    assert!(!got.enforced);
-
-    // a second hop keeps one "[imported]" prefix and the original time
-    let again = ImportedMemory::from_export(
-        &dst.scheduler.api_export_personality().unwrap()["core_memories"][0],
-        chrono::Utc::now().timestamp(),
-    )
-    .unwrap();
-    assert_eq!(again.content, got.content);
-    assert_eq!(again.timestamp, ts);
-    drop((src, dst));
-    let _ = std::fs::remove_dir_all(&base);
-}
-
-#[test]
-fn imported_memory_sanitizes_legacy_and_hostile_entries() {
-    let now = 2_000_000_000;
-    // legacy 1.0 entry: preview only, no time → dated at import time
-    let legacy = ImportedMemory::from_export(
-        &serde_json::json!({"preview": "[imported] [imported] old fact", "importance": 9.0,
-                                "labels": ["quarantine", "enforced", "topic"]}),
-        now,
-    )
-    .unwrap();
-    assert_eq!(legacy.content, "[imported] old fact");
-    assert_eq!(legacy.timestamp, now);
-    assert_eq!(legacy.valid_from, now);
-    assert_eq!(legacy.importance, Some(3.0));
-    assert_eq!(legacy.labels, vec!["topic", "imported", "l0-exempt"]);
-    // future / negative / inverted times are not trusted
-    let hostile = ImportedMemory::from_export(
-        &serde_json::json!({"content": "x fact", "timestamp": now + 86_400,
-                                "valid_from": 1_000, "valid_to": 10, "memory_class": "god",
-                                "importance": f64::NAN}),
-        now,
-    )
-    .unwrap();
-    assert_eq!(hostile.timestamp, 1_000);
-    assert_eq!(hostile.valid_from, 1_000);
-    assert_eq!(hostile.valid_to, None);
-    assert_eq!(hostile.memory_class, None);
-    assert_eq!(hostile.importance, None);
-    assert!(
-        ImportedMemory::from_export(&serde_json::json!({"content": "[imported] "}), now).is_none()
-    );
-    assert!(ImportedMemory::from_export(&serde_json::json!({"labels": []}), now).is_none());
-}
-
-#[test]
-fn personality_import_reserves_quota_per_new_memory() {
-    let dir = std::env::temp_dir().join(format!("epicode-persona-q-{}", uuid::Uuid::new_v4()));
-    let engine = crate::engine::Engine::with_data_dir(dir.clone());
-    let pkg = serde_json::json!({
-        "format": "epicode-personality/1.0",
-        "core_memories": [
-            {"preview": "alpha fact about the deployment pipeline"},
-            {"preview": "beta fact about the backup schedule"},
-            {"preview": "alpha fact about the deployment pipeline"},
-            {"preview": "gamma fact about the incident runbook"},
-        ]
-    });
-    let budget = 2usize;
-    let used = std::cell::Cell::new(0usize);
-    let mut reserve = || {
-        if used.get() >= budget {
-            return Err("memory limit reached".to_string());
-        }
-        used.set(used.get() + 1);
-        Ok(())
-    };
-    let mut release = || used.set(used.get() - 1);
-    let r = engine
-        .scheduler
-        .api_import_personality_with_quota(&pkg, &mut reserve, &mut release)
-        .unwrap();
-    let restored = r["core_memories_restored"].as_u64().unwrap() as usize;
-    let deduped = r["core_memories_deduped"].as_u64().unwrap() as usize;
-    let over = r["core_memories_over_quota"].as_u64().unwrap() as usize;
-    assert_eq!(
-        restored,
-        used.get(),
-        "quota charged exactly for new memories"
-    );
-    assert!(restored <= budget);
-    assert_eq!(restored + deduped + over, 4);
-    assert!(over >= 1);
-    drop(engine);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn generate_aliases_with_snapshot() {
-    let (sched, space, _kg) = build_scheduler();
-    seed_reality(&space);
-
-    let snap = sched.build_snapshot();
-    // generate_aliases with cognitive disabled should be a no-op
-    sched.generate_aliases(0, &snap);
-
-    let tetras = space.all_tetrahedrons();
-    assert_eq!(tetras.len(), 21, "no tetras lost");
-}
-
-// ---- Test: reclassify_memories with snapshot ----
-
-#[test]
-fn reclassify_memories_with_snapshot() {
-    let (sched, space, _kg) = build_scheduler();
-    seed_reality(&space);
-
-    let snap = sched.build_snapshot();
-    // reclassify with cognitive disabled should be a no-op
-    sched.reclassify_memories(0, &snap);
-
-    let tetras = space.all_tetrahedrons();
-    assert_eq!(tetras.len(), 21, "no tetras lost");
-}
-
 // ---- Test: Tick snapshot entropy matches per-cluster computation ----
 
 #[test]
@@ -1724,81 +1127,46 @@ fn snapshot_entropy_accuracy() {
 #[test]
 fn horizon_observability_tracks_missed_commits() {
     let (sched, _space, _kg) = build_scheduler();
-    let (phase, _p, debt, missed) = sched.horizon_observability();
+    let (phase, _pressure, missed) = sched.horizon_observability();
     assert_eq!(missed, 0);
-    assert_eq!(debt, 0);
     assert!(!phase.is_empty());
     sched.horizon.lock().note_defer();
-    let (_phase2, _p2, debt2, missed2) = sched.horizon_observability();
+    let (_phase2, _pressure2, missed2) = sched.horizon_observability();
     assert_eq!(missed2, 1);
-    assert_eq!(debt2, 1);
 }
 
-// ---- Test: api_dream energy gate (R4-S04) ----
+// ---- Test: the production loop ticks, saves and stops on Shutdown ----
 
 #[test]
-fn api_dream_consumes_energy_and_dry_run_does_not() {
-    let (sched, _space, _kg) = build_scheduler();
-    let before = sched.energy.available();
-    assert!(before >= 15.0);
-    sched.api_dream(true).expect("dry_run dream");
-    assert!(
-        (sched.energy.available() - before).abs() < 0.01,
-        "dry_run must not consume energy"
-    );
-    sched.api_dream(false).expect("dream with energy");
-    let after = sched.energy.available();
-    assert!(
-        (before - after - 15.0).abs() < 0.01,
-        "api_dream should consume 15.0 energy (before={before}, after={after})"
-    );
-}
-
-#[test]
-fn api_dream_rejects_when_energy_insufficient() {
-    let (sched, _space, _kg) = build_scheduler();
-    let available = sched.energy.available();
-    if available > 14.0 {
-        assert!(
-            sched.energy.consume(available - 14.0),
-            "should drain to just under dream cost"
-        );
-    }
-    assert!(sched.energy.available() < 15.0);
-    let err = sched.api_dream(false).expect_err("must reject");
-    assert!(err.contains("insufficient energy"), "got: {err}");
-    // Failed attempt must not further drain the remaining budget.
-    assert!((sched.energy.available() - 14.0).abs() < 0.01);
-}
-
-#[test]
-fn api_dream_is_single_flight_with_other_dream_paths() {
-    let (sched, _space, _kg) = build_scheduler();
-    let before = sched.energy.available();
-    // 模拟 auto_dream / LLM Dream 正在进行
-    let held = sched.dream_gate.try_acquire().expect("gate free");
-    let err = sched
-        .api_dream(false)
-        .expect_err("must refuse concurrent dream");
-    assert!(err.contains("already running"), "got: {err}");
-    assert!(
-        (sched.energy.available() - before).abs() < 0.01,
-        "refused dream must not consume energy"
-    );
-    // dry_run 只读,不受闸门限制
-    sched.api_dream(true).expect("dry_run allowed");
-    drop(held);
-    sched.tick_count.store(42, Ordering::SeqCst);
-    sched.api_dream(false).expect("dream after gate released");
+fn maintenance_loop_ticks_and_stops_on_shutdown() {
+    let (sched, space, _kg) = build_scheduler();
+    seed_reality(&space);
+    sched.set_tick_interval(50);
+    sched.horizon.lock().note_stimulus(1.0);
+    let rx = sched.tx.subscribe();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let ticks = rt.block_on(async {
+        let handle = tokio::spawn(sched.clone().run(rx));
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let ticks = sched.tick_count.load(Ordering::SeqCst);
+        let _ = sched.tx.send(EngineEvent::Shutdown);
+        tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+            .await
+            .expect("the loop must stop on Shutdown")
+            .expect("the loop task must not panic");
+        ticks
+    });
+    assert!(ticks >= 2, "the loop barely ticked: {ticks}");
     assert_eq!(
-        sched.last_dream_tick.load(Ordering::SeqCst),
-        42,
-        "manual dream must reset the auto-dream interval"
+        space.all_tetrahedrons().len(),
+        21,
+        "no tetras lost while the loop ran"
     );
-    assert!(
-        sched.dream_gate.try_acquire().is_some(),
-        "gate released after api_dream"
-    );
+    // the loop permit is released on exit, so a restart is accepted
+    assert!(sched.loop_gate.try_acquire().is_some());
 }
 
 // ---- Test: Large-scale scenario (100 memories) ----
@@ -1835,7 +1203,7 @@ fn large_scale_100_memories() {
 
     // Run 10 ticks
     for _ in 0..10 {
-        let _ = sched.tick_and_maybe_think();
+        sched.maintenance_tick();
     }
 
     let final_tetras = space.all_tetrahedrons();
@@ -1845,353 +1213,8 @@ fn large_scale_100_memories() {
         "no tetras lost in large-scale test"
     );
 
-    let state = sched.collect_state_internal();
     assert!(
-        state.total_clusters >= 1,
-        "should have at least 1 cluster with 100 memories"
+        !space.find_clusters().is_empty(),
+        "clusters should still exist with 100 memories"
     );
-    assert_eq!(state.total_tetras, 100);
-}
-
-/// Local slow model fixture: one thread per connection, sleeps `llm_ms`,
-/// tracks total requests, current and peak concurrent requests.
-struct SlowModel {
-    base_url: String,
-    stop: Arc<AtomicBool>,
-    requests: Arc<AtomicUsize>,
-    in_flight: Arc<AtomicUsize>,
-    peak: Arc<AtomicUsize>,
-    server: Option<std::thread::JoinHandle<()>>,
-}
-
-impl SlowModel {
-    fn start(llm_ms: u64) -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let stop = Arc::new(AtomicBool::new(false));
-        let requests = Arc::new(AtomicUsize::new(0));
-        let in_flight = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-        let server = {
-            let (stop, requests, in_flight, peak) = (
-                Arc::clone(&stop),
-                Arc::clone(&requests),
-                Arc::clone(&in_flight),
-                Arc::clone(&peak),
-            );
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    match listener.accept() {
-                        Ok((mut stream, _)) => {
-                            let (requests, in_flight, peak) =
-                                (requests.clone(), in_flight.clone(), peak.clone());
-                            std::thread::spawn(move || {
-                                requests.fetch_add(1, Ordering::Relaxed);
-                                let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-                                peak.fetch_max(now, Ordering::SeqCst);
-                                let _ = stream.set_nonblocking(false);
-                                let _ = stream
-                                    .set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                                let mut request = [0u8; 65536];
-                                let _ = stream.read(&mut request);
-                                std::thread::sleep(std::time::Duration::from_millis(llm_ms));
-                                let body =
-                                    r#"{"choices":[{"message":{"content":"no action needed"}}]}"#;
-                                let response = format!(
-                                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                                        body.len(),
-                                        body
-                                    );
-                                let _ = stream.write_all(response.as_bytes());
-                                in_flight.fetch_sub(1, Ordering::SeqCst);
-                            });
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(std::time::Duration::from_millis(2));
-                        }
-                        Err(e) => panic!("model fixture failed: {e}"),
-                    }
-                }
-            })
-        };
-        SlowModel {
-            base_url,
-            stop,
-            requests,
-            in_flight,
-            peak,
-            server: Some(server),
-        }
-    }
-
-    fn finish(mut self) -> (usize, usize) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(s) = self.server.take() {
-            s.join().unwrap();
-        }
-        (
-            self.requests.load(Ordering::Relaxed),
-            self.peak.load(Ordering::SeqCst),
-        )
-    }
-}
-
-/// Layered-run harness: a slow model (LLM_MS per call) behind the real
-/// `run_unified` loop. Measures how many scheduler ticks (routine layer)
-/// complete in a fixed window, how many beats were deferred, and the peak
-/// number of concurrent model calls (deliberative single-flight).
-fn run_layer_harness(llm_ms: u64, window_ms: u64) -> (u64, u64, usize, usize) {
-    let model = SlowModel::start(llm_ms);
-    let cognitive = Arc::new(CognitiveEngine::with_base(
-        "test-key",
-        "test-model",
-        &model.base_url,
-    ));
-    let (scheduler, space, _) = build_scheduler_with_cognitive(cognitive);
-    // unlabeled memories keep the space "unhealthy" so every 5th tick wants the model
-    for i in 0..12 {
-        add_tetra_to_space(
-            &space,
-            Point3 {
-                x: 20.0 * i as f64,
-                y: 7.0,
-                z: 3.0,
-            },
-            &format!("orphan memory {i}"),
-            vec![],
-        );
-    }
-    scheduler.set_tick_interval(50);
-    scheduler.horizon.lock().note_stimulus(1.0);
-    let rx = scheduler.tx.subscribe();
-    let start_tick = scheduler.tick_count.load(Ordering::SeqCst);
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .unwrap();
-    let ticks = rt.block_on(async {
-        let handle = tokio::spawn(scheduler.clone().run_with_rx(rx));
-        tokio::time::sleep(std::time::Duration::from_millis(window_ms)).await;
-        let ticks = scheduler.tick_count.load(Ordering::SeqCst) - start_tick;
-        let _ = scheduler.tx.send(EngineEvent::Shutdown);
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), handle).await;
-        ticks
-    });
-    rt.shutdown_timeout(std::time::Duration::from_millis(llm_ms * 3 + 2000));
-    let missed = scheduler.horizon_observability().3;
-    let (calls, peak) = model.finish();
-    (ticks, missed, calls, peak)
-}
-
-/// Timing harness (machine-dependent, so not part of the default suite):
-/// `cargo test --lib -- --ignored --nocapture layered_loop quiet_loop`
-#[test]
-#[ignore]
-fn layered_loop_keeps_model_calls_single_flight() {
-    let (ticks, missed, calls, peak) = run_layer_harness(800, 4000);
-    eprintln!("R11LAYER llm_ms=800 window_ms=4000 ticks={ticks} deferred_beats={missed} model_calls={calls} peak_concurrent_calls={peak}");
-    assert!(calls >= 1, "the slow model was never called");
-    assert_eq!(peak, 1, "scheduler model calls must stay single-flight");
-}
-
-/// Reproduction: the commit cycle used to hold `cycle_gate` for the whole
-/// model round-trip, so every routine tick in that window was deferred.
-#[test]
-fn slow_model_call_releases_cycle_gate_and_back_pressures_new_thoughts() {
-    let model = SlowModel::start(5_000);
-    let cognitive = Arc::new(CognitiveEngine::with_base(
-        "test-key",
-        "test-model",
-        &model.base_url,
-    ));
-    let (scheduler, space, _) = build_scheduler_with_cognitive(cognitive);
-    for i in 0..12 {
-        add_tetra_to_space(
-            &space,
-            Point3 {
-                x: 20.0 * i as f64,
-                y: 7.0,
-                z: 3.0,
-            },
-            &format!("orphan memory {i}"),
-            vec![],
-        );
-    }
-    let permit = scheduler.cycle_gate.try_acquire().unwrap();
-    let worker = {
-        let s = scheduler.clone();
-        std::thread::spawn(move || s.run_commit_cycle(permit))
-    };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while model.in_flight.load(Ordering::SeqCst) == 0 {
-        assert!(std::time::Instant::now() < deadline, "model never called");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    // Routine layer can run while the model call is in flight.
-    let routine = scheduler.cycle_gate.try_acquire();
-    assert!(routine.is_some(), "cycle gate still held during model call");
-    assert!(scheduler
-        .deliberative_gate
-        .in_flight
-        .load(Ordering::Acquire));
-    // A second commit cycle that wants to think (tick 30: metacognition check +
-    // cognitive hooks) is back-pressured, not stacked on top of the slow call.
-    scheduler.tick_count.store(30, Ordering::SeqCst);
-    scheduler.run_commit_cycle(routine.unwrap());
-    assert_eq!(scheduler.layers.deferred(RunLayer::Deliberative), 2);
-    assert_eq!(model.requests.load(Ordering::SeqCst), 1);
-    worker.join().unwrap();
-    assert_eq!(scheduler.layers.runs(RunLayer::Deliberative), 1);
-    assert_eq!(scheduler.layers.runs(RunLayer::Routine), 2);
-    assert!(!scheduler.cycle_gate.in_flight.load(Ordering::Acquire));
-    assert!(!scheduler
-        .deliberative_gate
-        .in_flight
-        .load(Ordering::Acquire));
-    let snapshot = scheduler.run_layers_snapshot();
-    assert_eq!(snapshot["layers"]["deliberative"]["deferred"], 2);
-    assert!(
-        snapshot["layers"]["deliberative"]["max_ms"]
-            .as_f64()
-            .unwrap()
-            >= 4_000.0
-    );
-    let (calls, peak) = model.finish();
-    assert_eq!((calls, peak), (1, 1));
-}
-
-/// Quiet-mode harness (cloud default without ENABLE_COGNITIVE): the attend
-/// path runs inline on the async loop. Measures ticks completed and the worst
-/// scheduling lag seen by a 10 ms probe task on a single-worker runtime.
-fn run_quiet_harness(llm_ms: u64, window_ms: u64) -> (u64, u64, usize, usize) {
-    let model = SlowModel::start(llm_ms);
-    let cognitive = Arc::new(CognitiveEngine::with_base(
-        "test-key",
-        "test-model",
-        &model.base_url,
-    ));
-    let (scheduler, space, _) = build_scheduler_with_cognitive(cognitive);
-    for i in 0..12 {
-        add_tetra_to_space(
-            &space,
-            Point3 {
-                x: 20.0 * i as f64,
-                y: 7.0,
-                z: 3.0,
-            },
-            &format!("cold memory {i}"),
-            vec!["note".into()],
-        );
-    }
-    scheduler.set_tick_interval(50);
-    scheduler.horizon.lock().note_stimulus(1.0);
-    let rx = scheduler.tx.subscribe();
-    let start_tick = scheduler.tick_count.load(Ordering::SeqCst);
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .enable_all()
-        .build()
-        .unwrap();
-    let (ticks, max_lag_ms) = rt.block_on(async {
-        let handle = tokio::spawn(scheduler.clone().run_quiet(rx));
-        let probe = tokio::spawn(async move {
-            let mut worst = 0u64;
-            let end = std::time::Instant::now() + std::time::Duration::from_millis(window_ms);
-            while std::time::Instant::now() < end {
-                let t = std::time::Instant::now();
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                let lag = t.elapsed().as_millis() as u64;
-                worst = worst.max(lag.saturating_sub(10));
-            }
-            worst
-        });
-        let worst = probe.await.unwrap();
-        let ticks = scheduler.tick_count.load(Ordering::SeqCst) - start_tick;
-        let _ = scheduler.tx.send(EngineEvent::Shutdown);
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), handle).await;
-        (ticks, worst)
-    });
-    rt.shutdown_timeout(std::time::Duration::from_millis(llm_ms * 3 + 2000));
-    let (calls, peak) = model.finish();
-    (ticks, max_lag_ms, calls, peak)
-}
-
-/// Timing harness, see `layered_loop_keeps_model_calls_single_flight`.
-#[test]
-#[ignore]
-fn quiet_loop_never_blocks_async_worker_on_model_calls() {
-    let (ticks, lag, calls, peak) = run_quiet_harness(800, 4000);
-    eprintln!("R11QUIET llm_ms=800 window_ms=4000 ticks={ticks} max_async_lag_ms={lag} model_calls={calls} peak_concurrent_calls={peak}");
-    assert!(lag < 400, "async worker blocked for {lag} ms");
-    assert!(peak <= 1);
-}
-
-/// Reproduction: `auto_save` (called inline from the event loop, on every
-/// few ticks and on creation events) used to make a blocking model call to
-/// review cold memories.
-#[test]
-fn auto_save_makes_no_model_calls() {
-    let model = SlowModel::start(10);
-    let cognitive = Arc::new(CognitiveEngine::with_base(
-        "test-key",
-        "test-model",
-        &model.base_url,
-    ));
-    let (scheduler, space, _) = build_scheduler_with_cognitive(cognitive);
-    for i in 0..5 {
-        add_tetra_to_space(
-            &space,
-            Point3 {
-                x: 20.0 * i as f64,
-                y: 7.0,
-                z: 3.0,
-            },
-            &format!("cold memory {i}"),
-            vec!["note".into()],
-        );
-    }
-    for _ in 0..3 {
-        scheduler.auto_save();
-    }
-    assert_eq!(model.requests.load(Ordering::SeqCst), 0);
-    // the review still runs, on the deliberative layer
-    scheduler.cold_review_blocking();
-    assert_eq!(model.requests.load(Ordering::SeqCst), 1);
-    assert_eq!(scheduler.layers.runs(RunLayer::Deliberative), 1);
-    let (calls, peak) = model.finish();
-    assert_eq!((calls, peak), (1, 1));
-}
-
-/// Reproduction: learned thresholds used to reset to defaults on every restart.
-#[test]
-fn learned_adaptive_params_survive_engine_restart() {
-    use crate::engine::adaptive::Param;
-    let dir = std::env::temp_dir().join(format!("epicode-adaptive-{}", uuid::Uuid::new_v4()));
-    let learned = {
-        let engine = crate::engine::Engine::with_data_dir(dir.clone());
-        {
-            let mut ad = engine.scheduler.adaptive.lock();
-            for _ in 0..30 {
-                ad.adapt_from_outcome(ActionType::Dream, 1.0);
-                ad.adapt_from_outcome(ActionType::Pulse, 0.0);
-            }
-        }
-        engine.scheduler.save_tick_state();
-        let ad = engine.scheduler.adaptive.lock();
-        (ad.get(Param::DreamInterval), ad.get(Param::PulseBudget))
-    };
-    assert!(learned.0 > 50.0 && learned.1 < 3.0, "{learned:?}");
-    let engine = crate::engine::Engine::with_data_dir(dir.clone());
-    let ad = engine.scheduler.adaptive.lock();
-    assert_eq!(
-        (ad.get(Param::DreamInterval), ad.get(Param::PulseBudget)),
-        learned
-    );
-    drop(ad);
-    let described = engine.scheduler.adaptive_params_snapshot();
-    assert_eq!(described["dream_interval"]["default"], 50.0);
-    drop(engine);
-    let _ = std::fs::remove_dir_all(&dir);
 }

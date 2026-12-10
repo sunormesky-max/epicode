@@ -537,7 +537,7 @@ impl Space {
             .ok_or_else(|| format!("tetrahedron {} not found", id))?;
         tetra.mass = (tetra.mass + delta).clamp(0.1, 100.0);
         // mass 不影响顶点共享拓扑,不递增 structure_version(B3修复)。
-        // 之前这里递增导致 pulse 频繁更新 mass 时 find_clusters 反复全量重算 O(N)。
+        // 之前这里递增导致维护任务频繁更新 mass 时 find_clusters 反复全量重算 O(N)。
         Ok(())
     }
 
@@ -599,26 +599,6 @@ impl Space {
         let out = tetra.data.labels.clone();
         if changed {
             inner.structure_version += 1;
-            inner.search_revision += 1;
-        }
-        Ok(out)
-    }
-
-    /// 别名补丁:同 `patch_labels`,返回合并后的当前别名。
-    pub fn patch_aliases(
-        &self,
-        id: TetraId,
-        base: &[String],
-        desired: &[String],
-    ) -> Result<Vec<String>, String> {
-        let mut inner = self.inner.write();
-        let tetra = inner
-            .tetrahedrons
-            .get_mut(&id)
-            .ok_or_else(|| format!("tetrahedron {} not found", id))?;
-        let changed = super::ops::merge_set(&mut tetra.data.aliases, base, desired);
-        let out = tetra.data.aliases.clone();
-        if changed {
             inner.search_revision += 1;
         }
         Ok(out)
@@ -857,30 +837,6 @@ impl Space {
         false
     }
 
-    pub fn edge_count(&self) -> usize {
-        self.inner.read().edge_table.len()
-    }
-
-    pub fn max_tetra_id(&self) -> u64 {
-        self.inner
-            .read()
-            .tetrahedrons
-            .keys()
-            .max()
-            .copied()
-            .unwrap_or(0)
-    }
-
-    pub fn max_vertex_id(&self) -> u64 {
-        self.inner
-            .read()
-            .vertices
-            .keys()
-            .max()
-            .copied()
-            .unwrap_or(0)
-    }
-
     pub fn restore_counters(&self) {
         let mut inner = self.inner.write();
         inner.next_tetra_id = inner
@@ -903,19 +859,7 @@ impl Space {
         self.inner.read().tetrahedrons.values().cloned().collect()
     }
 
-    pub fn all_vertices(&self) -> Vec<Vertex> {
-        self.inner.read().vertices.values().cloned().collect()
-    }
-
     // ── Cylinder proxy methods (single lock) ──
-
-    pub fn cylinder_radius(&self) -> f64 {
-        self.inner.read().cylinder.radius()
-    }
-
-    pub fn cylinder_height(&self) -> f64 {
-        self.inner.read().cylinder.height()
-    }
 
     pub fn cylinder_port_count(&self) -> usize {
         self.inner.read().cylinder.port_count()
@@ -951,17 +895,6 @@ impl Space {
             .port_position(port_vid)
             .unwrap_or(super::vertex::Point3::zero());
         Some((port_vid, pos))
-    }
-
-    pub fn release_cylinder_port(&self, tetra_id: TetraId) {
-        self.inner.write().cylinder.release_port(tetra_id);
-    }
-
-    pub fn reassign_cylinder_port(&self, old_tetra_id: TetraId, new_tetra_id: TetraId) -> bool {
-        self.inner
-            .write()
-            .cylinder
-            .reassign_port(old_tetra_id, new_tetra_id)
     }
 
     /// Complete a seed placement only when this tetrahedron actually touches
@@ -1034,7 +967,7 @@ impl Space {
 
     /// 深层突破1: Port reseed — 给没有 Port 的簇分配 Port。
     /// 遍历所有簇，对每个没有 Port 连接的簇，尝试分配一个空闲 Port。
-    /// 这恢复了脉冲星型拓扑（圆柱→Port→簇），让 pulse/auto_pipeline 能从圆柱到达每个簇。
+    /// 这恢复了星型拓扑（圆柱→Port→簇），让 auto_pipeline 能从圆柱到达每个簇。
     pub fn reseed_ports(&self) -> usize {
         let mut inner = self.inner.write();
 
@@ -1217,23 +1150,8 @@ impl Space {
         released
     }
 
-    pub fn is_identity_confirmed(&self) -> bool {
-        self.inner.read().cylinder.is_identity_confirmed()
-    }
-
     pub fn identity_info(&self) -> Option<super::cylinder::IdentityInfo> {
         self.inner.read().cylinder.identity().cloned()
-    }
-
-    pub fn cylinder_health(&self) -> super::cylinder::HealthReport {
-        self.inner.read().cylinder.health_check(&[])
-    }
-
-    pub fn cylinder_health_with_reports(
-        &self,
-        reports: &[super::cylinder::PulseReport],
-    ) -> super::cylinder::HealthReport {
-        self.inner.read().cylinder.health_check(reports)
     }
 
     pub fn port_vertex_of_tetra(&self, tetra_id: TetraId) -> Option<VertexId> {
@@ -1273,8 +1191,8 @@ impl Space {
             .cloned()
             .unwrap_or_default();
         // Reseeding creates a deliberate logical edge when an existing cluster
-        // is too far from the Cylinder for a geometric shared vertex. Pulses
-        // must enter through that edge as well as through geometric contacts.
+        // is too far from the Cylinder for a geometric shared vertex. Walks
+        // from the Cylinder must enter through that edge too.
         if port.status == super::cylinder::PortStatus::Occupied {
             if let Some(owner) = port
                 .connected_tetra
@@ -1288,42 +1206,9 @@ impl Space {
         connected
     }
 
-    pub fn confirm_identity(
-        &self,
-        name: String,
-        mission: String,
-        author: String,
-        extra: std::collections::HashMap<String, String>,
-    ) {
-        self.inner
-            .write()
-            .cylinder
-            .confirm_identity(name, mission, author, extra);
-    }
-
-    pub fn update_identity(
-        &self,
-        name: Option<String>,
-        mission: Option<String>,
-        author: Option<String>,
-        extra: Option<std::collections::HashMap<String, String>>,
-    ) {
-        self.inner
-            .write()
-            .cylinder
-            .update_identity(name, mission, author, extra);
-    }
-
-    pub fn pending_identity(&self) -> super::cylinder::PendingIdentity {
-        self.inner.read().cylinder.pending_identity.clone()
-    }
-
-    pub fn set_identity_step(&self, step: usize, value: String) {
-        self.inner.write().cylinder.set_identity_step(step, value);
-    }
-
-    pub fn confirm_pending_identity(&self) -> bool {
-        self.inner.write().cylinder.confirm_pending()
+    /// 设置或覆盖记忆空间的名字。
+    pub fn set_identity_name(&self, name: String) {
+        self.inner.write().cylinder.set_identity_name(name);
     }
 
     /// Return the IDs of all tetrahedra sharing at least one vertex with the given tetra.
@@ -1344,38 +1229,6 @@ impl Space {
             }
         }
         neighbors.into_iter().collect()
-    }
-
-    /// BFS to find tetrahedra reachable within `max_hops` vertex-sharing steps.
-    /// Returns pairs of (tetra_id, hop_distance).
-    pub fn bfs_neighbors(&self, origin: TetraId, max_hops: usize) -> Vec<(TetraId, usize)> {
-        let inner = self.inner.read();
-        let mut visited = HashSet::new();
-        visited.insert(origin);
-        let mut queue = VecDeque::new();
-        queue.push_back((origin, 0usize));
-        let mut results = Vec::new();
-
-        while let Some((current, dist)) = queue.pop_front() {
-            if dist >= max_hops {
-                continue;
-            }
-            let tetra = match inner.tetrahedrons.get(&current) {
-                Some(t) => t,
-                None => continue,
-            };
-            for &vid in &tetra.vertex_ids {
-                if let Some(ids) = inner.vertex_to_tetras.get(&vid) {
-                    for &nid in ids {
-                        if visited.insert(nid) {
-                            results.push((nid, dist + 1));
-                            queue.push_back((nid, dist + 1));
-                        }
-                    }
-                }
-            }
-        }
-        results
     }
 
     /// Return all tetra IDs that share a vertex with the given vertex.

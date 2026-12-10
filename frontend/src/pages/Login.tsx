@@ -58,7 +58,7 @@ export default function Login() {
       </a>
 
       <div className="w-full relative z-10 grid lg:grid-cols-[1fr_420px] gap-16 items-center" style={{ maxWidth: '1000px' }}>
-        {/* 左: 宣言 — 双环架构即身份 */}
+        {/* 左: 宣言 — 记忆空间的三层读数 */}
         <div className="hidden lg:block">
           <div className="flex items-center gap-3 mb-8">
             <img src="/logo.svg" alt="Epicode" style={{ width: 32, height: 32 }} />
@@ -75,12 +75,12 @@ export default function Login() {
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {[
-              { k: 'inner loop', v: 'subconscious · never stops · dreams' },
-              { k: 'outer loop', v: 'conscious mind · episodic focus' },
-              { k: 'horizon', v: 'memory surfaces across the boundary' },
+              { k: 'space', v: 'tetrahedral · 4D · clustered' },
+              { k: 'maintenance', v: 'fission · dream · decay' },
+              { k: 'retrieval', v: '4D ranking · hybrid backfill' },
             ].map((row) => (
               <div key={row.k} style={{ display: 'flex', alignItems: 'baseline', gap: 16, fontFamily: 'var(--font-mono)', fontSize: 13 }}>
-                <span style={{ color: 'var(--accent-cyan)', width: 90, flexShrink: 0 }}>{row.k}</span>
+                <span style={{ color: 'var(--accent-cyan)', width: 110, flexShrink: 0 }}>{row.k}</span>
                 <span style={{ color: 'var(--text-tertiary)' }}>{row.v}</span>
               </div>
             ))}

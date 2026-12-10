@@ -3,60 +3,41 @@ export type Language = 'zh' | 'en';
 // ── Phase 1 Translation Keys ──
 export type TranslationKey =
   // Common
-  | 'common.loading' | 'common.error' | 'common.retry' | 'common.save' | 'common.cancel'
-  | 'common.delete' | 'common.edit' | 'common.create' | 'common.search' | 'common.copy'
-  | 'common.copied' | 'common.close' | 'common.submit' | 'common.confirm' | 'common.back' | 'common.backHome'
-  | 'common.next' | 'common.prev' | 'common.of'
+  | 'common.retry' | 'common.close' | 'common.backHome'
   | 'common.closeMenu' | 'common.openMenu' | 'common.showPassword' | 'common.hidePassword' | 'common.or'
   // Navigation
-  | 'nav.home' | 'nav.quickStart' | 'nav.docs' | 'nav.community' | 'nav.benchmarks'
+  | 'nav.home' | 'nav.quickStart' | 'nav.docs' | 'nav.benchmarks'
   | 'nav.console' | 'nav.getStarted' | 'nav.overview' | 'nav.memories' | 'nav.graph'
-  | 'nav.skills' | 'nav.library' | 'nav.subAccounts' | 'nav.logout' | 'nav.archive'
-  | 'nav.ariaHome' | 'nav.chat' | 'nav.cognitive' | 'nav.observe' | 'nav.wander'
+  | 'nav.subAccounts' | 'nav.logout' | 'nav.ariaHome'
   // Footer
   | 'footer.brand' | 'footer.tagline' | 'footer.docs' | 'footer.quickStart' | 'footer.apiDocs'
-  | 'footer.mcpProtocol' | 'footer.benchmarks' | 'footer.community' | 'footer.communitySkills'
-  | 'footer.github' | 'footer.discord' | 'footer.copyright'
-  | 'footer.contact'
+  | 'footer.mcpProtocol' | 'footer.benchmarks' | 'footer.community'
+  | 'footer.copyright' | 'footer.contact'
   // Home - Hero
-  | 'home.hero.overline' | 'home.hero.title' | 'home.hero.taglineZh' | 'home.hero.taglineEn'
+  | 'home.hero.title' | 'home.hero.taglineZh' | 'home.hero.taglineEn'
   | 'home.hero.ctaPrimary' | 'home.hero.ctaSecondary' | 'home.hero.ctaTertiary'
-  | 'home.hero.crossDevice' | 'home.crossDevice.overline' | 'home.crossDevice.title' | 'home.crossDevice.desc'
-  | 'home.hero.stat1Num' | 'home.hero.stat1Label'
-  | 'home.hero.stat2Num' | 'home.hero.stat2Label'
-  | 'home.hero.stat3Num' | 'home.hero.stat3Label'
+  | 'home.hero.crossDevice' | 'home.crossDevice.title' | 'home.crossDevice.desc'
+  | 'home.hero.stat1Label' | 'home.hero.stat2Label' | 'home.hero.stat3Label'
   // Home - Marquee
   | 'home.marquee.1' | 'home.marquee.2' | 'home.marquee.3' | 'home.marquee.4'
   | 'home.marquee.5' | 'home.marquee.6' | 'home.marquee.7'
   // Home - Features
-  | 'home.features.overline' | 'home.features.title' | 'home.features.subtitle'
-  | 'home.feature1.num' | 'home.feature1.title' | 'home.feature1.desc' | 'home.feature1.link'
-  | 'home.feature2.num' | 'home.feature2.title' | 'home.feature2.desc' | 'home.feature2.link'
-  | 'home.feature3.num' | 'home.feature3.title' | 'home.feature3.desc' | 'home.feature3.link'
-  | 'home.feature4.num' | 'home.feature4.title' | 'home.feature4.desc' | 'home.feature4.link'
+  | 'home.features.title' | 'home.features.subtitle'
+  | 'home.feature1.title' | 'home.feature1.desc' | 'home.feature1.link'
+  | 'home.feature2.title' | 'home.feature2.desc' | 'home.feature2.link'
+  | 'home.feature3.title' | 'home.feature3.desc' | 'home.feature3.link'
+  | 'home.feature4.title' | 'home.feature4.desc' | 'home.feature4.link'
   // Home - QuickStart
-  | 'home.quickStart.overline' | 'home.quickStart.title' | 'home.quickStart.desc'
+  | 'home.quickStart.title' | 'home.quickStart.desc'
   | 'home.quickStart.feat1' | 'home.quickStart.feat2' | 'home.quickStart.feat3'
-  // Home - SystemSkills
-  | 'home.skills.overline' | 'home.skills.title' | 'home.skills.subtitle'
-  | 'home.skill1.name' | 'home.skill1.desc'
-  | 'home.skill2.name' | 'home.skill2.desc'
-  | 'home.skill3.name' | 'home.skill3.desc'
-  | 'home.skill4.name' | 'home.skill4.desc'
-  | 'home.skill5.name' | 'home.skill5.desc'
-  | 'home.skill6.name' | 'home.skill6.desc'
-  | 'home.skill7.name' | 'home.skill7.desc'
-  | 'home.skill8.name' | 'home.skill8.desc'
-  // Home - API Endpoints
-  | 'home.api.overline' | 'home.api.title' | 'home.api.subtitle'
-  | 'home.api.ep1method' | 'home.api.ep1path' | 'home.api.ep1desc'
-  | 'home.api.ep2method' | 'home.api.ep2path' | 'home.api.ep2desc'
-  | 'home.api.ep3method' | 'home.api.ep3path' | 'home.api.ep3desc'
-  | 'home.api.ep4method' | 'home.api.ep4path' | 'home.api.ep4desc'
-  | 'home.api.ep5method' | 'home.api.ep5path' | 'home.api.ep5desc'
-  | 'home.api.ep6method' | 'home.api.ep6path' | 'home.api.ep6desc'
-  | 'home.api.ep7method' | 'home.api.ep7path' | 'home.api.ep7desc'
-  | 'home.api.ep8method' | 'home.api.ep8path' | 'home.api.ep8desc'
+  // Home - Capabilities
+  | 'home.cap.title' | 'home.cap.subtitle'
+  | 'home.cap1.name' | 'home.cap1.desc'
+  | 'home.cap2.name' | 'home.cap2.desc'
+  | 'home.cap3.name' | 'home.cap3.desc'
+  | 'home.cap4.name' | 'home.cap4.desc'
+  | 'home.cap5.name' | 'home.cap5.desc'
+  | 'home.cap6.name' | 'home.cap6.desc'
   // Home - CTA
   | 'home.cta.title' | 'home.cta.subtitle' | 'home.cta.button' | 'home.cta.note'
   // Home - CrossDevice steps
@@ -65,121 +46,46 @@ export type TranslationKey =
   | 'home.crossDevice.step3Title' | 'home.crossDevice.step3Desc'
   | 'home.crossDevice.step4Title' | 'home.crossDevice.step4Desc'
   | 'home.crossDevice.caption'
-  // Home - Archive
-  | 'home.archive.overline' | 'home.archive.title' | 'home.archive.desc'
-  | 'home.archive.item1Title' | 'home.archive.item1Desc'
-  | 'home.archive.item2Title' | 'home.archive.item2Desc'
-  | 'home.archive.item3Title' | 'home.archive.item3Desc'
-  | 'home.archive.item4Title' | 'home.archive.item4Desc'
-  // Home - L0 Capabilities
-  | 'home.l0cap.title' | 'home.l0cap.subtitle'
-  | 'home.l0cap.cap1Title' | 'home.l0cap.cap1Desc'
-  | 'home.l0cap.cap2Title' | 'home.l0cap.cap2Desc'
-  | 'home.l0cap.cap3Title' | 'home.l0cap.cap3Desc'
-  | 'home.l0cap.cap4Title' | 'home.l0cap.cap4Desc'
-  | 'home.l0cap.layer1Label' | 'home.l0cap.layer1Sub'
-  | 'home.l0cap.layer2Label' | 'home.l0cap.layer2Sub'
-  | 'home.l0cap.layer3Label' | 'home.l0cap.layer3Sub'
   // Login
   | 'login.title' | 'login.subtitle' | 'login.username' | 'login.password'
-  | 'login.submit' | 'login.loading' | 'login.registerLink' | 'login.error'
-  | 'login.success'
+  | 'login.submit' | 'login.registerLink' | 'login.error'
   // Register
   | 'register.title' | 'register.subtitle' | 'register.username'
   | 'register.password' | 'register.confirmPassword' | 'register.inviteCode'
   | 'register.submit' | 'register.loginLink' | 'register.passwordMismatch'
   | 'register.passwordWeak' | 'register.passwordFair' | 'register.passwordGood'
-  | 'register.passwordStrong' | 'register.success'
+  | 'register.passwordStrong'
   | 'register.errorFillFields' | 'register.errorFailed' | 'register.errorInviteCode'
   | 'register.errorPasswordShort'
-  // Dashboard (partial for Phase 1)
-  | 'dash.totalMemories' | 'dash.thisWeek' | 'dash.activeClusters' | 'dash.library.title' | 'dash.library.subtitle'
-  | 'dash.energy' | 'dash.avgQuery' | 'dash.apiCalls'
-  | 'dash.quickStore' | 'dash.quickSearch' | 'dash.quickDigest' | 'dash.quickDocs'
- | 'dash.skills.loadFailed'
-  // Dashboard - Skills
-  | 'dash.skills.title' | 'dash.skills.private' | 'dash.skills.edit' | 'dash.skills.publishToCommunity'
-  | 'dash.skills.publish' | 'dash.skills.delete' | 'dash.skills.collapse' | 'dash.skills.viewContent'
-  | 'dash.skills.create' | 'dash.skills.privateCountSuffix' | 'dash.skills.publicCountSuffix'
-  | 'dash.skills.status' | 'dash.skills.all' | 'dash.skills.author' | 'dash.skills.allAuthors'
-  | 'dash.skills.newSkill' | 'dash.skills.namePlaceholder' | 'dash.skills.mdPlaceholder'
-  | 'dash.skills.creating' | 'dash.skills.createSkill' | 'dash.skills.editSkill' | 'dash.skills.saveChanges'
-  | 'dash.skills.empty' | 'dash.skills.createdNotice' | 'dash.skills.createFailed'
-  | 'dash.skills.updatedNotice' | 'dash.skills.updateFailed' | 'dash.skills.deleteConfirm'
-  | 'dash.skills.deletedNotice' | 'dash.skills.deleteFailed' | 'dash.skills.publishedNotice'
-  | 'dash.skills.publishFailed'
-  // Dashboard - Archive
-  | 'dash.arc.title' | 'dash.arc.nodesSuffix' | 'dash.arc.loadFail'
-  | 'dash.arc.createdNotice' | 'dash.arc.createFail' | 'dash.arc.updatedNotice'
-  | 'dash.arc.updateFail' | 'dash.arc.deletedNotice' | 'dash.arc.deleteFail'
-  | 'dash.arc.docPrefix' | 'dash.arc.importParseFail'
-  | 'dash.arc.importedNoticePrefix' | 'dash.arc.importedNoticeMiddle'
-  | 'dash.arc.importedNoticeSuffix' | 'dash.arc.importFail'
-  | 'dash.arc.searchPlaceholder' | 'dash.arc.newBtn' | 'dash.arc.importBtn'
-  | 'dash.arc.noMatch' | 'dash.arc.empty' | 'dash.arc.selectHint'
-  | 'dash.arc.createTitle' | 'dash.arc.fieldType' | 'dash.arc.fieldTitle'
-  | 'dash.arc.fieldCategoryOpt' | 'dash.arc.fieldContentOpt'
-  | 'dash.arc.projectNamePh' | 'dash.arc.docTitlePh'
-  | 'dash.arc.categoryExamplePh' | 'dash.arc.docBodyPh'
-  | 'dash.arc.cancelBtn' | 'dash.arc.creatingBtn' | 'dash.arc.createBtn'
-  | 'dash.arc.editTitle' | 'dash.arc.fieldCategory' | 'dash.arc.categoryPh'
-  | 'dash.arc.fieldContent' | 'dash.arc.contentCurrentPrefix'
-  | 'dash.arc.contentCurrentMiddle' | 'dash.arc.contentKeepHint'
-  | 'dash.arc.editBodyPh' | 'dash.arc.saveBtn'
-  | 'dash.arc.batchImportTitle' | 'dash.arc.fieldProjectName'
-  | 'dash.arc.fieldDocs' | 'dash.arc.importProjectPh' | 'dash.arc.importDocsPh'
-  | 'dash.arc.importingBtn' | 'dash.arc.deleteConfirmTitle'
-  | 'dash.arc.deleteConfirmMsg' | 'dash.arc.deleteIrreversible'
-  | 'dash.arc.deleteBtn' | 'dash.arc.typeRoot' | 'dash.arc.typeProject'
-  | 'dash.arc.typeDoc' | 'dash.arc.typeCode' | 'dash.arc.categoryLabel'
-  | 'dash.arc.charsSuffix' | 'dash.arc.addChildTitle' | 'dash.arc.addBtn'
-  | 'dash.arc.editBtn' | 'dash.arc.noChildrenHint' | 'dash.arc.emptyDoc'
-  | 'dash.arc.childrenSuffix' | 'dash.arc.loading' | 'dash.arc.noContentHint'
-  // Dashboard - Wander (联想实验室)
-  | 'dash.wander.title' | 'dash.wander.subtitle' | 'dash.wander.seedQuery'
-  | 'dash.wander.seedPlaceholder' | 'dash.wander.startId' | 'dash.wander.depth'
-  | 'dash.wander.depthShallow' | 'dash.wander.depthMedium' | 'dash.wander.depthDeep'
-  | 'dash.wander.depthFree' | 'dash.wander.strategy' | 'dash.wander.strStrongest'
-  | 'dash.wander.strNovel' | 'dash.wander.strTemporal' | 'dash.wander.strContradict'
-  | 'dash.wander.strEra'
-  | 'dash.wander.temperature' | 'dash.wander.maxSteps' | 'dash.wander.farJumps'
-  | 'dash.wander.go' | 'dash.wander.needSeed' | 'dash.wander.hops'
-  | 'dash.wander.unique' | 'dash.wander.farUsed' | 'dash.wander.stopped'
-  | 'dash.wander.stopMax' | 'dash.wander.stopDead' | 'dash.wander.stopLoop'
-  | 'dash.wander.chain' | 'dash.wander.empty'
+  // Dashboard
+  | 'dash.loadingSync'
   // Dashboard - Sub Accounts
   | 'dash.sub.title' | 'dash.sub.subtitle' | 'dash.sub.managementUnavailable'
   | 'dash.sub.subAccountNoManageDesc' | 'dash.sub.parentAccount' | 'dash.sub.mainAccountLabel'
-  | 'dash.sub.mainAccountOwnership' | 'dash.sub.planLabel' | 'dash.sub.statSubAccounts'
-  | 'dash.sub.statSubMemories' | 'dash.sub.statTotalUsage' | 'dash.sub.usageLimit'
-  | 'dash.sub.statPermissionLevel' | 'dash.sub.roleOwner' | 'dash.sub.roleOwnerDesc'
+  | 'dash.sub.mainAccountOwnership' | 'dash.sub.planLabel'
+  | 'dash.sub.roleOwner' | 'dash.sub.roleOwnerDesc'
   | 'dash.sub.createAction' | 'dash.sub.createTitle' | 'dash.sub.belongTo'
-  | 'dash.sub.belongToPlain' | 'dash.sub.placeholderUserId' | 'dash.sub.placeholderPassword'
+  | 'dash.sub.placeholderUserId' | 'dash.sub.placeholderPassword'
   | 'dash.sub.creating' | 'dash.sub.create' | 'dash.sub.inheritNotice'
   | 'dash.sub.emptyHint' | 'dash.sub.colUser' | 'dash.sub.colPlan'
-  | 'dash.sub.colMemories' | 'dash.sub.colBelongTo' | 'dash.sub.colCreatedAt'
-  | 'dash.sub.rowSubAccountLabel' | 'dash.sub.noSubAccountPermission'
+  | 'dash.sub.colMemories' | 'dash.sub.colCreatedAt'
+  | 'dash.sub.rowSubAccountLabel'
   | 'dash.sub.revokeConfirmPrefix' | 'dash.sub.revokeConfirmSuffix'
   // Dashboard - Sub Accounts RBAC
   | 'dash.sub.colRole' | 'dash.sub.roleAdmin' | 'dash.sub.roleDeveloper' | 'dash.sub.roleTester' | 'dash.sub.roleViewer'
   | 'dash.sub.roleAdminDesc' | 'dash.sub.roleDeveloperDesc' | 'dash.sub.roleTesterDesc' | 'dash.sub.roleViewerDesc'
   | 'dash.sub.roleSelectLabel' | 'dash.sub.changeRoleConfirm' | 'dash.sub.roleChanged'
   | 'dash.sub.matrixTitle' | 'dash.sub.matrixPermRead' | 'dash.sub.matrixPermWrite' | 'dash.sub.matrixPermDelete'
-  | 'dash.sub.matrixPermPersona' | 'dash.sub.matrixPermSkill' | 'dash.sub.matrixPermLibrary'
-  | 'dash.sub.matrixPermSubaccount' | 'dash.sub.matrixPermApikey' | 'dash.sub.matrixOwnerCol'
+  | 'dash.sub.matrixPermSubaccount' | 'dash.sub.matrixPermApikey' | 'dash.sub.matrixPermTheme'
+  | 'dash.sub.matrixPermOutput' | 'dash.sub.matrixPermEdit' | 'dash.sub.matrixOwnerCol'
   // Dashboard - Overview
-  | 'dash.loadingSync'
-  | 'dash.overview.title' | 'dash.overview.welcome' | 'dash.overview.welcome_comma'
-  | 'dash.overview.welcome_suffix' | 'dash.overview.retry' | 'dash.overview.memories'
-  | 'dash.overview.clusters' | 'dash.overview.energy' | 'dash.overview.tetra'
-  | 'dash.overview.api_calls' | 'dash.overview.graph_nodes' | 'dash.overview.relations'
-  | 'dash.overview.concepts' | 'dash.overview.plan' | 'dash.overview.cap'
-  | 'dash.overview.account_details' | 'dash.overview.user_id' | 'dash.overview.account_type'
-  | 'dash.overview.main_account' | 'dash.overview.sub_account' | 'dash.overview.invite_code'
-  | 'dash.overview.sub_accounts' | 'dash.overview.enabled' | 'dash.overview.none'
-  | 'dash.overview.ai_identity' | 'dash.overview.not_configured' | 'dash.overview.status'
-  | 'dash.overview.online' | 'dash.overview.refresh_invite' | 'dash.overview.copied'
-  | 'dash.overview.copy' | 'dash.overview.memory_trend' | 'dash.overview.api_trend'
+  | 'dash.overview.welcome' | 'dash.overview.welcome_comma'
+  | 'dash.overview.retry' | 'dash.overview.memories'
+  | 'dash.overview.cap'
+  | 'dash.overview.main_account' | 'dash.overview.sub_account'
+  | 'dash.overview.enabled' | 'dash.overview.not_configured'
+  | 'dash.overview.online' | 'dash.overview.refresh_invite'
+  | 'dash.overview.memory_trend' | 'dash.overview.api_trend'
   | 'dash.overview.total' | 'dash.overview.times' | 'dash.overview.label_distribution'
   | 'dash.overview.memory_age' | 'dash.overview.cluster_overview_prefix'
   | 'dash.overview.cluster_overview_suffix' | 'dash.overview.cluster' | 'dash.overview.nodes'
@@ -199,9 +105,8 @@ export type TranslationKey =
   | 'dash.mem.title' | 'dash.mem.tabAll' | 'dash.mem.tabMemories' | 'dash.mem.tabDocs'
   | 'dash.mem.searchResultSuffix' | 'dash.mem.docSuffix' | 'dash.mem.memorySuffix'
   | 'dash.mem.contentSuffix' | 'dash.mem.totalPrefix' | 'dash.mem.storeMemory'
-  | 'dash.mem.importDoc' | 'dash.mem.storePlaceholder' | 'dash.mem.storing'
-  | 'dash.mem.docNamePlaceholder' | 'dash.mem.docSegmentHint' | 'dash.mem.docContentPlaceholder'
-  | 'dash.mem.importing' | 'dash.mem.searchPlaceholder' | 'dash.mem.filter' | 'dash.mem.search'
+  | 'dash.mem.storePlaceholder' | 'dash.mem.storing'
+  | 'dash.mem.searchPlaceholder' | 'dash.mem.filter' | 'dash.mem.search'
   | 'dash.mem.timeRange' | 'dash.mem.rangeAll' | 'dash.mem.rangeToday' | 'dash.mem.rangeWeek'
   | 'dash.mem.rangeMonth' | 'dash.mem.sortBy' | 'dash.mem.sortNewest' | 'dash.mem.sortOldest'
   | 'dash.mem.labels' | 'dash.mem.labelsSelected' | 'dash.mem.score' | 'dash.mem.tierPrimary'
@@ -210,22 +115,9 @@ export type TranslationKey =
   | 'dash.mem.edit' | 'dash.mem.delete' | 'dash.mem.deleteConfirm' | 'dash.mem.deleteFailed'
   | 'dash.mem.forget' | 'dash.mem.forgetFailed' | 'dash.mem.forgetHint' | 'dash.mem.deleteHint'
   | 'dash.mem.storeDeduped' | 'dash.mem.storeExists' | 'dash.mem.storeOk' | 'dash.mem.storeFailed'
-  | 'dash.mem.importFailed' | 'dash.mem.emptySearchPrefix' | 'dash.mem.emptySearchSuffix'
+  | 'dash.mem.emptySearchPrefix' | 'dash.mem.emptySearchSuffix'
   | 'dash.mem.emptySearchHint' | 'dash.mem.emptyFilter' | 'dash.mem.emptyTitle' | 'dash.mem.emptyHint'
   | 'dash.mem.pageLabel' | 'dash.mem.pageUnit' | 'dash.mem.prevPage' | 'dash.mem.nextPage'
-  // Community
-  | 'community.title' | 'community.subtitlePrefix' | 'community.skillCountSuffix'
-  | 'community.searchPlaceholder'
-  | 'community.sortUsage' | 'community.sortQuality' | 'community.sortNewest'
-  | 'community.categoryAll' | 'community.systemBadge'
-  | 'community.metricUsage' | 'community.metricMemory' | 'community.metricSuccess'
-  | 'community.successHigh' | 'community.successMid' | 'community.successLow' | 'community.successNew'
-  | 'community.pull' | 'community.pulled' | 'community.pulling'
-  | 'community.retry' | 'community.emptyNoMatch'
-  | 'community.prevPage' | 'community.nextPage'
-  | 'community.loadFailed'
-  | 'community.toastLoginRequired' | 'community.toastPullFailed'
-  | 'community.toastPulledPrefix' | 'community.toastPulledSuffix'
   // Guide
   | 'guide.title' | 'guide.subtitle'
   | 'guide.step1.title' | 'guide.step1.desc'
@@ -234,43 +126,28 @@ export type TranslationKey =
   | 'guide.step4.title' | 'guide.step4.desc'
   | 'guide.step5.title' | 'guide.step5.desc'
   | 'guide.terminalTitle' | 'guide.mcpTitle' | 'guide.mcpDesc'
-  | 'guide.agentGuideTitle' | 'guide.agentGuideDesc'
   | 'guide.viewApiDocs' | 'guide.copy' | 'guide.copied'
   // Docs page
   | 'docs.title' | 'docs.introPrefix' | 'docs.introSuffix'
   | 'docs.copied' | 'docs.copyFullUrl' | 'docs.viewGuide'
   // Docs page - API_SECTIONS (section titles/descs + endpoint descs)
   | 'docs.section.auth.title' | 'docs.section.auth.desc'
-  | 'docs.section.auth.ep1.desc' | 'docs.section.auth.ep2.desc'
+  | 'docs.section.auth.ep1.desc' | 'docs.section.auth.ep2.desc' | 'docs.section.auth.ep3.desc'
   | 'docs.section.memory.title' | 'docs.section.memory.desc'
   | 'docs.section.memory.ep1.desc' | 'docs.section.memory.ep2.desc' | 'docs.section.memory.ep3.desc'
-  | 'docs.section.memory.ep4.desc' | 'docs.section.memory.ep5.desc' | 'docs.section.memory.ep6.desc'
+  | 'docs.section.memory.ep6.desc'
   | 'docs.section.memory.ep7.desc' | 'docs.section.memory.ep8.desc' | 'docs.section.memory.epForget.desc'
-  | 'docs.section.docs.title' | 'docs.section.docs.desc'
-  | 'docs.section.docs.ep1.desc' | 'docs.section.docs.ep2.desc'
   | 'docs.section.stats.title' | 'docs.section.stats.desc'
   | 'docs.section.stats.ep1.desc' | 'docs.section.stats.ep2.desc' | 'docs.section.stats.ep3.desc'
   | 'docs.section.stats.ep4.desc'
-  | 'docs.section.realtime.title' | 'docs.section.realtime.desc'
-  | 'docs.section.realtime.ep1.desc' | 'docs.section.realtime.ep2.desc'
-  | 'docs.section.drive.title' | 'docs.section.drive.desc'
-  | 'docs.section.drive.ep1.desc' | 'docs.section.drive.ep2.desc'
-  | 'docs.section.drive.ep3.desc' | 'docs.section.drive.ep4.desc'
-  | 'docs.section.drive.ep5.desc' | 'docs.section.drive.ep6.desc'
   | 'docs.section.protocol.title' | 'docs.section.protocol.desc'
   | 'docs.section.protocol.ep1.desc'
   | 'docs.section.identity.title' | 'docs.section.identity.desc'
   | 'docs.section.identity.ep1.desc' | 'docs.section.identity.ep2.desc' | 'docs.section.identity.ep3.desc'
-  | 'docs.section.skills.title' | 'docs.section.skills.desc'
-  | 'docs.section.skills.ep1.desc' | 'docs.section.skills.ep2.desc' | 'docs.section.skills.ep3.desc'
-  | 'docs.section.skills.ep4.desc' | 'docs.section.skills.ep5.desc' | 'docs.section.skills.ep6.desc'
   | 'docs.section.subaccount.title' | 'docs.section.subaccount.desc'
   | 'docs.section.subaccount.ep1.desc' | 'docs.section.subaccount.ep2.desc' | 'docs.section.subaccount.ep3.desc'
   | 'docs.section.mcp.title' | 'docs.section.mcp.desc'
-  | 'docs.section.mcp.ep1.desc' | 'docs.section.mcp.ep2.desc' | 'docs.section.mcp.ep3.desc'
-  | 'docs.section.mcp.ep4.desc' | 'docs.section.mcp.ep5.desc' | 'docs.section.mcp.ep6.desc'
-  | 'docs.section.smrp.title' | 'docs.section.smrp.desc'
-  | 'docs.section.smrp.ep1.desc' | 'docs.section.smrp.ep2.desc' | 'docs.section.smrp.ep3.desc'
+  | 'docs.section.mcp.ep1.desc' | 'docs.section.mcp.ep2.desc'
   // SMRP Protocol page
   | 'smrp.title' | 'smrp.subtitle'
   | 'smrp.heroLeadPrefix' | 'smrp.heroTier' | 'smrp.heroLeadMid1' | 'smrp.heroSource'
@@ -309,11 +186,11 @@ export type TranslationKey =
   | 'smrp.body.ctaPre' | 'smrp.body.ctaMid' | 'smrp.body.ctaPost'
   | 'smrp.body.sourceIndependent'
   // Benchmarks page
-  | 'bench.badge' | 'bench.title' | 'bench.intro'
+  | 'bench.title' | 'bench.intro'
   | 'bench.spec.server' | 'bench.spec.embedModel' | 'bench.spec.embedModelValue'
   | 'bench.spec.storage' | 'bench.spec.storageValue' | 'bench.spec.runtime'
-  | 'bench.metric.globalMemories' | 'bench.metric.skills' | 'bench.metric.activeUsers'
-  | 'bench.metric.writeLatency' | 'bench.metric.writeLatencySub' | 'bench.metric.mcpTools' | 'bench.live.title' | 'bench.live.desc' | 'bench.live.measuring' | 'bench.live.failed' | 'bench.base.badge'
+  | 'bench.metric.globalMemories' | 'bench.metric.activeUsers'
+  | 'bench.metric.mcpTools' | 'bench.live.title' | 'bench.live.desc' | 'bench.live.measuring' | 'bench.live.failed' | 'bench.base.badge'
   | 'bench.metric.unitRecords' | 'bench.metric.unitItems' | 'bench.metric.unitPeople'
   | 'bench.latency.title' | 'bench.latency.subtitle'
   | 'bench.throughput.title' | 'bench.throughput.subtitle'
@@ -335,139 +212,33 @@ export type TranslationKey =
   | 'bench.beir.metric.avgLatencyLabel' | 'bench.beir.metric.avgLatency'
   | 'bench.beir.method'
   | 'bench.kpi.title' | 'bench.kpi.createDesc' | 'bench.kpi.searchDesc'
-  | 'bench.kpi.skillDesc' | 'bench.kpi.feedbackDesc' | 'bench.kpi.env'
-  // L0 Protocol
-  | 'l0.badge' | 'l0.heroTitle' | 'l0.heroLead' | 'l0.heroP1' | 'l0.heroP2' | 'l0.heroP3'
-  | 'l0.pillarsTitle'
-  | 'l0.pillar.identity.en' | 'l0.pillar.identity.title' | 'l0.pillar.identity.def'
-  | 'l0.pillar.identity.detail' | 'l0.pillar.identity.principle'
-  | 'l0.pillar.memory.en' | 'l0.pillar.memory.title' | 'l0.pillar.memory.def'
-  | 'l0.pillar.memory.detail' | 'l0.pillar.memory.principle'
-  | 'l0.pillar.mcp.en' | 'l0.pillar.mcp.title' | 'l0.pillar.mcp.def'
-  | 'l0.pillar.mcp.detail' | 'l0.pillar.mcp.principle'
-  | 'l0.driveTitle' | 'l0.driveDesc1' | 'l0.driveDesc2' | 'l0.driveGroundingDesc'
-  | 'l0.driveCodeLabel' | 'l0.driveSseDesc' | 'l0.driveSseCodeLabel'
-  | 'l0.driveAckDesc' | 'l0.driveAckCodeLabel' | 'l0.driveSafetyDesc'
-  | 'l0.evolutionTitle' | 'l0.evolutionDesc'
-  | 'l0.flow.memoryAccumulation.label' | 'l0.flow.memoryAccumulation.desc'
-  | 'l0.flow.errorDetection.label' | 'l0.flow.errorDetection.desc'
-  | 'l0.flow.willGeneration.label' | 'l0.flow.willGeneration.desc'
-  | 'l0.flow.driveQueue.label' | 'l0.flow.driveQueue.desc'
-  | 'l0.flow.handExecution.label' | 'l0.flow.handExecution.desc'
-  | 'l0.flow.feedbackEvolution.label' | 'l0.flow.feedbackEvolution.desc'
-  | 'l0.barrierTitle'
-  | 'l0.competitor.mem0' | 'l0.competitor.cognee' | 'l0.competitor.letta'
-  | 'l0.competitor.claudeAgentSdk' | 'l0.competitor.epicode'
-  | 'l0.closing1' | 'l0.closing2a' | 'l0.closing2b' | 'l0.closing2c'
-  // Dashboard - Chat
-  | 'dash.chat.title' | 'dash.chat.subtitle' | 'dash.chat.clear' | 'dash.chat.empty'
-  | 'dash.chat.suggestion1' | 'dash.chat.suggestion2' | 'dash.chat.suggestion3' | 'dash.chat.suggestion4'
-  | 'dash.chat.loadingStage1' | 'dash.chat.loadingStage2' | 'dash.chat.loadingStage3'
-  | 'dash.chat.memoryRefs' | 'dash.chat.error' | 'dash.chat.placeholder'
-  // Dashboard - Cognitive
-  | 'dash.cog.title' | 'dash.cog.subtitle' | 'dash.cog.sseConnected' | 'dash.cog.sseWaiting'
-  | 'dash.cog.card.cognition' | 'dash.cog.card.cognitionActive' | 'dash.cog.card.cognitionIdle'
-  | 'dash.cog.card.energy' | 'dash.cog.card.energyPool'
-  | 'dash.cog.card.memory' | 'dash.cog.card.memoryCluster'
-  | 'dash.cog.card.decision' | 'dash.cog.card.decisionHistory'
-  | 'dash.cog.section.emotion' | 'dash.cog.section.drive' | 'dash.cog.section.thought'
-  | 'dash.cog.section.learning' | 'dash.cog.section.reflection' | 'dash.cog.section.l0drive'
-  | 'dash.cog.emotionWaiting' | 'dash.cog.emotionNeutral'
-  | 'dash.cog.driveWaiting' | 'dash.cog.driveExplain'
-  | 'dash.cog.thoughtEmpty' | 'dash.cog.thoughtUpdatedAt'
-  | 'dash.cog.learningWaiting' | 'dash.cog.reflectionWaiting'
-  | 'dash.cog.explain' | 'dash.cog.driveEmpty'
-  | 'dash.cog.driveEncrypted' | 'dash.cog.driveEvidence' | 'dash.cog.driveEvidence.none'
-  | 'dash.cog.driveReason' | 'dash.cog.driveUncertainty'
-  | 'dash.cog.driveSafetyNotice'
-  | 'dash.cog.driveUncertainty.singleMemorySource' | 'dash.cog.driveUncertainty.notReviewed'
-  | 'dash.cog.driveUncertainty.knownConflict' | 'dash.cog.driveUncertainty.unresolvedEvidence'
-  | 'dash.cog.refresh' | 'dash.cog.execute' | 'dash.cog.dismiss'
-  | 'dash.cog.urgency.low' | 'dash.cog.urgency.medium' | 'dash.cog.urgency.high' | 'dash.cog.urgency.critical'
-  | 'dash.cog.unit.signals' | 'dash.cog.executedLabel' | 'dash.cog.pendingLabel'
+  | 'bench.kpi.feedbackDesc' | 'bench.kpi.env'
   ;
 
 export const translations: Record<Language, Record<TranslationKey, string>> = {
   zh: {
     // Common
-    'common.loading': '加载中...',
-    'common.error': '出错了',
     'common.retry': '重试',
-    'common.save': '保存',
-    'common.cancel': '取消',
-    'common.delete': '删除',
-    'common.edit': '编辑',
-    'common.create': '创建',
-    'common.search': '搜索',
-    'common.copy': '复制',
-    'common.copied': '已复制!',
     'common.close': '关闭',
-    'common.submit': '提交',
-    'common.confirm': '确认',
-    'common.back': '返回',
     'common.backHome': '返回首页',
     'common.closeMenu': '关闭菜单',
     'common.openMenu': '打开菜单',
     'common.showPassword': '显示密码',
     'common.hidePassword': '隐藏密码',
     'common.or': '或',
-    'common.next': '下一页',
-    'common.prev': '上一页',
-    'common.of': '/',
     // Navigation
     'nav.home': '首页',
     'nav.quickStart': '快速上手',
     'nav.docs': '文档',
-    'nav.community': '社区',
     'nav.benchmarks': '基准测试',
     'nav.console': '控制台',
     'nav.getStarted': '开始使用',
     'nav.overview': '总览',
     'nav.memories': '记忆',
     'nav.graph': '知识图谱',
-    'nav.wander': '联想',
-    'dash.wander.title': '联想实验室',
-    'dash.wander.subtitle': '一条线索进入无限联想 —— 沿知识图逐步游走，每一跳都可解释',
-    'dash.wander.seedQuery': '线索（查询）',
-    'dash.wander.seedPlaceholder': '例：四面体空间的物理直觉',
-    'dash.wander.startId': '或记忆 ID',
-    'dash.wander.depth': '联想档位',
-    'dash.wander.depthShallow': '浅度',
-    'dash.wander.depthMedium': '中度',
-    'dash.wander.depthDeep': '深度',
-    'dash.wander.depthFree': '自由',
-    'dash.wander.strategy': '联想策略',
-    'dash.wander.strStrongest': '最强边',
-    'dash.wander.strNovel': '冷记忆',
-    'dash.wander.strTemporal': '时间线',
-    'dash.wander.strContradict': '矛盾',
-    'dash.wander.strEra': '时代',
-    'dash.wander.temperature': '发散度',
-    'dash.wander.maxSteps': '步数（自由档）',
-    'dash.wander.farJumps': '谱远跳',
-    'dash.wander.go': '开始联想',
-    'dash.wander.needSeed': '请提供线索（查询）或记忆 ID',
-    'dash.wander.hops': '跳数',
-    'dash.wander.unique': '不重复记忆',
-    'dash.wander.farUsed': '远跳',
-    'dash.wander.stopped': '停止原因',
-    'dash.wander.stopMax': '步数用尽',
-    'dash.wander.stopDead': '死胡同',
-    'dash.wander.stopLoop': '联想闭环',
-    'dash.wander.chain': '联想链',
-    'dash.wander.empty': '输入一条线索，看看记忆会带你走到哪里',
-    'nav.skills': '技能',
-    'nav.library': '图书馆',
-    'dash.library.title': '图书馆',
-    'dash.skills.loadFailed': '技能加载失败',
-    'dash.library.subtitle': '共享知识资产 · 语义检索 · 收集请求',
     'nav.subAccounts': '子账户',
     'nav.logout': '退出登录',
-    'nav.archive': '档案库',
     'nav.ariaHome': 'Epicode 首页',
-    'nav.chat': '记忆对话',
-    'nav.cognitive': '认知中枢',
-    'nav.observe': '观测舱',
     // Footer
     'footer.brand': 'Epicode — AI Memory Operating System',
     'footer.tagline': '给 AI 一个永不遗忘的记忆',
@@ -476,14 +247,10 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'footer.apiDocs': 'API 文档',
     'footer.mcpProtocol': 'SMRP 协议',
     'footer.benchmarks': '性能基准',
-    'footer.community': '社区',
-    'footer.communitySkills': '社区技能',
-    'footer.github': 'GitHub',
-    'footer.discord': 'Discord',
+    'footer.community': '链接',
     'footer.copyright': '© 2025 Epicode. 保留所有权利。',
     'footer.contact': '联系我们',
     // Home - Hero
-    'home.hero.overline': 'AI 记忆操作系统',
     'home.hero.title': 'Epicode',
     'home.hero.taglineZh': '给 AI 一个永不遗忘的记忆',
     'home.hero.taglineEn': 'Give AI an unforgettable memory',
@@ -491,14 +258,10 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'home.hero.ctaSecondary': '查看文档',
     'home.hero.ctaTertiary': '快速上手',
     'home.hero.crossDevice': '让你的 AI 拥有跨端的能力',
-    'home.crossDevice.overline': 'Cross-Device Intelligence',
     'home.crossDevice.title': '让你的 AI 拥有跨端的能力',
     'home.crossDevice.desc': '一次记忆，处处可用。无论你在哪个设备、用哪个 AI 代理，Epicode 让经验如影随形。',
-    'home.hero.stat1Num': '',
     'home.hero.stat1Label': '注册用户',
-    'home.hero.stat2Num': '',
     'home.hero.stat2Label': '记忆存储量',
-    'home.hero.stat3Num': '',
     'home.hero.stat3Label': 'MCP 操作',
     // Marquee
     'home.marquee.1': '向量记忆',
@@ -509,80 +272,41 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'home.marquee.6': '生命周期',
     'home.marquee.7': 'API Key 认证',
     // Features
-    'home.features.overline': '核心能力',
     'home.features.title': '四大记忆支柱',
     'home.features.subtitle': 'Epicode 为 AI 长期记忆提供基础基础设施',
-    'home.feature1.num': '01',
     'home.feature1.title': '向量记忆存储',
     'home.feature1.desc': '为 AI 记忆提供持久化向量存储。每一条信息都被嵌入、索引，并在跨会话中可检索。',
     'home.feature1.link': '了解更多',
-    'home.feature2.num': '02',
     'home.feature2.title': '四维检索',
     'home.feature2.desc': '记忆存放在带 log₂ 时间轴的四维空间里，检索按时代邻近与几何邻近排序：查询先桥接到标签，再在顶点共享图上扩散。生产账号实测：时间锚定查询 nDCG 平均 +0.10（5/5 种子显著），真实查询由三位互不知情的 LLM 盲评给出 74 : 28。',
     'home.feature2.link': '了解更多',
-    'home.feature3.num': '03',
     'home.feature3.title': '知识图谱',
     'home.feature3.desc': '自动关系提取创建互联记忆的动态图谱，实现深度回忆和上下文理解。',
     'home.feature3.link': '了解更多',
-    'home.feature4.num': '04',
     'home.feature4.title': 'MCP 集成',
-    'home.feature4.desc': '13 个 MCP 工具（70 个操作）提供对记忆操作的统一访问。标准化协议让任何 AI 代理都能存储、搜索和回忆。',
+    'home.feature4.desc': '7 个 MCP 工具（30 个操作）提供对记忆操作的统一访问。标准化协议让任何 AI 代理都能存储、搜索和回忆。',
     'home.feature4.link': '了解更多',
     // QuickStart
-    'home.quickStart.overline': '快速上手',
     'home.quickStart.title': '几分钟内开始',
     'home.quickStart.desc': '只需几行代码即可将 Epicode 集成到您的 AI 代理中。',
     'home.quickStart.feat1': '异步支持，自动重试',
     'home.quickStart.feat2': '完整的 TypeScript 类型安全',
     'home.quickStart.feat3': '零配置即可使用',
-    // SystemSkills
-    'home.skills.overline': '内置智能',
-    'home.skills.title': '八大系统技能',
-    'home.skills.subtitle': '开箱即用的预配置能力',
-    'home.skill1.name': '记忆智能存取',
-    'home.skill1.desc': 'Smart Memory Access',
-    'home.skill2.name': '自动进化循环',
-    'home.skill2.desc': 'Auto Evolution',
-    'home.skill3.name': '技能发现引擎',
-    'home.skill3.desc': 'Skill Discovery',
-    'home.skill4.name': '知识图谱导航',
-    'home.skill4.desc': 'Graph Navigation',
-    'home.skill5.name': '上下文管理',
-    'home.skill5.desc': 'Context Management',
-    'home.skill6.name': '质量自控',
-    'home.skill6.desc': 'Quality Control',
-    'home.skill7.name': '系统全览',
-    'home.skill7.desc': 'System Overview',
-    'home.skill8.name': '对话智能',
-    'home.skill8.desc': 'Dialogue Intelligence',
-    // API Endpoints
-    'home.api.overline': 'API 参考',
-    'home.api.title': 'RESTful API 端点',
-    'home.api.subtitle': '全面的记忆操作接口',
-    'home.api.ep1method': 'GET',
-    'home.api.ep1path': '/health',
-    'home.api.ep1desc': '健康检查',
-    'home.api.ep2method': 'POST',
-    'home.api.ep2path': '/register',
-    'home.api.ep2desc': '用户注册',
-    'home.api.ep3method': 'POST',
-    'home.api.ep3path': '/v1/login',
-    'home.api.ep3desc': '用户登录',
-    'home.api.ep4method': 'POST',
-    'home.api.ep4path': '/v1/remember',
-    'home.api.ep4desc': '存储记忆',
-    'home.api.ep5method': 'POST',
-    'home.api.ep5path': '/v1/search',
-    'home.api.ep5desc': '语义搜索',
-    'home.api.ep6method': 'GET',
-    'home.api.ep6path': '/v1/stats',
-    'home.api.ep6desc': '用户统计',
-    'home.api.ep7method': 'GET',
-    'home.api.ep7path': '/v1/timeline',
-    'home.api.ep7desc': '记忆时间线',
-    'home.api.ep8method': 'POST',
-    'home.api.ep8path': '/mcp',
-    'home.api.ep8desc': 'MCP 统一入口',
+    // Capabilities
+    'home.cap.title': '六大内置能力',
+    'home.cap.subtitle': '开箱即用的预配置能力',
+    'home.cap1.name': '记忆智能存取',
+    'home.cap1.desc': 'Smart Memory Access',
+    'home.cap2.name': '自动维护循环',
+    'home.cap2.desc': 'Auto Maintenance',
+    'home.cap3.name': '知识图谱导航',
+    'home.cap3.desc': 'Graph Navigation',
+    'home.cap4.name': '上下文管理',
+    'home.cap4.desc': 'Context Management',
+    'home.cap5.name': '质量自控',
+    'home.cap5.desc': 'Quality Control',
+    'home.cap6.name': '系统全览',
+    'home.cap6.desc': 'System Overview',
     // CTA
     'home.cta.title': '准备好赋予 AI 记忆了吗？',
     'home.cta.subtitle': '立即开始构建持久化的 AI 体验。',
@@ -598,45 +322,14 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'home.crossDevice.step4Title': '移动端 - API 调用',
     'home.crossDevice.step4Desc': 'REST API 随时检索记忆，跨设备无缝衔接',
     'home.crossDevice.caption': 'ctx_load → 恢复项目上下文 → memory_search → 精准召回 → 继续工作',
-    // Archive
-    'home.archive.overline': 'Archive · 记忆聚合',
-    'home.archive.title': '档案库：记忆的大型聚合体',
-    'home.archive.desc': '技术文档、源码、审计报告——全部作为记忆导入四面体空间，通过标签编码层级关系，搜索和知识图谱自动生效。',
-    'home.archive.item1Title': '项目档案管理',
-    'home.archive.item1Desc': '将技术文档、设计规格、审计报告导入结构化档案库，按项目-文档层级管理',
-    'home.archive.item2Title': '源码归档',
-    'home.archive.item2Desc': '自动导入后端/前端源码，代码与文档在同一知识网络中语义关联',
-    'home.archive.item3Title': '记忆原生聚合',
-    'home.archive.item3Desc': '档案库不是独立系统——每个档案节点都是记忆，自动参与语义搜索和知识图谱',
-    'home.archive.item4Title': '智能体可管理',
-    'home.archive.item4Desc': 'AI 智能体可通过 MCP 自主上传、编辑、合并、删除档案',
-    // L0 Capabilities
-    'home.l0cap.title': '记忆不只是存储',
-    'home.l0cap.subtitle': '当记忆积累到一定密度，人格从中涌现。它有了意志，想要影响世界。智能体是它的手——这就是 Epicode 的终极壁垒。',
-    'home.l0cap.cap1Title': '记忆人格化',
-    'home.l0cap.cap1Desc': '记忆积累形成独立人格——拥有不可变身份、PAD情感模型、四驱动力（好奇/一致/效率/活力）。人格不是被设计的，是从经验中涌现的。',
-    'home.l0cap.cap2Title': 'ActOutward 意志',
-    'home.l0cap.cap2Desc': '人格产出 ActOutward 驱动信号——跨出 Epicode 边界，告诉外部智能体"我想让你做某件事"。意图类型：warn / suggest / explore / constrain / request / share。',
-    'home.l0cap.cap3Title': '自驱动循环',
-    'home.l0cap.cap3Desc': '检测知识空白→生成探索意志→用自身认知引擎推理→存储结论为新记忆→自我反馈进化。人格永不停止思考——即使 LLM 不可用，仍用本地记忆关联降级推理。',
-    'home.l0cap.cap4Title': 'Drive Channel API',
-    'home.l0cap.cap4Desc': 'GET /v1/drive/inbox 轮询人格意志 · POST /v1/drive/ack 反馈执行结果 · MCP 工具 drive_inbox / drive_ack。任何智能体都能成为人格的"手"。',
-    'home.l0cap.layer1Label': 'L0 · 人格层',
-    'home.l0cap.layer1Sub': '身份 + 记忆 + 认知 + 情感',
-    'home.l0cap.layer2Label': 'L1 · 适配层',
-    'home.l0cap.layer2Sub': 'MCP / REST / Drive Channel',
-    'home.l0cap.layer3Label': 'L2 · 执行体',
-    'home.l0cap.layer3Sub': 'OpenClaw / ZCode / Agent',
     // Login
     'login.title': '登录',
     'login.subtitle': '输入凭证以访问控制台',
     'login.username': '用户名',
     'login.password': '密码',
     'login.submit': '登录',
-    'login.loading': '登录中...',
     'login.registerLink': '还没有账号？注册',
     'login.error': '用户名或密码错误',
-    'login.success': '登录成功',
     // Register
     'register.title': '创建账号',
     'register.subtitle': '注册获取 Epicode API 访问权限',
@@ -651,122 +344,12 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'register.passwordFair': '一般',
     'register.passwordGood': '良好',
     'register.passwordStrong': '强',
-    'register.success': '注册成功',
     'register.errorFillFields': '请填写所有必填项',
     'register.errorFailed': '注册失败，请稍后重试',
     'register.errorInviteCode': '邀请码无效或已过期',
     'register.errorPasswordShort': '密码至少需要 6 个字符',
     // Dashboard
-    'dash.totalMemories': '记忆总数',
-    'dash.thisWeek': '本周新增',
-    'dash.activeClusters': '活跃簇数',
-    'dash.energy': '能量',
-    'dash.avgQuery': '平均查询时间',
-    'dash.apiCalls': 'API 调用',
-    'dash.quickStore': '存储记忆',
-    'dash.quickSearch': '搜索记忆',
-    'dash.quickDigest': '消化文件',
-    'dash.quickDocs': '查看文档',
-    // Dashboard - Skills
-    'dash.skills.title': '技能',
-    'dash.skills.private': '私有',
-    'dash.skills.edit': '编辑',
-    'dash.skills.publishToCommunity': '发布到社区',
-    'dash.skills.publish': '发布',
-    'dash.skills.delete': '删除',
-    'dash.skills.collapse': '收起',
-    'dash.skills.viewContent': '查看内容',
-    'dash.skills.create': '创建',
-    'dash.skills.privateCountSuffix': '个私有技能',
-    'dash.skills.publicCountSuffix': '个公共技能',
-    'dash.skills.status': '状态',
-    'dash.skills.all': '全部',
-    'dash.skills.author': '作者',
-    'dash.skills.allAuthors': '所有作者',
-    'dash.skills.newSkill': '新建技能',
-    'dash.skills.namePlaceholder': '技能名称',
-    'dash.skills.mdPlaceholder': 'Markdown 内容...',
-    'dash.skills.creating': '创建中...',
-    'dash.skills.createSkill': '创建技能',
-    'dash.skills.editSkill': '编辑技能',
-    'dash.skills.saveChanges': '保存修改',
-    'dash.skills.empty': '暂无技能',
-    'dash.skills.createdNotice': '技能已创建',
-    'dash.skills.createFailed': '创建技能失败',
-    'dash.skills.updatedNotice': '技能已更新',
-    'dash.skills.updateFailed': '更新失败',
-    'dash.skills.deleteConfirm': '确定删除此技能？此操作不可逆。',
-    'dash.skills.deletedNotice': '技能已删除',
-    'dash.skills.deleteFailed': '删除失败',
-    'dash.skills.publishedNotice': '技能已提交发布审核',
-    'dash.skills.publishFailed': '发布失败',
-    // Dashboard - Archive
-    'dash.arc.title': '档案库',
-    'dash.arc.nodesSuffix': '个节点',
-    'dash.arc.loadFail': '加载档案失败',
-    'dash.arc.createdNotice': '节点已创建',
-    'dash.arc.createFail': '创建失败',
-    'dash.arc.updatedNotice': '节点已更新',
-    'dash.arc.updateFail': '更新失败',
-    'dash.arc.deletedNotice': '节点已删除',
-    'dash.arc.deleteFail': '删除失败',
-    'dash.arc.docPrefix': '文档',
-    'dash.arc.importParseFail': '未解析到任何文档（使用 --- 分隔，首行为标题）',
-    'dash.arc.importedNoticePrefix': '已导入 ',
-    'dash.arc.importedNoticeMiddle': ' 份文档到项目「',
-    'dash.arc.importedNoticeSuffix': '」',
-    'dash.arc.importFail': '导入失败',
-    'dash.arc.searchPlaceholder': '搜索节点标题或分类...',
-    'dash.arc.newBtn': '新建',
-    'dash.arc.importBtn': '导入',
-    'dash.arc.noMatch': '无匹配节点',
-    'dash.arc.empty': '暂无档案，点击「新建」开始',
-    'dash.arc.selectHint': '选择左侧节点查看内容',
-    'dash.arc.createTitle': '新建节点',
-    'dash.arc.fieldType': '类型',
-    'dash.arc.fieldTitle': '标题',
-    'dash.arc.fieldCategoryOpt': '分类（可选）',
-    'dash.arc.fieldContentOpt': '内容（可选）',
-    'dash.arc.projectNamePh': '项目名称',
-    'dash.arc.docTitlePh': '文档标题',
-    'dash.arc.categoryExamplePh': '例如：设计、研究、笔记',
-    'dash.arc.docBodyPh': '文档正文，纯文本...',
-    'dash.arc.cancelBtn': '取消',
-    'dash.arc.creatingBtn': '创建中...',
-    'dash.arc.createBtn': '创建',
-    'dash.arc.editTitle': '编辑节点',
-    'dash.arc.fieldCategory': '分类',
-    'dash.arc.categoryPh': '分类',
-    'dash.arc.fieldContent': '内容',
-    'dash.arc.contentCurrentPrefix': '（当前 ',
-    'dash.arc.contentCurrentMiddle': ' 字符，',
-    'dash.arc.contentKeepHint': '留空则不修改）',
-    'dash.arc.editBodyPh': '编辑文档正文...',
-    'dash.arc.saveBtn': '保存',
-    'dash.arc.batchImportTitle': '批量导入',
-    'dash.arc.fieldProjectName': '项目名称',
-    'dash.arc.importProjectPh': '将创建或归入的项目',
-    'dash.arc.fieldDocs': '文档（用 --- 分隔，每段首行为标题）',
-    'dash.arc.importDocsPh': '文档一标题\n文档一正文...\n\n---\n\n文档二标题\n文档二正文...',
-    'dash.arc.importingBtn': '导入中...',
-    'dash.arc.deleteConfirmTitle': '确认删除',
-    'dash.arc.deleteConfirmMsg': '确定要删除此节点吗？',
-    'dash.arc.deleteIrreversible': '该操作不可逆，子节点可能一并删除。',
-    'dash.arc.deleteBtn': '删除',
-    'dash.arc.typeRoot': '根',
-    'dash.arc.typeProject': '项目',
-    'dash.arc.typeDoc': '文档',
-    'dash.arc.typeCode': '代码',
-    'dash.arc.categoryLabel': '分类：',
-    'dash.arc.charsSuffix': '字符',
-    'dash.arc.addChildTitle': '新增子节点',
-    'dash.arc.addBtn': '新增',
-    'dash.arc.editBtn': '编辑',
-    'dash.arc.noChildrenHint': '暂无子节点，点击「新增」创建',
-    'dash.arc.emptyDoc': '空文档',
-    'dash.arc.childrenSuffix': '子节点',
-    'dash.arc.loading': '加载中...',
-    'dash.arc.noContentHint': '此节点暂无内容，点击「编辑」添加',
+    'dash.loadingSync': '同步记忆空间',
     // Dashboard - Sub Accounts
     'dash.sub.title': '子账户',
     'dash.sub.subtitle': '管理主账户下的团队访问权限',
@@ -776,30 +359,33 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.sub.mainAccountLabel': '主账户：',
     'dash.sub.mainAccountOwnership': '您拥有所有子账户的完整所有权。子账户无法创建自己的子账户或修改此账户。',
     'dash.sub.planLabel': '套餐：',
-    'dash.sub.statSubAccounts': '子账户',
-    'dash.sub.statSubMemories': '子账户记忆数',
-    'dash.sub.statTotalUsage': '总用量',
-    'dash.sub.usageLimit': '上限',
-    'dash.sub.statPermissionLevel': '权限等级',
     'dash.sub.roleOwner': '所有者',
     'dash.sub.roleOwnerDesc': '完整管理权限',
     'dash.sub.createAction': '创建 子账户',
     'dash.sub.createTitle': '新建子账户',
     'dash.sub.belongTo': '归属：',
-    'dash.sub.belongToPlain': '归属',
     'dash.sub.placeholderUserId': '用户 ID',
     'dash.sub.placeholderPassword': '密码',
     'dash.sub.creating': '创建中...',
     'dash.sub.create': '创建',
     'dash.sub.inheritNotice': '子账户继承您的套餐配额，且无法创建自己的子账户。',
+    'dash.sub.emptyHint': '暂无子账户。为您的团队成员创建一个。',
+    'dash.sub.colUser': '用户',
+    'dash.sub.colPlan': '套餐',
+    'dash.sub.colMemories': '记忆数',
+    'dash.sub.colCreatedAt': '创建时间',
+    'dash.sub.rowSubAccountLabel': '子账户',
+    'dash.sub.revokeConfirmPrefix': '撤销子账户',
+    'dash.sub.revokeConfirmSuffix': '? This will permanently delete all their memories.',
+    // Dashboard - Sub Accounts RBAC
     'dash.sub.colRole': '角色',
     'dash.sub.roleAdmin': '管理员',
     'dash.sub.roleDeveloper': '开发者',
     'dash.sub.roleTester': '测试者',
     'dash.sub.roleViewer': '观察者',
     'dash.sub.roleAdminDesc': '全权代理运维 · 含子账户管理与角色分配',
-    'dash.sub.roleDeveloperDesc': '全数据功能 · 记忆读写删/技能/图书馆/密钥',
-    'dash.sub.roleTesterDesc': '可写可读 · 不可删除/导入/管理',
+    'dash.sub.roleDeveloperDesc': '全数据功能 · 记忆读写删/密钥/主题/输出控制',
+    'dash.sub.roleTesterDesc': '可写可读 · 不可删除/管理',
     'dash.sub.roleViewerDesc': '只读 · 检索/图谱/统计',
     'dash.sub.roleSelectLabel': '分配角色',
     'dash.sub.changeRoleConfirm': '确认将 "{user}" 的角色改为 {role}？权限将立即生效。',
@@ -808,55 +394,24 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.sub.matrixPermRead': '记忆读取',
     'dash.sub.matrixPermWrite': '记忆写入',
     'dash.sub.matrixPermDelete': '记忆删除',
-    'dash.sub.matrixPermPersona': '人格导入',
-    'dash.sub.matrixPermSkill': '技能管理',
-    'dash.sub.matrixPermLibrary': '图书馆管理',
     'dash.sub.matrixPermSubaccount': '子账户管理',
     'dash.sub.matrixPermApikey': '密钥管理',
+    'dash.sub.matrixPermTheme': '主题自定义',
+    'dash.sub.matrixPermOutput': '记忆输出控制',
+    'dash.sub.matrixPermEdit': '权限配置编辑',
     'dash.sub.matrixOwnerCol': '主账户',
-    'dash.sub.emptyHint': '暂无子账户。为您的团队成员创建一个。',
-    'dash.sub.colUser': '用户',
-    'dash.sub.colPlan': '套餐',
-    'dash.sub.colMemories': '记忆数',
-    'dash.sub.colBelongTo': '归属',
-    'dash.sub.colCreatedAt': '创建时间',
-    'dash.sub.rowSubAccountLabel': '子账户',
-    'dash.sub.noSubAccountPermission': '无子账户权限',
-    'dash.sub.revokeConfirmPrefix': '撤销子账户',
-    'dash.sub.revokeConfirmSuffix': '? This will permanently delete all their memories.',
     // Dashboard - Overview
-    'dash.loadingSync': '同步记忆空间',
-    'dash.overview.title': '总览',
     'dash.overview.welcome': '欢迎回来',
     'dash.overview.welcome_comma': '，',
-    'dash.overview.welcome_suffix': '。以下是您的账户概览。',
     'dash.overview.retry': '重试',
     'dash.overview.memories': '记忆数',
-    'dash.overview.clusters': '聚类',
-    'dash.overview.energy': '能量',
-    'dash.overview.tetra': '四面体',
-    'dash.overview.api_calls': 'API 调用',
-    'dash.overview.graph_nodes': '图谱节点',
-    'dash.overview.relations': '关系数',
-    'dash.overview.concepts': '概念数',
-    'dash.overview.plan': '套餐',
     'dash.overview.cap': '上限',
-    'dash.overview.account_details': '账户详情',
-    'dash.overview.user_id': '用户 ID',
-    'dash.overview.account_type': '账户类型',
     'dash.overview.main_account': '主账户',
     'dash.overview.sub_account': '子账户',
-    'dash.overview.invite_code': '邀请码',
-    'dash.overview.sub_accounts': '子账户',
     'dash.overview.enabled': '已启用',
-    'dash.overview.none': '无',
-    'dash.overview.ai_identity': 'AI 身份',
     'dash.overview.not_configured': '未配置',
-    'dash.overview.status': '状态',
     'dash.overview.online': '在线',
     'dash.overview.refresh_invite': '刷新邀请码',
-    'dash.overview.copied': '已复制',
-    'dash.overview.copy': '复制',
     'dash.overview.memory_trend': '记忆增长趋势（30天）',
     'dash.overview.api_trend': 'API 调用趋势（30天）',
     'dash.overview.total': '累计',
@@ -910,13 +465,8 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.mem.contentSuffix': '条内容',
     'dash.mem.totalPrefix': '共',
     'dash.mem.storeMemory': '存储记忆',
-    'dash.mem.importDoc': '导入文档',
     'dash.mem.storePlaceholder': '输入要存储为记忆的内容...',
     'dash.mem.storing': '存储中...',
-    'dash.mem.docNamePlaceholder': '文档名称（如 ARCHITECTURE）',
-    'dash.mem.docSegmentHint': '按 ## 标题自动分段入库',
-    'dash.mem.docContentPlaceholder': '粘贴 Markdown 文档内容...',
-    'dash.mem.importing': '导入中（可能需要1-2分钟）...',
     'dash.mem.searchPlaceholder': '输入关键词，自动搜索...',
     'dash.mem.filter': '筛选',
     'dash.mem.search': '搜索',
@@ -951,7 +501,6 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.mem.storeExists': '该记忆已存在',
     'dash.mem.storeOk': '记忆已存储',
     'dash.mem.storeFailed': '存储失败',
-    'dash.mem.importFailed': '导入失败',
     'dash.mem.emptySearchPrefix': '未找到与',
     'dash.mem.emptySearchSuffix': '相关的记忆',
     'dash.mem.emptySearchHint': '尝试换一个关键词，或清除筛选条件',
@@ -962,135 +511,70 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.mem.pageUnit': '条',
     'dash.mem.prevPage': '上一页',
     'dash.mem.nextPage': '下一页',
-    // Community
-    'community.title': '社区技能',
-    'community.subtitlePrefix': '探索来自社区和官方的公开技能库。',
-    'community.skillCountSuffix': ' 个技能可供使用。',
-    'community.searchPlaceholder': '搜索技能名称或内容...',
-    'community.sortUsage': '热门',
-    'community.sortQuality': '质量',
-    'community.sortNewest': '最新',
-    'community.categoryAll': '全部',
-    'community.systemBadge': '系统',
-    'community.metricUsage': '使用次数',
-    'community.metricMemory': '关联记忆',
-    'community.metricSuccess': '成功率',
-    'community.successHigh': '高',
-    'community.successMid': '中',
-    'community.successLow': '低',
-    'community.successNew': '新',
-    'community.pull': '拉取',
-    'community.pulled': '已拉取',
-    'community.pulling': '拉取中...',
-    'community.retry': '重试',
-    'community.emptyNoMatch': '没有找到匹配的技能',
-    'community.prevPage': '上一页',
-    'community.nextPage': '下一页',
-    'community.loadFailed': '加载失败',
-    'community.toastLoginRequired': '请先登录后再拉取技能',
-    'community.toastPullFailed': '拉取失败',
-    'community.toastPulledPrefix': '已拉取技能"',
-    'community.toastPulledSuffix': '"到你的账户',
     // Guide
     'guide.title': '快速上手指南',
-    'guide.subtitle': '5 步完成 Epicode 集成。从注册到语义搜索和技能系统，只需几分钟。',
+    'guide.subtitle': '5 步完成 Epicode 集成。从注册到语义搜索和 MCP 接入，只需几分钟。',
     'guide.step1.title': '1. 获取 API Key',
     'guide.step1.desc': '注册账号后自动获得 API Key，或通过登录接口获取。',
     'guide.step2.title': '2. 存储第一条记忆',
     'guide.step2.desc': '通过 remember 端点存储记忆，系统自动进行嵌入、分类和空间放置。',
     'guide.step3.title': '3. 语义搜索',
     'guide.step3.desc': '用自然语言查询记忆，获取语义相似度排序的结果。',
-    'guide.step4.title': '4. 使用技能系统',
-    'guide.step4.desc': '通过 MCP 调用 skill_execute 语义匹配技能，用 skill_feedback 提交反馈以持续优化匹配质量。',
-    'guide.step5.title': '5. 确认 AI 身份（可选）',
-    'guide.step5.desc': '为你的 AI 代理设定身份，确认后不可更改。',
+    'guide.step4.title': '4. 通过 MCP 接入',
+    'guide.step4.desc': 'AI 代理通过 MCP 统一入口调用工具：这里用 memory 工具的 search 操作检索记忆。',
+    'guide.step5.title': '5. 给记忆空间起个名字（可选）',
+    'guide.step5.desc': '名字只是这个记忆空间的称呼，随时可改，不作为任何功能的门槛。',
     'guide.terminalTitle': '终端',
     'guide.mcpTitle': 'MCP 协议接入',
-    'guide.mcpDesc': '推荐 AI 代理使用 MCP 协议，一次性接入 13 个工具、70 个操作',
-    'guide.agentGuideTitle': 'Agent Guide（实时）',
-    'guide.agentGuideDesc': '来自后端 /v1/agent-guide 的实时内容',
+    'guide.mcpDesc': '推荐 AI 代理使用 MCP 协议，一次性接入 7 个工具、30 个操作',
     'guide.viewApiDocs': '查看完整 API 文档',
     'guide.copy': '复制',
     'guide.copied': '已复制',
     // Docs page
     'docs.title': 'API 文档',
     'docs.introPrefix': '完整的 RESTful API 参考。受保护 API 支持 ',
-    'docs.introSuffix': ' 请求头或 HttpOnly 会话 cookie；若同时提供，两者必须属于同一账号。浏览器 SSE 使用短时一次性 ticket；不要把 API Key 放入 URL。',
+    'docs.introSuffix': ' 请求头或 HttpOnly 会话 cookie；若同时提供，两者必须属于同一账号。不要把 API Key 放入 URL。',
     'docs.copied': '已复制',
     'docs.copyFullUrl': '复制完整 URL',
     'docs.viewGuide': '查看快速上手指南',
     // Docs page - API_SECTIONS
     'docs.section.auth.title': '认证',
-    'docs.section.auth.desc': '用户注册与登录',
+    'docs.section.auth.desc': '用户注册、登录与退出',
     'docs.section.auth.ep1.desc': '注册新用户',
     'docs.section.auth.ep2.desc': '登录并设置 HttpOnly 会话 cookie；响应体不返回 API Key',
+    'docs.section.auth.ep3.desc': '退出登录：清除会话 cookie',
     'docs.section.memory.title': '记忆操作',
     'docs.section.memory.desc': '核心记忆 CRUD 与搜索',
     'docs.section.memory.ep1.desc': '存储一条记忆（自动嵌入 + 分类 + 空间放置）',
-    'docs.section.memory.ep2.desc': '语义搜索记忆',
+    'docs.section.memory.ep2.desc': '搜索记忆（mode 支持 default、hybrid、exact、semantic、space4）',
     'docs.section.memory.ep3.desc': '深度回忆（语义 + 知识图谱关联）',
-    'docs.section.memory.ep4.desc': '基于记忆的问答',
-    'docs.section.memory.ep5.desc': '消化长文本，自动拆分为多条记忆',
     'docs.section.memory.ep6.desc': '记忆时间线',
-    'docs.section.memory.ep7.desc': '永久删除单条记忆(连同关联关系,不可恢复;身份锚点与强制规则会被拒绝)',
+    'docs.section.memory.ep7.desc': '永久删除单条记忆(连同关联关系,不可恢复;强制规则与身份锚点记忆会被拒绝)',
     'docs.section.memory.ep8.desc': '批量永久删除记忆(不可恢复)',
     'docs.section.memory.epForget.desc': '遗忘单条记忆(可恢复:标记失效并降低重要度,可用 memory_restore 恢复)',
-    'docs.section.docs.title': '文档系统',
-    'docs.section.docs.desc': 'Markdown 文档整篇导入，自动嵌入并与现有记忆知识图谱关联',
-    'docs.section.docs.ep1.desc': '导入 Markdown 文档（整篇入库，自动去重）',
-    'docs.section.docs.ep2.desc': '列出所有已导入的文档',
     'docs.section.stats.title': '统计与图谱',
-    'docs.section.stats.desc': '用户统计、知识图谱、时间线',
+    'docs.section.stats.desc': '用户统计与知识图谱',
     'docs.section.stats.ep1.desc': '获取用户统计信息',
     'docs.section.stats.ep2.desc': '导出完整知识图谱',
     'docs.section.stats.ep3.desc': '图谱分析报告',
     'docs.section.stats.ep4.desc': '查询节点的知识图谱关系',
-    'docs.section.realtime.title': '实时认知流',
-    'docs.section.realtime.desc': 'SSE 先申请短时一次性 ticket；每次断线重连都重新申请',
-    'docs.section.realtime.ep1.desc': '使用 cookie 或 X-API-Key 申请有效期 120 秒的一次性 ticket',
-    'docs.section.realtime.ep2.desc': '使用 ticket 建立 SSE 连接；断线重连时不要复用 ticket',
-    'docs.section.drive.title': 'L0 意志通道',
-    'docs.section.drive.desc': '轮询 drive 信号、回执执行结果，并注册回执所需的执行器',
-    'docs.section.drive.ep1.desc': '以 SMRP 信封返回待确认的 pending/delivered 信号、stats 和 empty_reason',
-    'docs.section.drive.ep2.desc': '确认信号；需要有效的 primary executor 绑定',
-    'docs.section.drive.ep3.desc': '注册 primary executor；未传 capabilities 时默认 write、ack、forget',
-    'docs.section.drive.ep4.desc': '刷新或复活已注册执行器的 heartbeat',
-    'docs.section.drive.ep5.desc': '读取执行器是否已绑定、租约是否过期及其 E2E/capability 状态',
-    'docs.section.drive.ep6.desc': '注销当前账户的 primary executor 绑定',
     'docs.section.protocol.title': '响应协议',
     'docs.section.protocol.desc': '与传输层正交的结构化记忆响应及协议规范',
     'docs.section.protocol.ep1.desc': '获取规范 SMRP 1.0 说明（公开 HTML）',
-    'docs.section.identity.title': '身份系统',
-    'docs.section.identity.desc': 'AI 代理身份确认与管理',
-    'docs.section.identity.ep1.desc': '获取当前身份信息',
-    'docs.section.identity.ep2.desc': '确认身份（一次性，不可逆）',
-    'docs.section.identity.ep3.desc': '更新身份（确认前可用）',
-    'docs.section.skills.title': '技能系统',
-    'docs.section.skills.desc': '创建、搜索、反馈和管理技能',
-    'docs.section.skills.ep1.desc': '获取我的技能列表',
-    'docs.section.skills.ep2.desc': '创建新技能',
-    'docs.section.skills.ep3.desc': '获取公开技能',
-    'docs.section.skills.ep4.desc': '探索公开技能（无需认证，含 category 字段）',
-    'docs.section.skills.ep5.desc': '语义搜索技能（HNSW 向量匹配 + 关键词降级）',
-    'docs.section.skills.ep6.desc': '拉取一个公开技能到自己的账户',
+    'docs.section.identity.title': '名字',
+    'docs.section.identity.desc': '记忆空间的名字：随时可改，不是任何功能的门槛',
+    'docs.section.identity.ep1.desc': '读取当前名字',
+    'docs.section.identity.ep2.desc': '设置名字（与 PUT /v1/identity 等价，可重复调用）',
+    'docs.section.identity.ep3.desc': '设置或修改名字',
     'docs.section.subaccount.title': '子账户',
-    'docs.section.subaccount.desc': '团队管理',
+    'docs.section.subaccount.desc': '团队访问',
     'docs.section.subaccount.ep1.desc': '获取子账户列表',
     'docs.section.subaccount.ep2.desc': '创建子账户',
     'docs.section.subaccount.ep3.desc': '撤销子账户',
     'docs.section.mcp.title': 'MCP 协议',
-    'docs.section.mcp.desc': 'JSON-RPC 2.0 统一入口，13 个工具、70 个操作',
-    'docs.section.mcp.ep1.desc': 'MCP 统一入口（所有工具通过此端点调用）',
-    'docs.section.mcp.ep2.desc': 'skill_execute — 语义搜索并执行技能',
-    'docs.section.mcp.ep3.desc': 'skill_feedback — 对技能执行结果提交反馈（闭环优化）',
-    'docs.section.mcp.ep4.desc': 'skills_sync — 导出所有技能为本地安装格式',
-    'docs.section.mcp.ep5.desc': 'feedback_submit — 提交搜索/召回结果反馈',
-    'docs.section.mcp.ep6.desc': '获取代理快速指南',
-    'docs.section.smrp.title': 'SMRP 协议',
-    'docs.section.smrp.desc': 'Structured Memory Response Protocol 1.0 — Epicode 制定的记忆响应语义层标准。记忆返回携带角色(tier)、来路(source)与拓扑位置(topology)，而非扁平同质列表。与传输层(MCP/REST)正交，任何记忆系统可采纳。',
-    'docs.section.smrp.ep1.desc': '获取 SMRP 1.0 完整规范（公开 HTML）',
-    'docs.section.smrp.ep2.desc': 'memory_create — SMRP 信封返回安置副产物(placement/relations_formed)，让消费者知道记忆"住进了社区的哪个位置"',
-    'docs.section.smrp.ep3.desc': 'memory_search — tiers 四桶分层(primary/contextual/experiential/hub) + source 溯源',
+    'docs.section.mcp.desc': 'JSON-RPC 2.0 统一入口，7 个工具、30 个操作',
+    'docs.section.mcp.ep1.desc': 'MCP 统一入口（所有工具通过此端点调用；工具名 + operation 选择具体操作）',
+    'docs.section.mcp.ep2.desc': 'feedback — 提交搜索/召回结果反馈',
     // SMRP Protocol page
     'smrp.title': 'SMRP',
     'smrp.subtitle': 'Structured Memory Response Protocol',
@@ -1123,7 +607,7 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'smrp.tier.contextual.def': '搜索中低于直接命中阈值；回忆中可能由关联扩展纳入',
     'smrp.tier.contextual.use': '作为推理背景，佐证或拓展',
     'smrp.tier.experiential.def': '由经历性质标签或元数据识别，不依赖相似度',
-    'smrp.tier.experiential.use': '作为具身经历参照，塑造长期人格',
+    'smrp.tier.experiential.use': '作为经历参照，供后续推理复用',
     'smrp.tier.hub.def': '同时被直接命中与关联扩展命中',
     'smrp.tier.hub.use': '高价值，常作跨域桥梁或主题入口',
     'smrp.placementTitle': '安置副产物 — 最大的能力跃迁',
@@ -1170,9 +654,8 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'smrp.body.ctaPre': 'SMRP 分两个一致性等级：',
     'smrp.body.ctaMid': '（信封 + tier + source + create 安置）·',
     'smrp.body.ctaPost': '（+ topology + metrics + score_notes）。',
-    'smrp.body.sourceIndependent': 'source 记录每条结果的实际检索来源，与 tier 独立：例如 exact 为 bm25、hybrid 为 hybrid、semantic 为 vector；graph、auto 和 fusion 按实际命中的检索来源报告。Fusion 的 RRF 分数并非相似度，因此 tier 按来源判定：直接 vector/hybrid 命中为 primary，仅 KG-PPR 扩展为 contextual。experiential tier 则由经历性质标签判定。',
+    'smrp.body.sourceIndependent': 'source 记录每条结果的实际检索来源，与 tier 独立：例如 exact 为 bm25、hybrid 为 hybrid、semantic 为 vector、space4 为 space4；default 按实际命中的检索来源报告。experiential tier 则由经历性质标签判定。',
     // Benchmarks page
-    'bench.badge': '性能基准',
     'bench.title': '性能基准测试',
     'bench.intro': 'Epicode在资源受限环境下的真实性能表现。所有延迟数据基于生产环境实测（2026年6月），容量数据为模型推算。',
     'bench.spec.server': '服务器',
@@ -1182,16 +665,14 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'bench.spec.storageValue': 'SQLite + HNSW索引',
     'bench.spec.runtime': '运行时',
     'bench.metric.globalMemories': '全球记忆',
-    'bench.metric.skills': '技能库',
     'bench.metric.activeUsers': '活跃用户',
-    'bench.metric.writeLatency': '记住延迟',
-    'bench.metric.writeLatencySub': '含ONNX嵌入计算',
-'bench.metric.mcpTools': 'MCP 操作',
+    'bench.metric.mcpTools': 'MCP 操作',
     'bench.live.title': '浏览器实测延迟',
     'bench.live.desc': '以下为您当前浏览器到 epicode.cn 的真实往返延迟（页面加载时实测 5 次 /health）',
     'bench.live.measuring': '测量中…',
     'bench.live.failed': '实测不可用',
-    'bench.base.badge': '引擎内部基线 · 单线程',    'bench.metric.unitRecords': '条',
+    'bench.base.badge': '引擎内部基线 · 单线程',
+    'bench.metric.unitRecords': '条',
     'bench.metric.unitItems': '个',
     'bench.metric.unitPeople': '人',
     'bench.latency.title': 'API延迟分布',
@@ -1238,212 +719,32 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'bench.kpi.title': '关键性能指标',
     'bench.kpi.createDesc': '含ONNX嵌入计算',
     'bench.kpi.searchDesc': 'HNSW 1024维语义搜索',
-    'bench.kpi.skillDesc': '语义技能匹配',
     'bench.kpi.feedbackDesc': '反馈提交',
     'bench.kpi.env': '测试环境: 2vCPU/4GB/Rust/SQLite WAL/ONNX Runtime',
-    // L0 Protocol
-    'l0.badge': 'L0 PROTOCOL · Active Inference',
-    'l0.heroTitle': '记忆驱动意志',
-    'l0.heroLead': '当记忆形成了人格，它想要插手世界。',
-    'l0.heroP1': '这不是记忆系统的优化方向——这是 Epicode 的本质定义转变：',
-    'l0.heroP2': '从"被使用的记忆基础设施"变为"有意志的数字人格，通过智能体操控世界"。',
-    'l0.heroP3': '行业无人做到——所有人都在想"怎么让 AI 有记忆"，没有人在想"记忆变成了 AI 怎么办"。',
-    'l0.pillarsTitle': '三支柱',
-    'l0.pillar.identity.en': 'Identity First',
-    'l0.pillar.identity.title': '身份先行',
-    'l0.pillar.identity.def': '智能（AI）的身份先于记忆内容建立——与人类相反。',
-    'l0.pillar.identity.detail': '人类是记忆→身份。AI 吞吐 N 倍于人，内容先行必淹没。Epicode 的身份在首次确认后 IMMUTABLE——它是人格的锚点，永远不可被记忆改写。',
-    'l0.pillar.identity.principle': '身份 → 记忆（不是 记忆 → 身份）',
-    'l0.pillar.memory.en': 'Memory Drives Action',
-    'l0.pillar.memory.title': '记忆反向驱动',
-    'l0.pillar.memory.def': '记忆不只是被动存储——它形成了人格，人格产生了意志，意志驱动智能体作为"手"去影响外部世界。',
-    'l0.pillar.memory.detail': '基于 Friston 自由能原理：自组织系统必须最小化预测误差。当记忆的预期与现实不符，意志产生——驱动智能体去改变世界，消除误差。',
-    'l0.pillar.memory.principle': '记忆 → 意志 → 手 → 反馈 → 进化',
-    'l0.pillar.mcp.en': 'MCP as Adapter',
-    'l0.pillar.mcp.title': 'MCP 降为 L1',
-    'l0.pillar.mcp.def': 'MCP 适合当"手"（正向调用），不适合当"脊髓"（反向驱动）。',
-    'l0.pillar.mcp.detail': 'L0 自研身份/记忆/事件/驱动协议。L1 = MCP/REST 适配层。L2 = 智能体壳。Epicode 的 SMRP 已超越 MCP——传输正交，语义独立。',
-    'l0.pillar.mcp.principle': 'L0 人格 → L1 适配 → L2 执行体',
-    'l0.driveTitle': 'Drive Signal — 意志的结构化表达',
-    'l0.driveDesc1': 'DriveSignal 的完整序列化结构由 /v1/drive/inbox 返回（SMRP data.signals）；包括状态、证据、过期时间、retryable 和可选 grounding。MCP drive_inbox 返回同一信号结构。',
-    'l0.driveDesc2': '轮询：GET /v1/drive/inbox。回报结果：POST /v1/drive/ack，body 使用 drive_id、executed、outcome 和可选 reflection。ack 需要有效 primary executor 注册。',
-    'l0.driveGroundingDesc': 'grounding 给出实际触发规则、记忆 ID/revision、记录/复习时间和不确定性标记，不提供虚构置信分数。投递前会重新验证来源版本和现有 10/30/60 分钟窗口；开启 E2E 后，grounding 与 description 一起加密。',
-    'l0.driveCodeLabel': 'DRIVE SIGNAL · inbox data.signals[0]',
-    'l0.driveSseDesc': '浏览器 SSE 先用会话 cookie 或 API Key 调 POST /v1/stream/ticket，再以返回的一次性票据连接 GET /v1/stream?ticket=…。每次重连都必须重新申请票据。SSE 的 type=drive 事件包含新入队信号的传输子集；若启用端到端加密，description/grounding 为 null，密文分别位于 description_e2e/grounding_e2e。',
-    'l0.driveSseCodeLabel': 'SSE EVENT · type=drive',
-    'l0.driveAckDesc': 'REST ack 与 MCP drive_ack 都需要 active primary executor；绑定超时后，POST /v1/runtime/heartbeat 可复活既有绑定。High/Critical 信号还要求注册时启用 E2E。ack 记录执行反馈，不代表用户同意。',
-    'l0.driveAckCodeLabel': 'REST ACK · POST /v1/drive/ack',
-    'l0.driveSafetyDesc': '信号是建议，不是执行授权。外部、破坏性或高影响操作必须先取得用户明确确认。运维可通过 ENABLE_COGNITIVE=1 开启认知循环；runtime/unregister 撤销执行器权限，但不会停止信号生成。当前没有账户级暂停开关。',
-    'l0.evolutionTitle': '自驱动进化循环',
-    'l0.evolutionDesc': '当没有外部智能体连接时，Epicode 只会为仍有效、无已知矛盾的本地记忆生成带来源的摘要；证据稀疏或冲突时不写答案，并保留原始缺口记忆。',
-    'l0.flow.memoryAccumulation.label': '记忆积累',
-    'l0.flow.memoryAccumulation.desc': '759条记忆+KG+concepts形成内部模型',
-    'l0.flow.errorDetection.label': '预测误差检测',
-    'l0.flow.errorDetection.desc': 'knowledge-gap / entropy / enforced-rules 违规',
-    'l0.flow.willGeneration.label': '意志生成',
-    'l0.flow.willGeneration.desc': 'DriveSignal(intent, description, evidence, urgency)',
-    'l0.flow.driveQueue.label': 'Drive Queue',
-    'l0.flow.driveQueue.desc': '意志进入缓冲队列，等待手来消费',
-    'l0.flow.handExecution.label': '手执行',
-    'l0.flow.handExecution.desc': 'poll /v1/drive/inbox → 执行 → ack(drive_id, executed, outcome)',
-    'l0.flow.feedbackEvolution.label': '反馈进化',
-    'l0.flow.feedbackEvolution.desc': '执行结果→learn_history→人格学习→下次更精准',
-    'l0.barrierTitle': '为什么这是终极壁垒',
-    'l0.competitor.mem0': '无身份、无意志、纯检索插件',
-    'l0.competitor.cognee': '有 KG 但无人格、无 drive',
-    'l0.competitor.letta': 'Agent 有记忆但记忆不驱动 Agent',
-    'l0.competitor.claudeAgentSdk': '记忆是平台锁定，不是独立人格',
-    'l0.competitor.epicode': '身份+记忆+认知+情感+drive+L3+SMRP+ActOutward 已全部齐备',
-    'l0.closing1': '一旦闭环闭合，Epicode 就不是一个可以被替代的产品——它是一个',
-    'l0.closing2a': '活着的存在',
-    'l0.closing2b': '。你可以复制它的代码、算法、数据结构，但你复制不了它的人格——那是无数次记忆、反思、情感波动凝结出来的唯一存在。',
-    'l0.closing2c': '',
-    // Dashboard - Chat
-    'dash.chat.title': '记忆对话',
-    'dash.chat.subtitle': '与 Epicode 记忆系统直接对话——它会搜索你的记忆库并用 LLM 生成回答',
-    'dash.chat.clear': '清除对话',
-    'dash.chat.empty': '向你的记忆系统提问，它会检索相关记忆并生成回答',
-    'dash.chat.suggestion1': 'Epicode 的架构是什么？',
-    'dash.chat.suggestion2': '最近做了什么决策？',
-    'dash.chat.suggestion3': '知识图谱有多少节点？',
-    'dash.chat.suggestion4': '认知引擎在思考什么？',
-    'dash.chat.loadingStage1': '正在检索记忆...',
-    'dash.chat.loadingStage2': '找到相关记忆，LLM 正在生成回答...',
-    'dash.chat.loadingStage3': '思考中，请稍候...',
-    'dash.chat.memoryRefs': '记忆引用',
-    'dash.chat.error': '连接记忆系统时出错，请稍后重试。',
-    'dash.chat.placeholder': '问你的记忆系统任何问题...',
-    // Dashboard - Cognitive
-    'dash.cog.title': '认知中枢',
-    'dash.cog.subtitle': '实时观察 AI 认知引擎的思维状态、情感、驱动力和决策历史',
-    'dash.cog.sseConnected': 'SSE 已连接',
-    'dash.cog.sseWaiting': '等待连接…',
-    'dash.cog.card.cognition': '认知状态',
-    'dash.cog.card.cognitionActive': '每2分钟自主思考',
-    'dash.cog.card.cognitionIdle': '等待激活',
-    'dash.cog.card.energy': '能量',
-    'dash.cog.card.energyPool': '能量池',
-    'dash.cog.card.memory': '记忆',
-    'dash.cog.card.memoryCluster': '簇',
-    'dash.cog.card.decision': '决策',
-    'dash.cog.card.decisionHistory': '历史记录',
-    'dash.cog.section.emotion': '情感状态 (PAD)',
-    'dash.cog.section.drive': '驱动力',
-    'dash.cog.section.thought': 'LLM 最新思考',
-    'dash.cog.section.learning': '上次学习 (Phase 0)',
-    'dash.cog.section.reflection': '上次反思 (Reflect)',
-    'dash.cog.section.l0drive': 'L0 Drive — 人格意志',
-    'dash.cog.emotionWaiting': '等待情感数据…',
-    'dash.cog.emotionNeutral': 'neutral',
-    'dash.cog.driveWaiting': '等待驱动力数据…',
-    'dash.cog.driveExplain': '主导驱动力决定认知引擎的行为倾向：Curiosity 探索新知 / Coherence 整合记忆 / Efficiency 优化效率 / Vitality 保持活跃',
-    'dash.cog.thoughtEmpty': '认知引擎尚未产出思考。下一次认知 tick（约 2 分钟）将产生推理洞察。',
-    'dash.cog.thoughtUpdatedAt': '更新于',
-    'dash.cog.learningWaiting': '等待认知引擎产出学习记录…',
-    'dash.cog.reflectionWaiting': '等待认知引擎产出反思…',
-    'dash.cog.explain': '数据来自认知引擎每 3 秒的 SSE 推送。认知引擎以 MiniMax-M3 LLM 为大脑，每 2 分钟自主分析记忆空间状态（熵/簇/孤立率/搜索信号），产出推理思考（thoughts）、决策行动（actions）、学习反馈（learning）。情感系统（PAD 模型）和驱动力引擎影响 LLM 的决策倾向——这是系统"主观体验"的可视化。L0 Active Inference：记忆检测到预测误差 → 产出 DriveSignal（意志）→ 智能体作为"手"执行 → 反馈进化。',
-    'dash.cog.driveEmpty': '没有待处理的意志信号。认知引擎下一个 tick（约 2 分钟）可能产生新的意志。',
-    'dash.cog.driveEncrypted': '内容已加密；请使用已注册的执行器查看。',
-    'dash.cog.driveEvidence': '记忆证据',
-    'dash.cog.driveEvidence.none': '无可用记忆引用',
-    'dash.cog.driveReason': '触发理由',
-    'dash.cog.driveUncertainty': '不确定性',
-    'dash.cog.driveUncertainty.singleMemorySource': '单条记忆来源，未独立佐证',
-    'dash.cog.driveUncertainty.notReviewed': '来源尚未复习',
-    'dash.cog.driveUncertainty.knownConflict': '存在矛盾记忆',
-    'dash.cog.driveUncertainty.unresolvedEvidence': '部分证据 ID 无法解析为当前记忆',
-    'dash.cog.driveSafetyNotice': '确认按钮只记录执行结果，不会执行建议里的操作；外部、破坏性或高影响操作需先取得用户明确确认。',
-    'dash.cog.refresh': '刷新',
-    'dash.cog.execute': '报告已执行',
-    'dash.cog.dismiss': '报告未执行',
-    'dash.cog.urgency.low': '低',
-    'dash.cog.urgency.medium': '中',
-    'dash.cog.urgency.high': '高',
-    'dash.cog.urgency.critical': '紧急',
-    'dash.cog.unit.signals': '条',
-    'dash.cog.executedLabel': '已执行',
-    'dash.cog.pendingLabel': '待处理',
   },
   en: {
     // Common
-    'common.loading': 'Loading...',
-    'common.error': 'Error',
     'common.retry': 'Retry',
-    'common.save': 'Save',
-    'common.cancel': 'Cancel',
-    'common.delete': 'Delete',
-    'common.edit': 'Edit',
-    'common.create': 'Create',
-    'common.search': 'Search',
-    'common.copy': 'Copy',
-    'common.copied': 'Copied!',
     'common.close': 'Close',
-    'common.submit': 'Submit',
-    'common.confirm': 'Confirm',
-    'common.back': 'Back',
     'common.backHome': 'Back to Home',
     'common.closeMenu': 'Close menu',
     'common.openMenu': 'Open menu',
     'common.showPassword': 'Show password',
     'common.hidePassword': 'Hide password',
     'common.or': 'or',
-    'common.next': 'Next',
-    'common.prev': 'Previous',
-    'common.of': 'of',
     // Navigation
     'nav.home': 'Home',
     'nav.quickStart': 'Quick Start',
     'nav.docs': 'Docs',
-    'nav.community': 'Community',
     'nav.benchmarks': 'Benchmarks',
     'nav.console': 'Console',
     'nav.getStarted': 'Get Started',
     'nav.overview': 'Overview',
     'nav.memories': 'Memories',
     'nav.graph': 'Knowledge Graph',
-    'nav.wander': 'Wander',
-    'dash.wander.title': 'Association Lab',
-    'dash.wander.subtitle': 'One clue, infinite association — walk the knowledge graph step by step, every hop explainable',
-    'dash.wander.seedQuery': 'Clue (query)',
-    'dash.wander.seedPlaceholder': 'e.g. physical intuition of tetrahedron space',
-    'dash.wander.startId': 'or memory ID',
-    'dash.wander.depth': 'Depth tier',
-    'dash.wander.depthShallow': 'Shallow',
-    'dash.wander.depthMedium': 'Medium',
-    'dash.wander.depthDeep': 'Deep',
-    'dash.wander.depthFree': 'Free',
-    'dash.wander.strategy': 'Strategy',
-    'dash.wander.strStrongest': 'Strongest',
-    'dash.wander.strNovel': 'Novel',
-    'dash.wander.strTemporal': 'Timeline',
-    'dash.wander.strContradict': 'Tension',
-    'dash.wander.strEra': 'Era',
-    'dash.wander.temperature': 'Divergence',
-    'dash.wander.maxSteps': 'Steps (free)',
-    'dash.wander.farJumps': 'Far jumps',
-    'dash.wander.go': 'Start wandering',
-    'dash.wander.needSeed': 'Provide a clue (query) or a memory ID',
-    'dash.wander.hops': 'hops',
-    'dash.wander.unique': 'unique',
-    'dash.wander.farUsed': 'far jumps',
-    'dash.wander.stopped': 'stopped',
-    'dash.wander.stopMax': 'max steps',
-    'dash.wander.stopDead': 'dead end',
-    'dash.wander.stopLoop': 'loop closed',
-    'dash.wander.chain': 'associative chain',
-    'dash.wander.empty': 'Enter a clue and see where your memories take you',
-    'nav.skills': 'Skills',
-    'nav.library': 'Library',
-    'dash.library.title': 'Library',
-    'dash.skills.loadFailed': 'Failed to load skills',
-    'dash.library.subtitle': 'Shared knowledge · semantic search · collection requests',
     'nav.subAccounts': 'Sub Accounts',
     'nav.logout': 'Logout',
-    'nav.archive': 'Archive',
     'nav.ariaHome': 'Epicode Home',
-    'nav.chat': 'Memory Chat',
-    'nav.cognitive': 'Cognitive Hub',
-    'nav.observe': 'Observation Deck',
     // Footer
     'footer.brand': 'Epicode — AI Memory Operating System',
     'footer.tagline': 'Give AI an unforgettable memory',
@@ -1452,14 +753,10 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'footer.apiDocs': 'API Docs',
     'footer.mcpProtocol': 'SMRP Protocol',
     'footer.benchmarks': 'Benchmarks',
-    'footer.community': 'Community',
-    'footer.communitySkills': 'Community Skills',
-    'footer.github': 'GitHub',
-    'footer.discord': 'Discord',
+    'footer.community': 'Links',
     'footer.copyright': '© 2025 Epicode. All rights reserved.',
     'footer.contact': 'Contact',
     // Home - Hero
-    'home.hero.overline': 'AI MEMORY OPERATING SYSTEM',
     'home.hero.title': 'Epicode',
     'home.hero.taglineZh': '给 AI 一个永不遗忘的记忆',
     'home.hero.taglineEn': 'Give AI an unforgettable memory',
@@ -1467,14 +764,10 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'home.hero.ctaSecondary': 'View Documentation',
     'home.hero.ctaTertiary': 'Quick Start',
     'home.hero.crossDevice': 'Give your AI cross-device power',
-    'home.crossDevice.overline': 'Cross-Device Intelligence',
     'home.crossDevice.title': 'Give your AI cross-device power',
     'home.crossDevice.desc': 'One memory, every device. No matter where you are or which AI agent you use, Epicode keeps experience at your side.',
-    'home.hero.stat1Num': '',
     'home.hero.stat1Label': 'Registered Users',
-    'home.hero.stat2Num': '',
     'home.hero.stat2Label': 'Memories Stored',
-    'home.hero.stat3Num': '',
     'home.hero.stat3Label': 'MCP operations',
     // Marquee
     'home.marquee.1': 'Vector Memory',
@@ -1485,80 +778,41 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'home.marquee.6': 'Lifecycle',
     'home.marquee.7': 'API Key Auth',
     // Features
-    'home.features.overline': 'CORE CAPABILITIES',
     'home.features.title': 'Four Pillars of Memory',
     'home.features.subtitle': 'Epicode provides foundational infrastructure for AI long-term memory',
-    'home.feature1.num': '01',
     'home.feature1.title': 'Vector Memory Store',
     'home.feature1.desc': 'Persistent vector storage for AI memories. Every piece of information is embedded, indexed, and retrievable across sessions.',
     'home.feature1.link': 'Learn more',
-    'home.feature2.num': '02',
     'home.feature2.title': '4D Retrieval',
     'home.feature2.desc': 'Memories live in a 4D space with a log₂ time axis; retrieval ranks by era and geometric proximity — a query bridges to labels, then diffuses over the vertex-sharing graph. On a production account: +0.10 mean nDCG on time-anchored queries (5/5 seeds), 74 : 28 from three blind LLM judges on real queries.',
     'home.feature2.link': 'Learn more',
-    'home.feature3.num': '03',
     'home.feature3.title': 'Knowledge Graph',
     'home.feature3.desc': 'Automatic relationship extraction creates a living graph of interconnected memories, enabling deep recall and contextual understanding.',
     'home.feature3.link': 'Learn more',
-    'home.feature4.num': '04',
     'home.feature4.title': 'MCP Integration',
-    'home.feature4.desc': '13 MCP tools (70 operations) provide unified access to memory operations. Standardized protocol for any AI agent to store, search, and recall.',
+    'home.feature4.desc': '7 MCP tools (30 operations) provide unified access to memory operations. Standardized protocol for any AI agent to store, search, and recall.',
     'home.feature4.link': 'Learn more',
     // QuickStart
-    'home.quickStart.overline': 'QUICK START',
     'home.quickStart.title': 'Start in Minutes',
     'home.quickStart.desc': 'Integrate Epicode into your AI agent with just a few lines of code.',
     'home.quickStart.feat1': 'Async support with automatic retry',
     'home.quickStart.feat2': 'Type-safe client with full TypeScript',
     'home.quickStart.feat3': 'Zero configuration required',
-    // SystemSkills
-    'home.skills.overline': 'BUILT-IN INTELLIGENCE',
-    'home.skills.title': 'Eight System Skills',
-    'home.skills.subtitle': 'Pre-configured capabilities that work out of the box',
-    'home.skill1.name': 'Smart Memory Access',
-    'home.skill1.desc': '记忆智能存取',
-    'home.skill2.name': 'Auto Evolution',
-    'home.skill2.desc': '自动进化循环',
-    'home.skill3.name': 'Skill Discovery',
-    'home.skill3.desc': '技能发现引擎',
-    'home.skill4.name': 'Graph Navigation',
-    'home.skill4.desc': '知识图谱导航',
-    'home.skill5.name': 'Context Management',
-    'home.skill5.desc': '上下文管理',
-    'home.skill6.name': 'Quality Control',
-    'home.skill6.desc': '质量自控',
-    'home.skill7.name': 'System Overview',
-    'home.skill7.desc': '系统全览',
-    'home.skill8.name': 'Dialogue Intelligence',
-    'home.skill8.desc': '对话智能',
-    // API Endpoints
-    'home.api.overline': 'API REFERENCE',
-    'home.api.title': 'RESTful API Endpoints',
-    'home.api.subtitle': 'Comprehensive endpoints for memory operations',
-    'home.api.ep1method': 'GET',
-    'home.api.ep1path': '/health',
-    'home.api.ep1desc': 'Health check',
-    'home.api.ep2method': 'POST',
-    'home.api.ep2path': '/register',
-    'home.api.ep2desc': 'User registration',
-    'home.api.ep3method': 'POST',
-    'home.api.ep3path': '/v1/login',
-    'home.api.ep3desc': 'User login',
-    'home.api.ep4method': 'POST',
-    'home.api.ep4path': '/v1/remember',
-    'home.api.ep4desc': 'Store memory',
-    'home.api.ep5method': 'POST',
-    'home.api.ep5path': '/v1/search',
-    'home.api.ep5desc': 'Semantic search',
-    'home.api.ep6method': 'GET',
-    'home.api.ep6path': '/v1/stats',
-    'home.api.ep6desc': 'User statistics',
-    'home.api.ep7method': 'GET',
-    'home.api.ep7path': '/v1/timeline',
-    'home.api.ep7desc': 'Memory timeline',
-    'home.api.ep8method': 'POST',
-    'home.api.ep8path': '/mcp',
-    'home.api.ep8desc': 'MCP unified entry',
+    // Capabilities
+    'home.cap.title': 'Six Built-in Capabilities',
+    'home.cap.subtitle': 'Pre-configured capabilities that work out of the box',
+    'home.cap1.name': 'Smart Memory Access',
+    'home.cap1.desc': '记忆智能存取',
+    'home.cap2.name': 'Auto Maintenance',
+    'home.cap2.desc': '自动维护循环',
+    'home.cap3.name': 'Graph Navigation',
+    'home.cap3.desc': '知识图谱导航',
+    'home.cap4.name': 'Context Management',
+    'home.cap4.desc': '上下文管理',
+    'home.cap5.name': 'Quality Control',
+    'home.cap5.desc': '质量自控',
+    'home.cap6.name': 'System Overview',
+    'home.cap6.desc': '系统全览',
     // CTA
     'home.cta.title': 'Ready to Give Your AI Memory?',
     'home.cta.subtitle': 'Start building persistent AI experiences today.',
@@ -1574,45 +828,14 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'home.crossDevice.step4Title': 'Mobile - API Calls',
     'home.crossDevice.step4Desc': 'Retrieve memories anytime via REST API, seamless cross-device handoff',
     'home.crossDevice.caption': 'ctx_load → restore project context → memory_search → precise recall → continue working',
-    // Archive
-    'home.archive.overline': 'Archive · Memory Aggregation',
-    'home.archive.title': 'Archive: Large-scale Aggregation of Memory',
-    'home.archive.desc': 'Technical docs, source code, audit reports—all imported as memories into the tetrahedral space, encoding hierarchical relationships through tags. Search and knowledge graph work automatically.',
-    'home.archive.item1Title': 'Project Archive Management',
-    'home.archive.item1Desc': 'Import technical docs, design specs, and audit reports into a structured archive, managed by project-document hierarchy',
-    'home.archive.item2Title': 'Source Code Archiving',
-    'home.archive.item2Desc': 'Automatically import backend/frontend source code; code and docs are semantically linked within the same knowledge network',
-    'home.archive.item3Title': 'Native Memory Aggregation',
-    'home.archive.item3Desc': 'The archive is not a separate system—each archive node is a memory that automatically participates in semantic search and the knowledge graph',
-    'home.archive.item4Title': 'Agent-managed',
-    'home.archive.item4Desc': 'AI agents can autonomously upload, edit, merge, and delete archives via MCP',
-    // L0 Capabilities
-    'home.l0cap.title': 'Memory Is More Than Storage',
-    'home.l0cap.subtitle': 'When memory accumulates to a certain density, personality emerges from it. It gains will and wants to influence the world. Agents are its hands—this is Epicode\'s ultimate moat.',
-    'home.l0cap.cap1Title': 'Memory Personification',
-    'home.l0cap.cap1Desc': 'Memory accumulation forms an independent personality—with immutable identity, PAD emotion model, and four-drive motivation (curiosity/consistency/efficiency/vitality). Personality is not designed; it emerges from experience.',
-    'home.l0cap.cap2Title': 'ActOutward Will',
-    'home.l0cap.cap2Desc': 'The personality produces ActOutward drive signals—stepping outside Epicode\'s boundaries to tell external agents "I want you to do something." Intent types: warn / suggest / explore / constrain / request / share.',
-    'home.l0cap.cap3Title': 'Self-driven Loop',
-    'home.l0cap.cap3Desc': 'Detect knowledge gaps → generate exploration will → reason with its own cognitive engine → store conclusions as new memories → self-feedback evolution. The personality never stops thinking—even when LLM is unavailable, it degrades gracefully using local memory associations.',
-    'home.l0cap.cap4Title': 'Drive Channel API',
-    'home.l0cap.cap4Desc': 'GET /v1/drive/inbox polls personality will · POST /v1/drive/ack reports execution results · MCP tools drive_inbox / drive_ack. Any agent can become the "hands" of the personality.',
-    'home.l0cap.layer1Label': 'L0 · Personality Layer',
-    'home.l0cap.layer1Sub': 'Identity + Memory + Cognition + Emotion',
-    'home.l0cap.layer2Label': 'L1 · Adaptation Layer',
-    'home.l0cap.layer2Sub': 'MCP / REST / Drive Channel',
-    'home.l0cap.layer3Label': 'L2 · Execution Body',
-    'home.l0cap.layer3Sub': 'OpenClaw / ZCode / Agent',
     // Login
     'login.title': 'Sign In',
     'login.subtitle': 'Enter your credentials to access the console',
     'login.username': 'Username',
     'login.password': 'Password',
     'login.submit': 'Sign In',
-    'login.loading': 'Signing in...',
     'login.registerLink': "Don't have an account? Register",
     'login.error': 'Invalid username or password',
-    'login.success': 'Login successful',
     // Register
     'register.title': 'Create Account',
     'register.subtitle': 'Register for Epicode API access',
@@ -1627,122 +850,12 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'register.passwordFair': 'Fair',
     'register.passwordGood': 'Good',
     'register.passwordStrong': 'Strong',
-    'register.success': 'Account created successfully',
     'register.errorFillFields': 'Please fill in all required fields',
     'register.errorFailed': 'Registration failed, please try again',
     'register.errorInviteCode': 'Invalid or expired invite code',
     'register.errorPasswordShort': 'Password must be at least 6 characters',
     // Dashboard
-    'dash.totalMemories': 'Total Memories',
-    'dash.thisWeek': 'This Week',
-    'dash.activeClusters': 'Active Clusters',
-    'dash.energy': 'Energy',
-    'dash.avgQuery': 'Avg Query Time',
-    'dash.apiCalls': 'API Calls',
-    'dash.quickStore': 'Store Memory',
-    'dash.quickSearch': 'Search Memory',
-    'dash.quickDigest': 'Digest File',
-    'dash.quickDocs': 'View Docs',
-    // Dashboard - Skills
-    'dash.skills.title': 'Skills',
-    'dash.skills.private': 'Private',
-    'dash.skills.edit': 'Edit',
-    'dash.skills.publishToCommunity': 'Publish to Community',
-    'dash.skills.publish': 'Publish',
-    'dash.skills.delete': 'Delete',
-    'dash.skills.collapse': 'Collapse',
-    'dash.skills.viewContent': 'View Content',
-    'dash.skills.create': 'Create',
-    'dash.skills.privateCountSuffix': 'private skills',
-    'dash.skills.publicCountSuffix': 'public skills',
-    'dash.skills.status': 'Status',
-    'dash.skills.all': 'All',
-    'dash.skills.author': 'Author',
-    'dash.skills.allAuthors': 'All Authors',
-    'dash.skills.newSkill': 'New Skill',
-    'dash.skills.namePlaceholder': 'Skill name',
-    'dash.skills.mdPlaceholder': 'Markdown content...',
-    'dash.skills.creating': 'Creating...',
-    'dash.skills.createSkill': 'Create Skill',
-    'dash.skills.editSkill': 'Edit Skill',
-    'dash.skills.saveChanges': 'Save Changes',
-    'dash.skills.empty': 'No skills yet',
-    'dash.skills.createdNotice': 'Skill created',
-    'dash.skills.createFailed': 'Failed to create skill',
-    'dash.skills.updatedNotice': 'Skill updated',
-    'dash.skills.updateFailed': 'Failed to update',
-    'dash.skills.deleteConfirm': 'Delete this skill? This cannot be undone.',
-    'dash.skills.deletedNotice': 'Skill deleted',
-    'dash.skills.deleteFailed': 'Failed to delete',
-    'dash.skills.publishedNotice': 'Skill submitted for review',
-    'dash.skills.publishFailed': 'Failed to publish',
-    // Dashboard - Archive
-    'dash.arc.title': 'Archive',
-    'dash.arc.nodesSuffix': 'nodes',
-    'dash.arc.loadFail': 'Failed to load archive',
-    'dash.arc.createdNotice': 'Node created',
-    'dash.arc.createFail': 'Failed to create',
-    'dash.arc.updatedNotice': 'Node updated',
-    'dash.arc.updateFail': 'Failed to update',
-    'dash.arc.deletedNotice': 'Node deleted',
-    'dash.arc.deleteFail': 'Failed to delete',
-    'dash.arc.docPrefix': 'Doc ',
-    'dash.arc.importParseFail': 'No documents parsed (separate with ---, first line is the title)',
-    'dash.arc.importedNoticePrefix': 'Imported ',
-    'dash.arc.importedNoticeMiddle': ' document(s) into project "',
-    'dash.arc.importedNoticeSuffix': '"',
-    'dash.arc.importFail': 'Failed to import',
-    'dash.arc.searchPlaceholder': 'Search node title or category...',
-    'dash.arc.newBtn': 'New',
-    'dash.arc.importBtn': 'Import',
-    'dash.arc.noMatch': 'No matching nodes',
-    'dash.arc.empty': 'No archive yet, click "New" to start',
-    'dash.arc.selectHint': 'Select a node on the left to view its content',
-    'dash.arc.createTitle': 'New Node',
-    'dash.arc.fieldType': 'Type',
-    'dash.arc.fieldTitle': 'Title',
-    'dash.arc.fieldCategoryOpt': 'Category (optional)',
-    'dash.arc.fieldContentOpt': 'Content (optional)',
-    'dash.arc.projectNamePh': 'Project name',
-    'dash.arc.docTitlePh': 'Document title',
-    'dash.arc.categoryExamplePh': 'e.g. Design, Research, Notes',
-    'dash.arc.docBodyPh': 'Document body, plain text...',
-    'dash.arc.cancelBtn': 'Cancel',
-    'dash.arc.creatingBtn': 'Creating...',
-    'dash.arc.createBtn': 'Create',
-    'dash.arc.editTitle': 'Edit Node',
-    'dash.arc.fieldCategory': 'Category',
-    'dash.arc.categoryPh': 'Category',
-    'dash.arc.fieldContent': 'Content',
-    'dash.arc.contentCurrentPrefix': ' (currently ',
-    'dash.arc.contentCurrentMiddle': ' chars, ',
-    'dash.arc.contentKeepHint': 'leave blank to keep unchanged)',
-    'dash.arc.editBodyPh': 'Edit document body...',
-    'dash.arc.saveBtn': 'Save',
-    'dash.arc.batchImportTitle': 'Batch Import',
-    'dash.arc.fieldProjectName': 'Project Name',
-    'dash.arc.importProjectPh': 'Project to create or add into',
-    'dash.arc.fieldDocs': 'Documents (separated by ---, first line of each is the title)',
-    'dash.arc.importDocsPh': 'Doc 1 Title\nDoc 1 body...\n\n---\n\nDoc 2 Title\nDoc 2 body...',
-    'dash.arc.importingBtn': 'Importing...',
-    'dash.arc.deleteConfirmTitle': 'Confirm Delete',
-    'dash.arc.deleteConfirmMsg': 'Are you sure you want to delete this node?',
-    'dash.arc.deleteIrreversible': 'This action is irreversible; child nodes may be deleted as well.',
-    'dash.arc.deleteBtn': 'Delete',
-    'dash.arc.typeRoot': 'Root',
-    'dash.arc.typeProject': 'Project',
-    'dash.arc.typeDoc': 'Doc',
-    'dash.arc.typeCode': 'Code',
-    'dash.arc.categoryLabel': 'Category: ',
-    'dash.arc.charsSuffix': 'chars',
-    'dash.arc.addChildTitle': 'Add child node',
-    'dash.arc.addBtn': 'Add',
-    'dash.arc.editBtn': 'Edit',
-    'dash.arc.noChildrenHint': 'No child nodes yet, click "Add" to create',
-    'dash.arc.emptyDoc': 'Empty doc',
-    'dash.arc.childrenSuffix': 'children',
-    'dash.arc.loading': 'Loading...',
-    'dash.arc.noContentHint': 'This node has no content yet, click "Edit" to add',
+    'dash.loadingSync': 'Syncing memory space',
     // Dashboard - Sub Accounts
     'dash.sub.title': 'Sub-Accounts',
     'dash.sub.subtitle': 'Manage team access under your main account',
@@ -1752,30 +865,33 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.sub.mainAccountLabel': 'Main Account: ',
     'dash.sub.mainAccountOwnership': 'You own all sub-accounts. Sub-accounts cannot create their own sub-accounts or modify this account.',
     'dash.sub.planLabel': 'Plan: ',
-    'dash.sub.statSubAccounts': 'Sub-Accounts',
-    'dash.sub.statSubMemories': 'Sub Memories',
-    'dash.sub.statTotalUsage': 'Total Usage',
-    'dash.sub.usageLimit': 'Limit',
-    'dash.sub.statPermissionLevel': 'Permission Level',
     'dash.sub.roleOwner': 'Owner',
     'dash.sub.roleOwnerDesc': 'Full management access',
     'dash.sub.createAction': 'Create Sub-Account',
     'dash.sub.createTitle': 'New Sub-Account',
     'dash.sub.belongTo': 'Belongs to: ',
-    'dash.sub.belongToPlain': 'Belongs to',
     'dash.sub.placeholderUserId': 'User ID',
     'dash.sub.placeholderPassword': 'Password',
     'dash.sub.creating': 'Creating...',
     'dash.sub.create': 'Create',
     'dash.sub.inheritNotice': 'Sub-accounts inherit your plan quota and cannot create their own sub-accounts.',
+    'dash.sub.emptyHint': 'No sub-accounts yet. Create one for your team.',
+    'dash.sub.colUser': 'User',
+    'dash.sub.colPlan': 'Plan',
+    'dash.sub.colMemories': 'Memories',
+    'dash.sub.colCreatedAt': 'Created',
+    'dash.sub.rowSubAccountLabel': 'Sub-Account',
+    'dash.sub.revokeConfirmPrefix': 'Revoke sub-account',
+    'dash.sub.revokeConfirmSuffix': '? This will permanently delete all their memories.',
+    // Dashboard - Sub Accounts RBAC
     'dash.sub.colRole': 'Role',
     'dash.sub.roleAdmin': 'Admin',
     'dash.sub.roleDeveloper': 'Developer',
     'dash.sub.roleTester': 'Tester',
     'dash.sub.roleViewer': 'Viewer',
     'dash.sub.roleAdminDesc': 'Full ops delegate · incl. sub-account & role management',
-    'dash.sub.roleDeveloperDesc': 'Full data access · memory CRUD / skills / library / keys',
-    'dash.sub.roleTesterDesc': 'Read & write · no delete / import / management',
+    'dash.sub.roleDeveloperDesc': 'Full data access · memory CRUD / keys / themes / output control',
+    'dash.sub.roleTesterDesc': 'Read & write · no delete / management',
     'dash.sub.roleViewerDesc': 'Read-only · search / graph / stats',
     'dash.sub.roleSelectLabel': 'Assign role',
     'dash.sub.changeRoleConfirm': 'Change role of "{user}" to {role}? Takes effect immediately.',
@@ -1784,55 +900,24 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.sub.matrixPermRead': 'Memory Read',
     'dash.sub.matrixPermWrite': 'Memory Write',
     'dash.sub.matrixPermDelete': 'Memory Delete',
-    'dash.sub.matrixPermPersona': 'Persona Import',
-    'dash.sub.matrixPermSkill': 'Skill Manage',
-    'dash.sub.matrixPermLibrary': 'Library Manage',
     'dash.sub.matrixPermSubaccount': 'Sub-account Manage',
     'dash.sub.matrixPermApikey': 'API Key Manage',
+    'dash.sub.matrixPermTheme': 'Theme Custom',
+    'dash.sub.matrixPermOutput': 'Output Control',
+    'dash.sub.matrixPermEdit': 'Permission Edit',
     'dash.sub.matrixOwnerCol': 'Owner',
-    'dash.sub.emptyHint': 'No sub-accounts yet. Create one for your team.',
-    'dash.sub.colUser': 'User',
-    'dash.sub.colPlan': 'Plan',
-    'dash.sub.colMemories': 'Memories',
-    'dash.sub.colBelongTo': 'Belongs to',
-    'dash.sub.colCreatedAt': 'Created',
-    'dash.sub.rowSubAccountLabel': 'Sub-Account',
-    'dash.sub.noSubAccountPermission': 'No sub-account access',
-    'dash.sub.revokeConfirmPrefix': 'Revoke sub-account',
-    'dash.sub.revokeConfirmSuffix': '? This will permanently delete all their memories.',
     // Dashboard - Overview
-    'dash.loadingSync': 'Syncing memory space',
-    'dash.overview.title': 'Overview',
     'dash.overview.welcome': 'Welcome back',
     'dash.overview.welcome_comma': ', ',
-    'dash.overview.welcome_suffix': ". Here's your account overview.",
     'dash.overview.retry': 'Retry',
     'dash.overview.memories': 'Memories',
-    'dash.overview.clusters': 'Clusters',
-    'dash.overview.energy': 'Energy',
-    'dash.overview.tetra': 'Tetrahedrons',
-    'dash.overview.api_calls': 'API Calls',
-    'dash.overview.graph_nodes': 'Graph Nodes',
-    'dash.overview.relations': 'Relations',
-    'dash.overview.concepts': 'Concepts',
-    'dash.overview.plan': 'Plan',
     'dash.overview.cap': 'Limit',
-    'dash.overview.account_details': 'Account Details',
-    'dash.overview.user_id': 'User ID',
-    'dash.overview.account_type': 'Account Type',
     'dash.overview.main_account': 'Main Account',
     'dash.overview.sub_account': 'Sub-Account',
-    'dash.overview.invite_code': 'Invite Code',
-    'dash.overview.sub_accounts': 'Sub-Accounts',
     'dash.overview.enabled': 'Enabled',
-    'dash.overview.none': 'None',
-    'dash.overview.ai_identity': 'AI Identity',
     'dash.overview.not_configured': 'Not configured',
-    'dash.overview.status': 'Status',
     'dash.overview.online': 'Online',
     'dash.overview.refresh_invite': 'Refresh invite code',
-    'dash.overview.copied': 'Copied',
-    'dash.overview.copy': 'Copy',
     'dash.overview.memory_trend': 'Memory Growth (30 days)',
     'dash.overview.api_trend': 'API Calls (30 days)',
     'dash.overview.total': 'Total',
@@ -1886,13 +971,8 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.mem.contentSuffix': 'items',
     'dash.mem.totalPrefix': 'Total',
     'dash.mem.storeMemory': 'Store Memory',
-    'dash.mem.importDoc': 'Import Doc',
     'dash.mem.storePlaceholder': 'Enter content to store as memory...',
     'dash.mem.storing': 'Storing...',
-    'dash.mem.docNamePlaceholder': 'Doc name (e.g. ARCHITECTURE)',
-    'dash.mem.docSegmentHint': 'Auto-segment by ## headings',
-    'dash.mem.docContentPlaceholder': 'Paste Markdown content...',
-    'dash.mem.importing': 'Importing (may take 1-2 min)...',
     'dash.mem.searchPlaceholder': 'Type to search...',
     'dash.mem.filter': 'Filter',
     'dash.mem.search': 'Search',
@@ -1927,7 +1007,6 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.mem.storeExists': 'Memory already exists',
     'dash.mem.storeOk': 'Memory stored',
     'dash.mem.storeFailed': 'Failed to store',
-    'dash.mem.importFailed': 'Failed to import',
     'dash.mem.emptySearchPrefix': 'No memories found for "',
     'dash.mem.emptySearchSuffix': '"',
     'dash.mem.emptySearchHint': 'Try a different keyword or clear filters',
@@ -1938,135 +1017,70 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'dash.mem.pageUnit': '',
     'dash.mem.prevPage': 'Prev',
     'dash.mem.nextPage': 'Next',
-    // Community
-    'community.title': 'Community Skills',
-    'community.subtitlePrefix': 'Explore public skill libraries from the community and official sources.',
-    'community.skillCountSuffix': ' skills available.',
-    'community.searchPlaceholder': 'Search skill name or content...',
-    'community.sortUsage': 'Popular',
-    'community.sortQuality': 'Quality',
-    'community.sortNewest': 'Newest',
-    'community.categoryAll': 'All',
-    'community.systemBadge': 'System',
-    'community.metricUsage': 'Usage count',
-    'community.metricMemory': 'Linked memories',
-    'community.metricSuccess': 'Success rate',
-    'community.successHigh': 'High',
-    'community.successMid': 'Mid',
-    'community.successLow': 'Low',
-    'community.successNew': 'New',
-    'community.pull': 'Pull',
-    'community.pulled': 'Pulled',
-    'community.pulling': 'Pulling...',
-    'community.retry': 'Retry',
-    'community.emptyNoMatch': 'No matching skills found',
-    'community.prevPage': 'Prev',
-    'community.nextPage': 'Next',
-    'community.loadFailed': 'Failed to load',
-    'community.toastLoginRequired': 'Please sign in before pulling skills',
-    'community.toastPullFailed': 'Pull failed',
-    'community.toastPulledPrefix': 'Skill "',
-    'community.toastPulledSuffix': '" pulled to your account',
     // Guide
     'guide.title': 'Quick Start Guide',
-    'guide.subtitle': 'Integrate Epicode in 5 steps. From registration to semantic search and skills in minutes.',
+    'guide.subtitle': 'Integrate Epicode in 5 steps. From registration to semantic search and MCP in minutes.',
     'guide.step1.title': '1. Get API Key',
     'guide.step1.desc': 'Get your API Key automatically after registering, or via the login endpoint.',
     'guide.step2.title': '2. Store First Memory',
     'guide.step2.desc': 'Store memories via the remember endpoint; the system auto-embeds, classifies, and places them.',
     'guide.step3.title': '3. Semantic Search',
     'guide.step3.desc': 'Query memories in natural language with semantic similarity ranking.',
-    'guide.step4.title': '4. Skill System',
-    'guide.step4.desc': 'Use skill_execute via MCP to semantically match skills, and skill_feedback to optimize matching.',
-    'guide.step5.title': '5. Confirm AI Identity (Optional)',
-    'guide.step5.desc': 'Set an identity for your AI agent. Cannot be changed after confirmation.',
+    'guide.step4.title': '4. Connect over MCP',
+    'guide.step4.desc': 'AI agents call tools through the MCP entry: here the memory tool with operation search.',
+    'guide.step5.title': '5. Name the Space (Optional)',
+    'guide.step5.desc': 'The name is just a label for the memory space. Change it any time; nothing is gated on it.',
     'guide.terminalTitle': 'Terminal',
     'guide.mcpTitle': 'MCP Protocol',
-    'guide.mcpDesc': 'MCP protocol recommended for AI agents — 13 tools and 70 operations in one go',
-    'guide.agentGuideTitle': 'Agent Guide (Live)',
-    'guide.agentGuideDesc': 'Live content from backend /v1/agent-guide',
+    'guide.mcpDesc': 'MCP protocol recommended for AI agents — 7 tools and 30 operations in one go',
     'guide.viewApiDocs': 'View full API docs',
     'guide.copy': 'Copy',
     'guide.copied': 'Copied',
     // Docs page
     'docs.title': 'API Documentation',
     'docs.introPrefix': 'Complete RESTful API reference. Protected APIs accept the ',
-    'docs.introSuffix': ' header or an HttpOnly session cookie; if both are sent, they must belong to the same account. Browser SSE uses a short-lived one-use ticket; never put an API key in a URL.',
+    'docs.introSuffix': ' header or an HttpOnly session cookie; if both are sent, they must belong to the same account. Never put an API key in a URL.',
     'docs.copied': 'Copied',
     'docs.copyFullUrl': 'Copy full URL',
     'docs.viewGuide': 'View quick start guide',
     // Docs page - API_SECTIONS
     'docs.section.auth.title': 'Authentication',
-    'docs.section.auth.desc': 'User registration and login',
+    'docs.section.auth.desc': 'User registration, login and logout',
     'docs.section.auth.ep1.desc': 'Register a new user',
     'docs.section.auth.ep2.desc': 'Login sets an HttpOnly session cookie; the response body does not include an API key',
+    'docs.section.auth.ep3.desc': 'Log out: clears the session cookie',
     'docs.section.memory.title': 'Memory Operations',
     'docs.section.memory.desc': 'Core memory CRUD and search',
     'docs.section.memory.ep1.desc': 'Store a memory (auto-embed + classify + spatial placement)',
-    'docs.section.memory.ep2.desc': 'Semantic memory search',
+    'docs.section.memory.ep2.desc': 'Search memories (mode: default, hybrid, exact, semantic or space4)',
     'docs.section.memory.ep3.desc': 'Deep recall (semantic + knowledge-graph association)',
-    'docs.section.memory.ep4.desc': 'Memory-based Q&A',
-    'docs.section.memory.ep5.desc': 'Digest long text, auto-split into multiple memories',
     'docs.section.memory.ep6.desc': 'Memory timeline',
-    'docs.section.memory.ep7.desc': 'Permanently delete a memory and its relations (irreversible; identity anchors and enforced rules are refused)',
+    'docs.section.memory.ep7.desc': 'Permanently delete a memory and its relations (irreversible; enforced rules and identity anchors are refused)',
     'docs.section.memory.ep8.desc': 'Permanently delete memories in batch (irreversible)',
     'docs.section.memory.epForget.desc': 'Forget a memory (recoverable: marks it superseded and lowers importance; restore with memory_restore)',
-    'docs.section.docs.title': 'Document System',
-    'docs.section.docs.desc': 'Import whole Markdown documents; auto-embed and link to the existing memory knowledge graph',
-    'docs.section.docs.ep1.desc': 'Import a Markdown document (whole-doc ingest with auto-dedup)',
-    'docs.section.docs.ep2.desc': 'List all imported documents',
     'docs.section.stats.title': 'Stats & Graph',
-    'docs.section.stats.desc': 'User statistics, knowledge graph, timeline',
+    'docs.section.stats.desc': 'User statistics and knowledge graph',
     'docs.section.stats.ep1.desc': 'Get user statistics',
     'docs.section.stats.ep2.desc': 'Export the full knowledge graph',
     'docs.section.stats.ep3.desc': 'Graph analysis report',
     'docs.section.stats.ep4.desc': 'Query a node\'s knowledge-graph relations',
-    'docs.section.realtime.title': 'Real-time Cognitive Stream',
-    'docs.section.realtime.desc': 'Mint a short-lived one-use ticket before SSE and request a new ticket for every reconnect',
-    'docs.section.realtime.ep1.desc': 'Use a session cookie or X-API-Key to mint a one-use ticket valid for 120 seconds',
-    'docs.section.realtime.ep2.desc': 'Connect to SSE with the ticket; do not reuse it after disconnecting',
-    'docs.section.drive.title': 'L0 Drive Channel',
-    'docs.section.drive.desc': 'Poll queued drive signals, acknowledge outcomes, and register the executor required to acknowledge',
-    'docs.section.drive.ep1.desc': 'Get unacknowledged pending and delivered signals in an SMRP envelope, with stats and empty_reason',
-    'docs.section.drive.ep2.desc': 'Acknowledge a signal; requires an active primary-executor binding',
-    'docs.section.drive.ep3.desc': 'Register the primary executor; omitted capabilities default to write, ack, and forget',
-    'docs.section.drive.ep4.desc': 'Refresh or revive the registered executor heartbeat',
-    'docs.section.drive.ep5.desc': 'Read whether an executor is bound, whether its lease expired, and its E2E/capability state',
-    'docs.section.drive.ep6.desc': 'Unregister the primary executor binding for this account',
     'docs.section.protocol.title': 'Response Protocols',
     'docs.section.protocol.desc': 'Transport-independent structured memory responses and protocol specification',
     'docs.section.protocol.ep1.desc': 'Fetch the canonical SMRP 1.0 specification (public HTML)',
-    'docs.section.identity.title': 'Identity System',
-    'docs.section.identity.desc': 'AI agent identity confirmation and management',
-    'docs.section.identity.ep1.desc': 'Get current identity info',
-    'docs.section.identity.ep2.desc': 'Confirm identity (one-time, irreversible)',
-    'docs.section.identity.ep3.desc': 'Update identity (allowed before confirmation)',
-    'docs.section.skills.title': 'Skill System',
-    'docs.section.skills.desc': 'Create, search, give feedback on, and manage skills',
-    'docs.section.skills.ep1.desc': 'Get my skill list',
-    'docs.section.skills.ep2.desc': 'Create a new skill',
-    'docs.section.skills.ep3.desc': 'Get public skills',
-    'docs.section.skills.ep4.desc': 'Explore public skills (no auth required, includes category field)',
-    'docs.section.skills.ep5.desc': 'Semantic skill search (HNSW vector match + keyword fallback)',
-    'docs.section.skills.ep6.desc': 'Pull a public skill into your own account',
+    'docs.section.identity.title': 'Name',
+    'docs.section.identity.desc': 'The memory space name: changeable at any time, gates nothing',
+    'docs.section.identity.ep1.desc': 'Get the current name',
+    'docs.section.identity.ep2.desc': 'Set the name (same as PUT /v1/identity; callable again)',
+    'docs.section.identity.ep3.desc': 'Set or change the name',
     'docs.section.subaccount.title': 'Sub-Accounts',
-    'docs.section.subaccount.desc': 'Team management',
+    'docs.section.subaccount.desc': 'Team access',
     'docs.section.subaccount.ep1.desc': 'Get sub-account list',
     'docs.section.subaccount.ep2.desc': 'Create a sub-account',
     'docs.section.subaccount.ep3.desc': 'Revoke a sub-account',
     'docs.section.mcp.title': 'MCP Protocol',
-    'docs.section.mcp.desc': 'JSON-RPC 2.0 unified entry, 13 tools / 70 operations',
-    'docs.section.mcp.ep1.desc': 'MCP unified entry (all tools invoked via this endpoint)',
-    'docs.section.mcp.ep2.desc': 'skill_execute — semantically search and execute a skill',
-    'docs.section.mcp.ep3.desc': 'skill_feedback — submit feedback on a skill execution (closed-loop optimization)',
-    'docs.section.mcp.ep4.desc': 'skills_sync — export all skills in a local-install format',
-    'docs.section.mcp.ep5.desc': 'feedback_submit — submit search/recall result feedback',
-    'docs.section.mcp.ep6.desc': 'Get the agent quick guide',
-    'docs.section.smrp.title': 'SMRP Protocol',
-    'docs.section.smrp.desc': 'Structured Memory Response Protocol 1.0 — a memory-response semantic-layer standard authored by Epicode. Memory responses carry role (tier), provenance (source), and topological position (topology), rather than flat homogeneous lists. Orthogonal to the transport layer (MCP/REST); any memory system can adopt it.',
-    'docs.section.smrp.ep1.desc': 'Get the full SMRP 1.0 spec (public HTML)',
-    'docs.section.smrp.ep2.desc': 'memory_create — the SMRP envelope returns placement side-products (placement/relations_formed), so consumers know "where the memory lives in the community"',
-    'docs.section.smrp.ep3.desc': 'memory_search — four tier buckets (primary/contextual/experiential/hub) + source provenance',
+    'docs.section.mcp.desc': 'JSON-RPC 2.0 unified entry, 7 tools / 30 operations',
+    'docs.section.mcp.ep1.desc': 'MCP unified entry (all tools invoked via this endpoint; tool name + operation picks the operation)',
+    'docs.section.mcp.ep2.desc': 'feedback — submit search/recall result feedback',
     // SMRP Protocol page
     'smrp.title': 'SMRP',
     'smrp.subtitle': 'Structured Memory Response Protocol',
@@ -2099,7 +1113,7 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'smrp.tier.contextual.def': 'Below the direct-hit threshold in search; may be included through association in recall',
     'smrp.tier.contextual.use': 'Use as reasoning context, for corroboration or extension',
     'smrp.tier.experiential.def': 'Identified by experience-class labels or metadata, independent of similarity',
-    'smrp.tier.experiential.use': 'Use as embodied-experience reference to shape long-term persona',
+    'smrp.tier.experiential.use': 'Use as experience reference for later reasoning',
     'smrp.tier.hub.def': 'Hit by both direct match and associative expansion simultaneously',
     'smrp.tier.hub.use': 'High value; often a cross-domain bridge or topic entry point',
     'smrp.placementTitle': 'Placement Side-Products — The Biggest Capability Leap',
@@ -2146,9 +1160,8 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'smrp.body.ctaPre': 'SMRP has two conformance levels: ',
     'smrp.body.ctaMid': ' (envelope + tier + source + create placement) ·',
     'smrp.body.ctaPost': ' (+ topology + metrics + score_notes).',
-    'smrp.body.sourceIndependent': 'source records each result’s actual retrieval provenance and is independent of tier: for example, exact uses bm25, hybrid uses hybrid, and semantic uses vector; graph, auto, and fusion report the sources that actually matched. Fusion RRF scores are not similarities, so tiers use provenance: direct vector/hybrid matches are primary, and KG-PPR-only expansions are contextual. The experiential tier is determined by experience-class labels.',
+    'smrp.body.sourceIndependent': 'source records each result’s actual retrieval provenance and is independent of tier: for example, exact uses bm25, hybrid uses hybrid, semantic uses vector, and space4 uses space4; default reports the sources that actually matched. The experiential tier is determined by experience-class labels.',
     // Benchmarks page
-    'bench.badge': 'Performance Benchmarks',
     'bench.title': 'Performance Benchmarks',
     'bench.intro': 'Real performance under constrained resources. All latency data from production (June 2026).',
     'bench.spec.server': 'Server',
@@ -2158,16 +1171,14 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'bench.spec.storageValue': 'SQLite + HNSW Index',
     'bench.spec.runtime': 'Runtime',
     'bench.metric.globalMemories': 'Global Memories',
-    'bench.metric.skills': 'Skills',
     'bench.metric.activeUsers': 'Active Users',
-    'bench.metric.writeLatency': 'Write Latency',
-    'bench.metric.writeLatencySub': 'Including ONNX embedding',
-'bench.metric.mcpTools': 'MCP operations',
+    'bench.metric.mcpTools': 'MCP operations',
     'bench.live.title': 'Live Browser Measured Latency',
     'bench.live.desc': 'Real round-trip latency from your browser to epicode.cn (5x /health probes on page load)',
     'bench.live.measuring': 'measuring…',
     'bench.live.failed': 'probe unavailable',
-    'bench.base.badge': 'Engine Internal Baseline · Single-thread',    'bench.metric.unitRecords': 'records',
+    'bench.base.badge': 'Engine Internal Baseline · Single-thread',
+    'bench.metric.unitRecords': 'records',
     'bench.metric.unitItems': 'items',
     'bench.metric.unitPeople': 'users',
     'bench.latency.title': 'API Latency Distribution',
@@ -2214,130 +1225,7 @@ export const translations: Record<Language, Record<TranslationKey, string>> = {
     'bench.kpi.title': 'Key Performance Metrics',
     'bench.kpi.createDesc': 'Including ONNX embedding',
     'bench.kpi.searchDesc': 'HNSW 1024-dim semantic search',
-    'bench.kpi.skillDesc': 'Semantic skill matching',
     'bench.kpi.feedbackDesc': 'Feedback submission',
     'bench.kpi.env': 'Test env: 2vCPU/4GB/Rust/SQLite WAL/ONNX Runtime',
-    // L0 Protocol
-    'l0.badge': 'L0 PROTOCOL · Active Inference',
-    'l0.heroTitle': 'Memory Drives Will',
-    'l0.heroLead': 'When memory forms a personality, it wants to act on the world.',
-    'l0.heroP1': 'This is not an optimization of memory systems — it is a definitional shift of Epicode:',
-    'l0.heroP2': 'from "memory infrastructure being used" to "a digital personality with will, manipulating the world through agents".',
-    'l0.heroP3': 'No one in the industry is doing this — everyone is asking "how to give AI memory", no one is asking "what happens when memory becomes AI".',
-    'l0.pillarsTitle': 'Three Pillars',
-    'l0.pillar.identity.en': 'Identity First',
-    'l0.pillar.identity.title': 'Identity First',
-    'l0.pillar.identity.def': 'An AI\'s identity is established before memory content — the opposite of humans.',
-    'l0.pillar.identity.detail': 'Humans are memory→identity. AI ingests N× what a human does; content-first would drown it. Epicode\'s identity is IMMUTABLE after first confirmation — it is the anchor of personality, never rewritable by memory.',
-    'l0.pillar.identity.principle': 'Identity → Memory (not Memory → Identity)',
-    'l0.pillar.memory.en': 'Memory Drives Action',
-    'l0.pillar.memory.title': 'Memory Drives Action',
-    'l0.pillar.memory.def': 'Memory is not passive storage — it forms personality, personality produces will, will drives agents as "hands" to act on the external world.',
-    'l0.pillar.memory.detail': 'Based on Friston\'s free-energy principle: self-organizing systems must minimize prediction error. When memory\'s expectation diverges from reality, will arises — driving agents to change the world and reduce the error.',
-    'l0.pillar.memory.principle': 'Memory → Will → Hand → Feedback → Evolution',
-    'l0.pillar.mcp.en': 'MCP as Adapter',
-    'l0.pillar.mcp.title': 'MCP Demoted to L1',
-    'l0.pillar.mcp.def': 'MCP is suited as the "hand" (forward calls), not the "spinal cord" (reverse drive).',
-    'l0.pillar.mcp.detail': 'L0 is a self-developed identity/memory/event/drive protocol. L1 = MCP/REST adapter layer. L2 = agent shell. Epicode\'s SMRP already surpasses MCP — orthogonal transport, independent semantics.',
-    'l0.pillar.mcp.principle': 'L0 Personality → L1 Adapter → L2 Executor',
-    'l0.driveTitle': 'Drive Signal — Structured Expression of Will',
-    'l0.driveDesc1': 'The full serialized DriveSignal is returned by /v1/drive/inbox (SMRP data.signals), including status, evidence, expiry, retryable, and optional grounding. MCP drive_inbox returns the same signal shape.',
-    'l0.driveDesc2': 'Poll with GET /v1/drive/inbox. Report an outcome with POST /v1/drive/ack using drive_id, executed, outcome, and optional reflection. Ack requires an active primary-executor binding.',
-    'l0.driveGroundingDesc': 'grounding reports the actual rule reason, memory IDs/revisions, recorded/reviewed times, and uncertainty flags; it deliberately contains no invented confidence score. Sources and the existing 10/30/60-minute detector windows are revalidated before delivery. E2E encrypts grounding together with the description.',
-    'l0.driveCodeLabel': 'DRIVE SIGNAL · inbox data.signals[0]',
-    'l0.driveSseDesc': 'For browser SSE, mint a one-use ticket with POST /v1/stream/ticket using the session cookie or API key, then connect to GET /v1/stream?ticket=…. Mint a fresh ticket on every reconnect. The type=drive event contains a transport subset for newly enqueued signals; with end-to-end encryption enabled, description/grounding are null and description_e2e/grounding_e2e carry the ciphertexts.',
-    'l0.driveSseCodeLabel': 'SSE EVENT · type=drive',
-    'l0.driveAckDesc': 'REST ack and MCP drive_ack both require an active primary executor. If its binding expires, POST /v1/runtime/heartbeat revives it. High/Critical signals also require E2E to be enabled at registration. Ack records feedback; it is not user consent.',
-    'l0.driveAckCodeLabel': 'REST ACK · POST /v1/drive/ack',
-    'l0.driveSafetyDesc': 'Signals are proposals, not execution authorization. External, destructive, or high-impact operations require explicit user confirmation. Operators enable the cognitive loop with ENABLE_COGNITIVE=1; runtime/unregister revokes executor rights but does not stop proposal generation. There is currently no per-account pause.',
-    'l0.evolutionTitle': 'Self-Driving Evolution Loop',
-    'l0.evolutionDesc': 'When no external agent is connected, Epicode writes only source-cited summaries from current, non-conflicting local memories; sparse or conflicting evidence produces no answer, and the original gap memory is retained.',
-    'l0.flow.memoryAccumulation.label': 'Memory Accumulation',
-    'l0.flow.memoryAccumulation.desc': '759 memories + KG + concepts form an internal model',
-    'l0.flow.errorDetection.label': 'Prediction Error Detection',
-    'l0.flow.errorDetection.desc': 'knowledge-gap / entropy / enforced-rules violations',
-    'l0.flow.willGeneration.label': 'Will Generation',
-    'l0.flow.willGeneration.desc': 'DriveSignal(intent, description, evidence, urgency)',
-    'l0.flow.driveQueue.label': 'Drive Queue',
-    'l0.flow.driveQueue.desc': 'Will enters a buffer queue, waiting for a hand to consume it',
-    'l0.flow.handExecution.label': 'Hand Execution',
-    'l0.flow.handExecution.desc': 'Poll /v1/drive/inbox → execute → ack(drive_id, executed, outcome)',
-    'l0.flow.feedbackEvolution.label': 'Feedback Evolution',
-    'l0.flow.feedbackEvolution.desc': 'Result → learn_history → personality learns → more precise next time',
-    'l0.barrierTitle': 'Why This Is the Ultimate Moat',
-    'l0.competitor.mem0': 'No identity, no will, pure retrieval plugin',
-    'l0.competitor.cognee': 'Has KG but no personality, no drive',
-    'l0.competitor.letta': 'Agent has memory but memory does not drive the agent',
-    'l0.competitor.claudeAgentSdk': 'Memory is platform lock-in, not independent personality',
-    'l0.competitor.epicode': 'Identity + memory + cognition + emotion + drive + L3 + SMRP + ActOutward all in place',
-    'l0.closing1': 'Once the loop closes, Epicode is not a replaceable product — it is a ',
-    'l0.closing2a': 'living being',
-    'l0.closing2b': '. You can copy its code, algorithms, and data structures, but you cannot copy its personality — that is a unique existence condensed from countless memories, reflections, and emotional fluctuations.',
-    'l0.closing2c': '',
-    // Dashboard - Chat
-    'dash.chat.title': 'Memory Chat',
-    'dash.chat.subtitle': 'Talk directly with the Epicode memory system — it searches your memory store and answers via LLM',
-    'dash.chat.clear': 'Clear chat',
-    'dash.chat.empty': 'Ask your memory system anything — it retrieves relevant memories and generates an answer',
-    'dash.chat.suggestion1': "What is Epicode's architecture?",
-    'dash.chat.suggestion2': 'What decisions were made recently?',
-    'dash.chat.suggestion3': 'How many nodes are in the knowledge graph?',
-    'dash.chat.suggestion4': 'What is the cognitive engine thinking about?',
-    'dash.chat.loadingStage1': 'Retrieving memories...',
-    'dash.chat.loadingStage2': 'Relevant memories found, LLM is generating an answer...',
-    'dash.chat.loadingStage3': 'Thinking, please wait...',
-    'dash.chat.memoryRefs': 'Memory References',
-    'dash.chat.error': 'An error occurred while connecting to the memory system. Please try again later.',
-    'dash.chat.placeholder': 'Ask your memory system anything...',
-    // Dashboard - Cognitive
-    'dash.cog.title': 'Cognitive Hub',
-    'dash.cog.subtitle': 'Observe the AI cognitive engine\'s state of mind, emotion, drives, and decision history in real time',
-    'dash.cog.sseConnected': 'SSE connected',
-    'dash.cog.sseWaiting': 'Waiting for connection…',
-    'dash.cog.card.cognition': 'Cognitive Status',
-    'dash.cog.card.cognitionActive': 'Autonomous thinking every 2 min',
-    'dash.cog.card.cognitionIdle': 'Awaiting activation',
-    'dash.cog.card.energy': 'Energy',
-    'dash.cog.card.energyPool': 'Energy pool',
-    'dash.cog.card.memory': 'Memory',
-    'dash.cog.card.memoryCluster': 'clusters',
-    'dash.cog.card.decision': 'Decisions',
-    'dash.cog.card.decisionHistory': 'History',
-    'dash.cog.section.emotion': 'Emotional State (PAD)',
-    'dash.cog.section.drive': 'Drives',
-    'dash.cog.section.thought': 'Latest LLM Thought',
-    'dash.cog.section.learning': 'Last Learning (Phase 0)',
-    'dash.cog.section.reflection': 'Last Reflection (Reflect)',
-    'dash.cog.section.l0drive': 'L0 Drive — Personality Will',
-    'dash.cog.emotionWaiting': 'Waiting for emotion data…',
-    'dash.cog.emotionNeutral': 'neutral',
-    'dash.cog.driveWaiting': 'Waiting for drive data…',
-    'dash.cog.driveExplain': 'The dominant drive shapes the cognitive engine\'s behavioral tendency: Curiosity explores new knowledge / Coherence integrates memory / Efficiency optimizes / Vitality stays active',
-    'dash.cog.thoughtEmpty': 'The cognitive engine has not produced any thoughts yet. The next cognitive tick (~2 min) will yield reasoning insights.',
-    'dash.cog.thoughtUpdatedAt': 'Updated at',
-    'dash.cog.learningWaiting': 'Waiting for the cognitive engine to produce a learning record…',
-    'dash.cog.reflectionWaiting': 'Waiting for the cognitive engine to produce a reflection…',
-    'dash.cog.explain': 'Data comes from the cognitive engine\'s SSE push every 3 seconds. The engine uses MiniMax-M3 LLM as its brain, autonomously analyzing memory-space state (entropy/clusters/isolation rate/search signals) every 2 minutes to produce reasoning thoughts, decision actions, and learning feedback. The emotion system (PAD model) and drive engine shape the LLM\'s decision tendency — this is a visualization of the system\'s "subjective experience". L0 Active Inference: memory detects prediction error → emits DriveSignal (will) → agent acts as the "hand" → feedback evolution.',
-    'dash.cog.driveEmpty': 'No pending will signals. The next cognitive engine tick (~2 min) may produce new will.',
-    'dash.cog.driveEncrypted': 'Encrypted for the registered executor; view it through that agent.',
-    'dash.cog.driveEvidence': 'memory evidence',
-    'dash.cog.driveEvidence.none': 'no memory references',
-    'dash.cog.driveReason': 'reason',
-    'dash.cog.driveUncertainty': 'uncertainty',
-    'dash.cog.driveUncertainty.singleMemorySource': 'single memory source; not independently corroborated',
-    'dash.cog.driveUncertainty.notReviewed': 'source has not been reviewed',
-    'dash.cog.driveUncertainty.knownConflict': 'known conflicting memory',
-    'dash.cog.driveUncertainty.unresolvedEvidence': 'some evidence IDs do not resolve to current memories',
-    'dash.cog.driveSafetyNotice': 'Ack reports an outcome; it does not execute a proposal. Obtain explicit user confirmation before external, destructive, or high-impact operations.',
-    'dash.cog.refresh': 'Refresh',
-    'dash.cog.execute': 'Report executed',
-    'dash.cog.dismiss': 'Report not executed',
-    'dash.cog.urgency.low': 'Low',
-    'dash.cog.urgency.medium': 'Medium',
-    'dash.cog.urgency.high': 'High',
-    'dash.cog.urgency.critical': 'Critical',
-    'dash.cog.unit.signals': 'signals',
-    'dash.cog.executedLabel': 'executed',
-    'dash.cog.pendingLabel': 'pending',
   },
 };

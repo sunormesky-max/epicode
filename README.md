@@ -25,7 +25,7 @@
 
 ---
 
-Epicode is an open-source memory service for AI agents. Memories live in a tetrahedral space with a fourth, log₂-compressed time dimension; since v2.15 that 4D space can be the default retrieval channel (time-aware geometric ranking) — it is on epicode.cn, and a self-hosted deployment turns it on with `EPICODE_SPACE4_LIVE=1` — with BM25 + HNSW hybrid search filling the tail and every earlier mode still a request away. There is also a knowledge graph, validity windows, and an MCP endpoint of 13 family tools for cross-session recall.
+Epicode is an open-source memory service for AI agents. Memories live in a tetrahedral space with a fourth, log₂-compressed time dimension; since v2.15 that 4D space can be the default retrieval channel (time-aware geometric ranking) — it is on epicode.cn, and a self-hosted deployment turns it on with `EPICODE_SPACE4_LIVE=1` — with BM25 + HNSW hybrid search filling the tail and every earlier mode still a request away. There is also a knowledge graph, validity windows, and an MCP endpoint of 7 MCP tools covering 30 operations for cross-session recall.
 
 ## Screenshots
 
@@ -41,10 +41,6 @@ Epicode is an open-source memory service for AI agents. Memories live in a tetra
 <p align="center">
   <img src="docs/screenshots/api-reference.webp" alt="API reference: searchable REST endpoint catalog" width="49%" />
   <img src="docs/screenshots/smrp.webp" alt="SMRP protocol: structured memory response protocol" width="49%" />
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/l0-active-inference.webp" alt="L0 active inference: memory-driven agency in three pillars" width="49%" />
 </p>
 
 <p align="center"><sub>Screenshots of the live service at <a href="https://epicode.cn">epicode.cn</a>.</sub></p>
@@ -69,11 +65,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/remember \
   -H "X-API-Key: your-api-key" \
   -d '{"content": "Epicode gives AI persistent spatial memory"}'
 
-# Store a memory that expires in 7 days
+# Store a memory anchored to a past date ("story time", unix seconds)
 curl -X POST http://127.0.0.1:8080/api/v1/remember \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-api-key" \
-  -d '{"content": "Sprint deadline: ship v1.0 by Friday", "ttl_seconds": 604800}'
+  -d '{"content": "Sprint deadline: ship v1.0 by Friday", "timestamp": 1767225600, "labels": ["project"]}'
 
 curl -X POST http://127.0.0.1:8080/api/v1/search \
   -H "Content-Type: application/json" \
@@ -86,11 +82,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 ## Key Features
 
 - **4D space** — memories are placed as 5-cells in (x, y, z, w): the semantic topology plus a log₂ time axis. Query → label bridge → era-proximal seeds → spatial PPR over the vertex-sharing graph, with hybrid search filling only the tail. On epicode.cn, and in any deployment started with `EPICODE_SPACE4_LIVE=1`, this is the account default and `mode=space4` returns the pure 4D ranking; without that switch retrieval is unchanged. Measured against the previous default on a production account: +0.10 mean nDCG on time-anchored queries (5/5 seeds) and 74 : 28 from three blind LLM judges on real queries — see [Benchmarks](docs/benchmarks.md).
-- **Hybrid Search** — BM25 + HNSW fills the tail of the default ranking and stays available as an explicit mode, next to exact, semantic, graph(+PPR), auto and fusion.
+- **Hybrid Search** — BM25 + HNSW fills the tail of the default ranking and stays available as an explicit mode, next to exact, semantic and space4.
 - **Knowledge Graph** — automatic relationship extraction and dynamic graph updates.
-- **Temporal Validity** — every memory supports `valid_from` / `valid_until` windows and freshness decay scoring. This is a storage/filter feature, not a claim of parity with Zep/Graphiti on a shared benchmark.
-- **MCP Integration** — 13 family tools covering 70 operations: call a family with `operation` and that operation's params (`memory` with `operation="search"`, …). Flat tool names stay callable. Includes memory, identity, skills, and L0 drive.
-- **L0 Active Inference** — evidence-backed drive signals with REST/MCP inbox and acknowledgement flows.
+- **Temporal Validity** — every memory carries a validity window and freshness decay; `as_of` returns what was true at a given moment. This is a storage/filter feature, not a claim of parity with Zep/Graphiti on a shared benchmark.
+- **Maintenance Loop** — a background scheduler splits and merges clusters, applies decay and contradiction governance, and quarantines low-quality memories.
+- **MCP Integration** — 7 MCP tools covering 30 operations: call a tool with `operation` and that operation's params (`memory` with `operation="search"`, …). Flat tool names stay callable. Covers memory, the account's name, context, patterns, projects and governance.
 - **SMRP Protocol** — transport-independent structured memory responses with tier, retrieval provenance, and optional topology/placement metadata.
 - **Multi-tenant Cloud** — user management, quotas, invite codes, and admin controls.
 - **Self-hosted Defense** — `epicode-guard` watches SSH/Web/honeypot traffic and auto-bans attackers.
@@ -101,11 +97,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/search \
 ```text
 AI Agent → POST /api/v1/remember
     → Nginx (strips /api prefix)
-    → Security middleware (API key + rate limit + energy check)
+    → Security middleware (API key + rate limit)
     → GatewayCenter (embedding → LLM classification → spatial placement)
     → New tetrahedron placed in Space (auto-merge nearby vertices)
     → Knowledge graph updated
-    → Scheduler runs background cycles: pulse / link / dedup / dream
+    → Scheduler runs background cycles: fission / merge / decay / quarantine
 ```
 
 Read more in [docs/architecture.md](docs/architecture.md).
@@ -117,7 +113,7 @@ Read more in [docs/architecture.md](docs/architecture.md).
 | Frontend | React 19 · TypeScript · Vite 7 · Tailwind CSS |
 | Backend | Rust · Axum · Tokio · SQLite · ONNX Runtime |
 | Search | 4D space · HNSW · BM25 · ONNX embeddings |
-| Cognition | DeepSeek LLM API |
+| LLM (optional) | DeepSeek-compatible API — rerank and memory improve |
 | Defense | Rust · nftables · firewalld · TCP honeypots |
 | Deployment | Docker · Docker Compose · Kubernetes · Nginx |
 
@@ -133,7 +129,7 @@ npm run dev        # http://localhost:5173
 cd backend
 cargo build --release
 cargo test --all-targets
-./target/release/epicode --cloud   # Cloud mode on :9111
+./target/release/epicode-cloud   # Cloud mode on :9111
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full development setup.
@@ -153,7 +149,6 @@ Visit `http://127.0.0.1:8080` for the local HTTP gateway. Public deployments mus
 
 - [Architecture](docs/architecture.md) — data flow, spatial model, concurrency.
 - [API Reference](docs/api-reference.md) — HTTP endpoints and MCP tools.
-- [Executor Manual](backend/system_skills/epicode_system_manual.md) — canonical onboarding and full tool checklist for agents/workers (served by the handshake).
 - [MCP Protocol](docs/mcp-protocol.md) — SMRP envelope and agent integration.
 - [Configuration](docs/configuration.md) — environment variables and keys.
 - [Benchmarks](docs/benchmarks.md) — performance numbers and hardware requirements.

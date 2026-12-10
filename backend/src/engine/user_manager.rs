@@ -94,9 +94,6 @@ pub enum Permission {
     MemoryRead,
     MemoryWrite,
     MemoryDelete,
-    PersonaImport,
-    SkillManage,
-    LibraryManage,
     SubaccountManage,
     ApiKeyManage,
     /// 主题自定义(上传CSS/覆盖token) — 计划门控(Pro+)之上再叠角色/覆盖
@@ -114,10 +111,10 @@ pub enum Permission {
 pub enum UserRole {
     /// 全权代理运维: 数据全功能 + 子账户管理
     Admin,
-    /// 全数据功能: 记忆读写删/技能库/图书馆/密钥, 无子账户管理
+    /// 全数据功能: 记忆读写删/密钥/主题/输出控制, 无子账户管理
     #[default]
     Developer,
-    /// 写+读: 可记忆可检索, 不可删除/不可人格导入/不可库管理
+    /// 写+读: 可记忆可检索, 不可删除/不可管理
     Tester,
     /// 只读: 检索/图谱/统计
     Viewer,
@@ -129,9 +126,6 @@ impl Permission {
             Permission::MemoryRead => "memory_read",
             Permission::MemoryWrite => "memory_write",
             Permission::MemoryDelete => "memory_delete",
-            Permission::PersonaImport => "persona_import",
-            Permission::SkillManage => "skill_manage",
-            Permission::LibraryManage => "library_manage",
             Permission::SubaccountManage => "subaccount_manage",
             Permission::ApiKeyManage => "api_key_manage",
             Permission::ThemeCustom => "theme_custom",
@@ -144,9 +138,6 @@ impl Permission {
             "memory_read" => Some(Permission::MemoryRead),
             "memory_write" => Some(Permission::MemoryWrite),
             "memory_delete" => Some(Permission::MemoryDelete),
-            "persona_import" => Some(Permission::PersonaImport),
-            "skill_manage" => Some(Permission::SkillManage),
-            "library_manage" => Some(Permission::LibraryManage),
             "subaccount_manage" => Some(Permission::SubaccountManage),
             "api_key_manage" => Some(Permission::ApiKeyManage),
             "theme_custom" => Some(Permission::ThemeCustom),
@@ -155,14 +146,11 @@ impl Permission {
             _ => None,
         }
     }
-    pub fn all() -> [Permission; 11] {
+    pub fn all() -> [Permission; 8] {
         [
             Permission::MemoryRead,
             Permission::MemoryWrite,
             Permission::MemoryDelete,
-            Permission::PersonaImport,
-            Permission::SkillManage,
-            Permission::LibraryManage,
             Permission::SubaccountManage,
             Permission::ApiKeyManage,
             Permission::ThemeCustom,
@@ -209,9 +197,6 @@ impl UserRole {
             MemoryRead,
             MemoryWrite,
             MemoryDelete,
-            PersonaImport,
-            SkillManage,
-            LibraryManage,
             SubaccountManage,
             ApiKeyManage,
             ThemeCustom,
@@ -331,8 +316,8 @@ impl UserPlan {
     }
 }
 
-/// Phase 3 P0: 人格加载状态（Tester-Q契约 #1658）
-/// unknown → warming_up → ready | degraded
+/// 账户引擎的加载状态: 加载中 → 就绪 | 失败。名字沿用 persona (线上的
+/// `PERSONA_WARMING_UP` / `PERSONA_DEGRADED` 就绪错误码依赖它)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
@@ -349,8 +334,6 @@ pub struct UserSlot {
     pub last_access: std::time::Instant,
     pub persona_state: PersonaState,
     pub loop_started: std::sync::atomic::AtomicBool,
-    // α0.2: D-series runtime binding flag (set by cloud runtime register/unregister)
-    pub has_primary: std::sync::atomic::AtomicBool,
 }
 
 pub struct UserManager {
@@ -363,7 +346,6 @@ pub struct UserManager {
     pending_codes: RwLock<Vec<String>>,
     last_backup: RwLock<std::time::Instant>,
     meta_crypto: Option<super::crypto::CryptoEngine>,
-    pub_skills: RwLock<Option<Arc<super::skills::SkillEngine>>>,
     /// Phase 3 P0: 正在加载的用户集合（singleflight 去重）
     loading_users: parking_lot::Mutex<std::collections::HashSet<String>>,
 }
@@ -382,7 +364,6 @@ impl UserManager {
             pending_codes: RwLock::new(Self::load_pending_codes(base_data_dir)),
             last_backup: RwLock::new(std::time::Instant::now()),
             meta_crypto,
-            pub_skills: RwLock::new(None),
             loading_users: parking_lot::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -400,7 +381,6 @@ impl UserManager {
             pending_codes: RwLock::new(Self::load_pending_codes(base_data_dir)),
             last_backup: RwLock::new(std::time::Instant::now()),
             meta_crypto,
-            pub_skills: RwLock::new(None),
             loading_users: parking_lot::Mutex::new(std::collections::HashSet::new()),
         }
     }
@@ -575,7 +555,7 @@ impl UserManager {
         codes
     }
 
-    /// 特权账号名单(库审批等 owner 级判定): 可经 EPICODE_OWNER_IDS/TETRAMEM_OWNER_IDS
+    /// 所有者账号名单(保留用户名判定): 可经 EPICODE_OWNER_IDS/TETRAMEM_OWNER_IDS
     /// 配置(逗号分隔), 默认 "sunorme". 替代散落的硬编码字符串比较
     /// (审计 2026-09 中优 #9: 特权绑定用户名, 且该名可被抢注).
     pub fn is_privileged_id(user_id: &str) -> bool {
@@ -596,7 +576,7 @@ impl UserManager {
     }
 
     /// 保留用户名: 特权名与 admin 在自助注册(邀请码路径)中不可用 —
-    /// 防止 owner 账号创建前被持码者抢注获得库审批权 (审计 2026-09 中优 #9)
+    /// 防止 owner 账号创建前被持码者抢注 (审计 2026-09 中优 #9)
     pub fn is_reserved_id(user_id: &str) -> bool {
         Self::is_privileged_id(user_id)
             || user_id.eq_ignore_ascii_case("admin")
@@ -1149,12 +1129,11 @@ impl UserManager {
             Engine::with_data_dir_and_user(user_data_dir, user_id)
         };
 
-        // P0-1 修复(Tester-Q契约 #1658): 删除 handle.enter() + start_with_interval
-        // restore 路径只做数据恢复，不启动 cognitive loop
-        // cognitive loop 由 ensure_cognitive_loop_started() 在 async 线程启动
-        // 防止 spawn_blocking 线程里的 cognitive loop 用 ureq 同步 HTTP 饿死 executor
+        // restore 路径只做数据恢复, 不启动维护循环: 循环由请求侧在 async 线程上
+        // 启动(bin/cloud/mcp_endpoint.rs 的 start_maintenance_loop_if_needed),
+        // 免得 spawn_blocking 线程里的 tokio 任务被同步 HTTP 饿死
         tracing::info!(
-            "[UserManager] user '{}' — engine data restored (cognitive loop deferred)",
+            "[UserManager] user '{}' — engine data restored (maintenance loop starts with the first request)",
             user_id
         );
 
@@ -1190,7 +1169,6 @@ impl UserManager {
                     last_access: std::time::Instant::now(),
                     persona_state: PersonaState::Ready,
                     loop_started: std::sync::atomic::AtomicBool::new(false),
-                    has_primary: std::sync::atomic::AtomicBool::new(false),
                 },
             );
         }
@@ -1201,19 +1179,8 @@ impl UserManager {
             user_id,
             self.shared_vector.is_some()
         );
-        if let Some(ref pub_sk) = *self.pub_skills.read() {
-            engine_arc.scheduler.set_pub_skills(pub_sk.clone());
-        }
 
         Ok(engine_arc)
-    }
-
-    pub fn set_pub_skills(&self, pub_skills: Arc<super::skills::SkillEngine>) {
-        *self.pub_skills.write() = Some(pub_skills.clone());
-        let slots = self.slots.read();
-        for slot in slots.values() {
-            slot.engine.scheduler.set_pub_skills(pub_skills.clone());
-        }
     }
 
     pub fn touch(&self, user_id: &str) {
@@ -1228,7 +1195,7 @@ impl UserManager {
     }
 
     /// 压力感知驱逐 (2026-09-23): 内存吃紧时用短门槛提前回收半闲置引擎,
-    /// 避免"空闲40-60分钟(<1h线)+内存已紧"窗口卡住 laya/图书馆员等服务
+    /// 避免"空闲40-60分钟(<1h线)+内存已紧"窗口卡住同机的其他服务
     pub fn evict_idle_with(&self, min_idle_secs: u64, pressure: bool) {
         // H3 修复：锁内只收集要驱逐的 engine Arc，drop 锁后再做 final_save（避免 SQLite I/O 阻塞所有用户）
         let engines_to_save: Vec<(String, Arc<Engine>)> = {
@@ -1283,26 +1250,6 @@ impl UserManager {
         db.get(user_id).cloned()
     }
 
-    pub fn check_memory_limit(&self, user_id: &str) -> Result<(), String> {
-        let db = self.users_db.read();
-        if let Some(info) = db.get(user_id) {
-            let owner_id = info.parent.as_deref().unwrap_or(user_id);
-            let owner = db.get(owner_id).ok_or("owner not found")?;
-            let total_used: usize = db
-                .values()
-                .filter(|u| u.user_id == owner_id || u.parent.as_deref() == Some(owner_id))
-                .map(|u| u.memories_used)
-                .sum();
-            if total_used >= owner.max_memories {
-                return Err(format!(
-                    "memory limit reached ({}/{}, shared across account)",
-                    total_used, owner.max_memories
-                ));
-            }
-        }
-        Ok(())
-    }
-
     pub fn check_and_increment_memory(&self, user_id: &str) -> Result<(), String> {
         let mut db = self.users_db.write();
         let info = db.get(user_id).ok_or("user not found")?.clone();
@@ -1332,26 +1279,6 @@ impl UserManager {
             return Err(format!("failed to persist memory count: {}", e));
         }
         Ok(())
-    }
-
-    pub fn increment_memory_count(&self, user_id: &str) {
-        let mut db = self.users_db.write();
-        if let Some(info) = db.get_mut(user_id) {
-            info.memories_used += 1;
-            let snapshot = db.clone();
-            drop(db);
-            if let Err(e) = self.save_users_db(&snapshot) {
-                let mut db = self.users_db.write();
-                if let Some(info) = db.get_mut(user_id) {
-                    info.memories_used -= 1;
-                }
-                tracing::error!(
-                    "[UserManager] failed to persist memory count for {}: {}",
-                    user_id,
-                    e
-                );
-            }
-        }
     }
 
     pub fn decrement_memory_count(&self, user_id: &str, count: usize) {
@@ -1451,98 +1378,7 @@ impl UserManager {
         }
     }
 
-    /// Phase 3 P0: 获取引擎或触发异步加载（singleflight）
-    /// Ok(engine) = Ready 可用
-    /// Err(WarmingUp) = 首次触发，正在后台加载
-    /// Err(Degraded) = 用户不存在或加载失败
-    ///
-    /// 关键：首次请求标记 loading → spawn_blocking 加载 → 立即返回 WarmingUp
-    /// 后续请求看到 loading 直接返回 WarmingUp，不重复加载
-    pub fn get_engine_or_trigger(&self, user_id: &str) -> Result<Arc<Engine>, PersonaState> {
-        // 验证 user_id
-        if user_id.is_empty()
-            || user_id.len() > 64
-            || !user_id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            return Err(PersonaState::Degraded);
-        }
-
-        // 快速路径 1：slot 已 Ready
-        {
-            let slots = self.slots.read();
-            if let Some(slot) = slots.get(user_id) {
-                match slot.persona_state {
-                    PersonaState::Ready => return Ok(slot.engine.clone()),
-                    PersonaState::WarmingUp => return Err(PersonaState::WarmingUp),
-                    PersonaState::Degraded => return Err(PersonaState::Degraded),
-                    PersonaState::Unknown => {}
-                }
-            }
-        }
-
-        // 快速路径 2：正在加载（singleflight）
-        {
-            let loading = self.loading_users.lock();
-            if loading.contains(user_id) {
-                return Err(PersonaState::WarmingUp);
-            }
-        }
-
-        // 检查用户是否存在
-        let user_exists = {
-            let db = self.users_db.read();
-            db.contains_key(user_id)
-        };
-        if !user_exists {
-            return Err(PersonaState::Degraded);
-        }
-
-        // P0c: 单飞已下沉到 get_engine 内部(K1), 此处不再重复标记
-        // (双重标记会在清理时互相清除, 破坏互斥)
-
-        // 同步加载（当前保持阻塞——真正的 spawn_blocking 需要 Arc<Self>）
-        // 折衷：如果 tokio runtime 存在，在 blocking pool 里加载
-        // 否则直接同步加载
-        if let Ok(_handle) = tokio::runtime::Handle::try_current() {
-            // 在 tokio runtime 里——但当前请求可能已经 hold 了 runtime，
-            // 所以用 spawn_blocking 让它不阻塞 async executor
-            // 但 spawn_blocking 是异步的，我们需要同步等待结果
-            // 这在 axum extractor 里不太理想——因为 extractor 是 async 的
-            // 最佳方案：让 AuthedEngine extractor 直接调 async 版本
-            //
-            // 当前折衷：直接同步调 get_engine（保持原有行为）
-            // 但加上 loading 标记和 timeout 保护
-            tracing::info!(
-                "[UserManager] persona load triggered for '{}' (sync fallback)",
-                user_id
-            );
-        }
-
-        // 同步加载（实际加载逻辑在 get_engine 里, 单飞/清理都在其中）
-        let result = self.get_engine(user_id);
-
-        match result {
-            Ok(engine) => {
-                tracing::info!("[UserManager] persona READY for '{}'", user_id);
-                Ok(engine)
-            }
-            Err(e) => {
-                tracing::error!("[UserManager] persona load FAILED for '{}': {}", user_id, e);
-                Err(PersonaState::Degraded)
-            }
-        }
-    }
-
-    /// Phase 3 P0: 预热用户引擎（启动时调用，非阻塞）
-    /// 为每个已知用户 spawn 后台加载线程，标记 loading
-    /// 加载完成后 slot 自动标记 Ready
-    pub fn prewarm_all(&self) {
-        tracing::info!("[UserManager] prewarm_all: only primary sunorme (no tenant engines)");
-        self.prewarm_primary();
-    }
-
+    /// 预热主账户引擎（启动时调用）。加载完成后 slot 自动标记 Ready
     pub fn prewarm_primary(&self) {
         const PRIMARY: &str = "sunorme";
         tracing::info!("[UserManager] prewarm_primary {}", PRIMARY);
@@ -1564,32 +1400,12 @@ impl UserManager {
         loading.insert(user_id.to_string()) // HashSet::insert 返回是否新插入
     }
 
-    /// Phase 3 P0: 标记用户为正在加载（singleflight）— 已由 try_mark_loading 取代, 保留兼容
-    pub fn mark_loading(&self, user_id: &str) {
-        self.loading_users.lock().insert(user_id.to_string());
-    }
-
     /// Phase 3 P0: 清除加载标记
     pub fn clear_loading(&self, user_id: &str) {
         self.loading_users.lock().remove(user_id);
     }
 
-    /// Phase 3 P0-3: 通过 API key 查找 user_id
-    pub fn find_user_by_api_key(&self, api_key: &str) -> String {
-        if api_key.is_empty() {
-            return String::new();
-        }
-        let db = self.users_db.read();
-        for (uid, info) in db.iter() {
-            if info.api_key == api_key {
-                return uid.clone();
-            }
-        }
-        String::new()
-    }
-
-    /// Phase 3 P0-3: 只从缓存读 engine（不触发加载）
-    /// 用于 persona_ready 等只读状态端点
+    /// 只从缓存读 engine（不触发加载）, 供就绪状态查询使用
     pub fn vector_ready(&self) -> bool {
         self.shared_vector.is_some()
     }
@@ -1602,8 +1418,8 @@ impl UserManager {
             .map(|s| s.engine.clone())
     }
 
-    /// 审计终极修复: strict 版 — 加载进行中拒绝, 供直调方 (runtime/mcp_endpoint) 使用,
-    /// 防止在 singleflight 加载未完成时构造第二个 Engine (双 DriveQueue → id 冲突)。
+    /// 审计终极修复: strict 版 — 加载进行中拒绝, 供直调方 (mcp_endpoint) 使用,
+    /// 防止在 singleflight 加载未完成时构造第二个 Engine。
     /// AuthedEngine 的 singleflight 内部继续用 get_engine (自举需要)。
     pub fn get_engine_strict(&self, user_id: &str) -> Result<Arc<Engine>, String> {
         if user_id.is_empty()
@@ -1620,34 +1436,8 @@ impl UserManager {
         self.get_engine(user_id)
     }
 
-    /// α0.2: runtime primary_executor 绑定标志 (由 cloud 层 register/unregister 更新)
-    pub fn has_primary_executor(&self, user_id: &str) -> bool {
-        let slots = self.slots.read();
-        slots
-            .get(user_id)
-            .map(|s| s.has_primary.load(std::sync::atomic::Ordering::Relaxed))
-            .unwrap_or(false)
-    }
-
-    /// α0.2: 设置 primary 绑定标志
-    pub fn set_has_primary_executor(&self, user_id: &str, val: bool) {
-        let mut slots = self.slots.write();
-        if let Some(s) = slots.get_mut(user_id) {
-            s.has_primary
-                .store(val, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    /// Phase 3 P0-2b: 检查 cognitive loop 是否已启动
-    pub fn is_loop_started(&self, user_id: &str) -> bool {
-        let slots = self.slots.read();
-        slots
-            .get(user_id)
-            .map(|s| s.loop_started.load(std::sync::atomic::Ordering::Relaxed))
-            .unwrap_or(false)
-    }
-
-    /// Atomically claim the per-user cognitive loop start across concurrent request paths.
+    /// Atomically claim the per-user maintenance loop start across concurrent
+    /// request paths; true exactly once per loaded engine.
     pub fn try_mark_loop_started(&self, user_id: &str) -> bool {
         let slots = self.slots.read();
         slots
@@ -1656,30 +1446,12 @@ impl UserManager {
             .unwrap_or(false)
     }
 
-    /// Mark the cognitive loop started unconditionally.
-    pub fn mark_loop_started(&self, user_id: &str) {
-        let mut slots = self.slots.write();
-        if let Some(s) = slots.get_mut(user_id) {
-            s.loop_started
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    /// Phase 3 P0: 获取用户人格状态（Tester-Q契约 #1658）
+    /// 账户引擎的加载状态（就绪 / 加载中 / 失败）。
     pub fn get_persona_state(&self, user_id: &str) -> PersonaState {
         let slots = self.slots.read();
         match slots.get(user_id) {
             Some(slot) => slot.persona_state,
             None => PersonaState::Unknown,
-        }
-    }
-
-    /// Phase 3 P0: 标记用户人格为 Ready（加载完成后调用）
-    pub fn mark_persona_ready(&self, user_id: &str) {
-        let mut slots = self.slots.write();
-        if let Some(slot) = slots.get_mut(user_id) {
-            slot.persona_state = PersonaState::Ready;
-            tracing::info!("[UserManager] persona ready for user '{}'", user_id);
         }
     }
 
@@ -1828,18 +1600,12 @@ mod rbac_tests {
             (UserRole::Admin, MemoryRead, true),
             (UserRole::Admin, MemoryWrite, true),
             (UserRole::Admin, MemoryDelete, true),
-            (UserRole::Admin, PersonaImport, true),
-            (UserRole::Admin, SkillManage, true),
-            (UserRole::Admin, LibraryManage, true),
             (UserRole::Admin, SubaccountManage, true),
             (UserRole::Admin, ApiKeyManage, true),
             (UserRole::Admin, ThemeCustom, true),
             (UserRole::Admin, MemoryOutputControl, true),
             (UserRole::Admin, PermissionEdit, false),
             (UserRole::Developer, MemoryDelete, true),
-            (UserRole::Developer, PersonaImport, true),
-            (UserRole::Developer, SkillManage, true),
-            (UserRole::Developer, LibraryManage, true),
             (UserRole::Developer, SubaccountManage, false),
             (UserRole::Developer, ApiKeyManage, true),
             (UserRole::Developer, ThemeCustom, true),
@@ -1848,9 +1614,6 @@ mod rbac_tests {
             (UserRole::Tester, MemoryRead, true),
             (UserRole::Tester, MemoryWrite, true),
             (UserRole::Tester, MemoryDelete, false),
-            (UserRole::Tester, PersonaImport, false),
-            (UserRole::Tester, SkillManage, false),
-            (UserRole::Tester, LibraryManage, false),
             (UserRole::Tester, SubaccountManage, false),
             (UserRole::Tester, ApiKeyManage, true),
             (UserRole::Tester, ThemeCustom, false),
@@ -1858,9 +1621,6 @@ mod rbac_tests {
             (UserRole::Viewer, MemoryRead, true),
             (UserRole::Viewer, MemoryWrite, false),
             (UserRole::Viewer, MemoryDelete, false),
-            (UserRole::Viewer, PersonaImport, false),
-            (UserRole::Viewer, SkillManage, false),
-            (UserRole::Viewer, LibraryManage, false),
             (UserRole::Viewer, SubaccountManage, false),
             (UserRole::Viewer, ApiKeyManage, false),
             (UserRole::Viewer, ThemeCustom, false),
@@ -2085,7 +1845,8 @@ mod rbac_tests {
                 assert!(r.can(p), "{:?} listed {:?} but can()=false", r, p);
             }
         }
-        assert_eq!(UserRole::Admin.permissions().len(), 10);
+        // seven grantable points; permission_edit stays with the main account
+        assert_eq!(UserRole::Admin.permissions().len(), 7);
         assert_eq!(UserRole::Viewer.permissions().len(), 1);
     }
 

@@ -122,7 +122,7 @@ export default function Register() {
             {[
               { k: 'memory space', v: 'tetrahedral · clustered · dreaming' },
               { k: 'smrp', v: 'tiered memory responses · retrieval provenance' },
-              { k: 'l0 protocol', v: 'active inference · will signals' },
+              { k: 'retrieval', v: '4D ranking · hybrid backfill' },
             ].map((row) => (
               <div key={row.k} style={{ display: 'flex', alignItems: 'baseline', gap: 16, fontFamily: 'var(--font-mono)', fontSize: 13 }}>
                 <span style={{ color: 'var(--accent-cyan)', width: 110, flexShrink: 0 }}>{row.k}</span>

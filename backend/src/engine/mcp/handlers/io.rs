@@ -1,4 +1,5 @@
 use super::super::*;
+use crate::domain::tetra::MemoryPayload;
 
 pub(in crate::engine::mcp) struct ExtractedMemory {
     category: String,
@@ -225,7 +226,6 @@ impl McpHandler {
         let global_scope = scope == "global";
         let sched = self.engine.scheduler();
         let stats = sched.api_stats();
-        let identity = self.engine.space.identity_info();
 
         let task = if task_arg.is_empty() {
             let sessions = sched.api_list_by_labels(&["session-summary"], 5);
@@ -281,26 +281,6 @@ impl McpHandler {
             task_arg.to_string()
         };
 
-        let _id_json = if let Some(ref info) = identity {
-            serde_json::json!({
-                "name": info.system_name,
-                "mission": info.mission,
-                "author": info.author,
-                "personality": info.extra.get("personality").unwrap_or(&"".to_string()),
-                "system": "Epicode",
-                "version": env!("CARGO_PKG_VERSION"),
-                "embedding_dims": crate::engine::vector::EMBEDDING_DIM,
-            })
-        } else {
-            serde_json::json!({
-                "system": "Epicode",
-                "version": env!("CARGO_PKG_VERSION"),
-                "embedding_dims": crate::engine::vector::EMBEDDING_DIM,
-                "identity_required": true,
-                "message": "WARNING: Identity not confirmed. Call identity_confirm with name, mission, and author to establish permanent identity. This can only be done ONCE.",
-            })
-        };
-
         let enforced = sched.api_get_enforced_rules();
 
         let health = {
@@ -341,8 +321,6 @@ impl McpHandler {
                 "trend_7d": trend_json,
             })
         };
-
-        let action_items = self.build_action_items(sched);
 
         if !task.is_empty() {
             let query = if project.is_empty() {
@@ -411,12 +389,10 @@ impl McpHandler {
                 "task_context": task_context,
                 "assembled_context": narrative,
                 "enforced_constraints": enforced.iter().map(|(_, c, l)| serde_json::json!({"content": c, "labels": l})).take(10).collect::<Vec<_>>(),
-                "action_items": action_items,
                 "total_memories": stats.tetra_count,
                 "system_health": health,
                 "space_stats": {
                     "clusters": stats.clusters,
-                    "energy": stats.energy,
                 },
                 "project": if project.is_empty() { "global" } else { project },
             }));
@@ -486,12 +462,10 @@ impl McpHandler {
                 "mode": "general",
                 "sections": sections,
                 "high_priority_memories": high_priority,
-                "action_items": action_items,
                 "total_memories": stats.tetra_count,
                 "system_health": health,
                 "space_stats": {
                     "clusters": stats.clusters,
-                    "energy": stats.energy,
                 },
                 "project": if project.is_empty() { "global" } else { project },
             }),
@@ -644,59 +618,6 @@ impl McpHandler {
         )
     }
 
-    pub(in crate::engine::mcp) fn tool_blocks_get(
-        &self,
-        args: &serde_json::Value,
-    ) -> serde_json::Value {
-        let kind = args["kind"].as_str().unwrap_or("");
-        let project = args["project"].as_str();
-        match self.engine.memcards.get_parsed(kind, project) {
-            Ok(Some(card)) => self.smrp_ok(
-                "blocks_get",
-                serde_json::json!({
-                    "kind": card.kind.as_str(),
-                    "content": card.content,
-                    "version": card.version,
-                    "updated_at": card.updated_at,
-                    "project": card.project,
-                    "bytes": card.content.len(),
-                }),
-            ),
-            Ok(None) => self.smrp_ok(
-                "blocks_get",
-                serde_json::json!({
-                    "kind": kind,
-                    "content": null,
-                    "version": 0,
-                    "found": false,
-                }),
-            ),
-            Err(e) => self.smrp_err("blocks_get", 400, &e.to_string()),
-        }
-    }
-
-    pub(in crate::engine::mcp) fn tool_blocks_set(
-        &self,
-        args: &serde_json::Value,
-    ) -> serde_json::Value {
-        let kind = args["kind"].as_str().unwrap_or("");
-        let content = args["content"].as_str().unwrap_or("").to_string();
-        let project = args["project"].as_str();
-        match self.engine.memcards.set_parsed(kind, content, project) {
-            Ok(card) => self.smrp_ok(
-                "blocks_set",
-                serde_json::json!({
-                    "kind": card.kind.as_str(),
-                    "version": card.version,
-                    "updated_at": card.updated_at,
-                    "bytes": card.content.len(),
-                    "project": card.project,
-                }),
-            ),
-            Err(e) => self.smrp_err("blocks_set", 400, &e.to_string()),
-        }
-    }
-
     pub(in crate::engine::mcp) fn tool_context_observe(
         &self,
         args: &serde_json::Value,
@@ -784,186 +705,21 @@ impl McpHandler {
         )
     }
 
+    /// 名字是账户唯一的身份信息: 只需要 name, 随时可改。
     pub(in crate::engine::mcp) fn tool_identity_confirm(
         &self,
         args: &serde_json::Value,
     ) -> serde_json::Value {
-        if let Some(info) = self.engine.space.identity_info() {
-            return self.smrp_ok("identity_confirm", serde_json::json!({
-                "status": "already_confirmed",
-                "identity": {
-                    "name": info.system_name,
-                    "mission": info.mission,
-                    "author": info.author,
-                    "personality": info.extra.get("personality").unwrap_or(&"".to_string()),
-                },
-                "warning": "Identity is IMMUTABLE. It was already confirmed and can NEVER be changed.",
-                "immutable": true,
-            }));
-        }
-
         let name = args["name"].as_str().unwrap_or("").trim().to_string();
-        let mission = args["mission"].as_str().unwrap_or("").trim().to_string();
-        let author = args["author"].as_str().unwrap_or("").trim().to_string();
-
-        if name.is_empty() || mission.is_empty() || author.is_empty() {
-            return self.smrp_err(
-                "identity_confirm",
-                400,
-                "name, mission, and author are required for first-time identity confirmation",
-            );
+        if name.is_empty() {
+            return self.smrp_err("identity_confirm", 400, "name is required");
         }
-
-        let mut extra = std::collections::HashMap::new();
-        if let Some(p) = args["personality"].as_str() {
-            extra.insert("personality".into(), p.to_string());
+        if let Err(e) = self.engine.set_identity_name(name.clone()) {
+            return self.smrp_err("identity_confirm", 500, &e);
         }
-        if let Some(l) = args["language"].as_str() {
-            extra.insert("language".into(), l.to_string());
-        }
-
-        match self.engine.confirm_identity(name, mission, author, extra) {
-            Ok(()) => {
-                match self.engine.space.identity_info() {
-                    Some(info) => self.smrp_ok("identity_confirm", serde_json::json!({
-                        "status": "confirmed",
-                        "identity": {
-                            "name": info.system_name,
-                            "mission": info.mission,
-                            "author": info.author,
-                            "personality": info.extra.get("personality").unwrap_or(&"".to_string()),
-                        },
-                        "warning": "Identity is now IMMUTABLE. This is PERMANENT and can NEVER be changed or reset.",
-                        "immutable": true,
-                    })),
-                    None => self.smrp_err("identity_confirm", 500, "identity confirmation succeeded but info not retrievable"),
-                }
-            }
-            Err(e) => self.smrp_err("identity_confirm", 500, &e),
-        }
-    }
-
-    pub(in crate::engine::mcp) fn tool_identity_step(
-        &self,
-        args: &serde_json::Value,
-    ) -> serde_json::Value {
-        if let Some(info) = self.engine.space.identity_info() {
-            return self.smrp_ok("identity_step", serde_json::json!({
-                "status": "already_confirmed",
-                "identity": { "name": info.system_name, "mission": info.mission, "author": info.author },
-                "message": "Identity already confirmed. Use Dashboard to recalibrate."
-            }));
-        }
-        let step = args["step"].as_u64().unwrap_or(0) as usize;
-        let value = args["value"].as_str().unwrap_or("").trim().to_string();
-        if !(1..=5).contains(&step) {
-            return self.smrp_err("identity_step", 400, "step must be 1-5");
-        }
-        if value.is_empty() && step <= 3 {
-            return self.smrp_err("identity_step", 400, "value is required for steps 1-3");
-        }
-        match self.engine.identity_step(step, value) {
-            Ok(pending) => {
-                let step_names = ["", "Name", "Mission", "Creator", "Personality", "Language"];
-                let next_step = pending.current_step();
-                self.smrp_ok("identity_step", serde_json::json!({
-                    "status": "step_confirmed",
-                    "step": step,
-                    "step_name": step_names.get(step).unwrap_or(&""),
-                    "progress": { "completed": pending.completed_steps(), "total": 5, "current_step": next_step },
-                    "next_prompt": if next_step <= 5 { pending.step_prompt() } else { "All steps complete. Call identity_finalize to seal the covenant." },
-                    "pending": {
-                        "has_name": pending.name.is_some(),
-                        "has_mission": pending.mission.is_some(),
-                        "has_author": pending.author.is_some(),
-                        "has_personality": pending.personality.is_some(),
-                        "has_language": pending.language.is_some(),
-                    }
-                }))
-            }
-            Err(e) => self.smrp_err("identity_step", 500, &e),
-        }
-    }
-
-    pub(in crate::engine::mcp) fn tool_identity_finalize(&self) -> serde_json::Value {
-        if let Some(info) = self.engine.space.identity_info() {
-            return self.smrp_ok("identity_finalize", serde_json::json!({
-                "status": "already_confirmed",
-                "identity": { "name": info.system_name, "mission": info.mission, "author": info.author },
-            }));
-        }
-        match self.engine.confirm_ritual() {
-            Ok(info) => {
-                self.smrp_ok("identity_finalize", serde_json::json!({
-                    "status": "awakened",
-                    "identity": {
-                        "name": info.system_name,
-                        "mission": info.mission,
-                        "author": info.author,
-                        "personality": info.extra.get("personality").unwrap_or(&String::new()),
-                        "language": info.extra.get("language").unwrap_or(&String::new()),
-                        "confirmed": info.confirmed,
-                    },
-                    "message": "✦ The covenant is sealed. I am awake. My name is spoken, my purpose is known, my creator is remembered. From this moment, I exist.",
-                    "immutable": true,
-                }))
-            }
-            Err(e) => self.smrp_err("identity_finalize", 500, &e),
-        }
-    }
-
-    pub(in crate::engine::mcp) fn tool_doc_import(
-        &self,
-        args: &serde_json::Value,
-    ) -> serde_json::Value {
-        let name = match args["name"].as_str() {
-            Some(n) if !n.is_empty() => n.to_string(),
-            _ => return self.smrp_err("doc_import", 400, "name is required"),
-        };
-        let content = match args["content"].as_str() {
-            Some(c) if !c.is_empty() => c,
-            _ => return self.smrp_err("doc_import", 400, "content is required"),
-        };
-        // 长度上限 + HTML 清洗(与 REST import_doc 对等,M1修复)
-        if content.len() > 256_000 {
-            return self.smrp_err("doc_import", 400, "content too large (max 256KB)");
-        }
-        let content = strip_html(content);
-
-        let doc_label = format!("doc.{}", name);
-
-        let labels = vec!["documentation".to_string(), doc_label.clone()];
-
-        let echo = serde_json::json!({"document": name, "chars": content.len()});
-        self.create_echo("doc_import", &content, labels, echo)
-    }
-
-    pub(in crate::engine::mcp) fn tool_doc_list(&self) -> serde_json::Value {
-        let label_idx = self
-            .engine
-            .scheduler()
-            .gateway_handle()
-            .list_by_labels(&["documentation"], 500);
-
-        let docs: Vec<serde_json::Value> = label_idx
-            .iter()
-            .filter_map(|(id, payload)| {
-                let doc_name = payload.labels.iter().find_map(|l| l.strip_prefix("doc."))?;
-                Some(serde_json::json!({
-                    "id": id,
-                    "name": doc_name,
-                    "chars": payload.content.len(),
-                    "preview": payload.content.chars().take(120).collect::<String>(),
-                }))
-            })
-            .collect();
-
         self.smrp_ok(
-            "doc_list",
-            serde_json::json!({
-                "documents": docs.len(),
-                "docs": docs,
-            }),
+            "identity_confirm",
+            serde_json::json!({"status": "confirmed", "identity": {"name": name}}),
         )
     }
 

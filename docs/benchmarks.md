@@ -2,7 +2,7 @@
 
 This document consolidates all performance benchmarks for Epicode, combining data from the live deployment at [epicode.cn/benchmarks](https://epicode.cn/#/benchmarks) with detailed measurements from the backend benchmark report.
 
-The tables from "Test Environment" through "Detailed Benchmark Report" are the May 2026 report, kept as measured; the model named there (all-mpnet-base-v2, 768-dim) has since been replaced by bge-m3 (1024-dim). The dated sections that follow carry the current measurements.
+The tables from "Test Environment" through "Detailed Benchmark Report" are the May 2026 report, kept as measured; the model named there (all-mpnet-base-v2, 768-dim) has since been replaced by bge-m3 (1024-dim). The dated sections that follow carry the current measurements. The early reports name mechanisms that v3.0 removed — the dream-cycle tool, energy accounting, emotion, pulse, DecisionCenter; where they occur in a measured table they are left as recorded.
 
 ## Test Environment
 
@@ -207,7 +207,7 @@ A realistic coding session was simulated with 26 requests covering a full workfl
 | `pattern_recall` | 2 | Returned 3 patterns each |
 | `memory_recall` | 1 | 7-section classified output |
 | `space_stats` | 1 | 14 tetra, 16 vertex, energy 874 |
-| `dream_cycle` | 1 | 39 connections, central tetra id=6 |
+| Dream cycle (tool removed in v3.0) | 1 | 39 connections, central tetra id=6 |
 | `session_summary` | 1 | Normal |
 | `memory_list` | 1 | 14 items |
 | `concepts` | 1 | 0 (concept prototype not yet generated) |
@@ -238,13 +238,10 @@ A realistic coding session was simulated with 26 requests covering a full workfl
 |-----------|--------|--------|
 | ONNX 768-dim vector search | Verified | Core semantic matching |
 | HNSW approximate nearest neighbor | Verified | O(log n), 2ms at 1,000 items |
-| Knowledge graph relations | Verified | Dream cycle formed 71 connections |
+| Knowledge graph relations | Verified | 71 connections formed in the May run |
 | Label index | Verified | Fallback when no vector available |
 | Vertex sharing clustering | Verified | 99% sharing rate |
-| Pulse reinforcement | Verified | Intra-cluster pulse propagation |
-| Emotion PAD | Verified | Affects retrieval priority |
 | `context_observe` | Defective | Creates duplicate memories |
-| LLM cognitive decision | Not tested (requires API) | Theoretically capable of auto-optimization |
 
 ### Enhancement Magnitude Estimates
 
@@ -297,6 +294,8 @@ Fully adequate. Expected to handle 50,000 memories smoothly. The 415MB model con
 ---
 
 ## Known Issues
+
+Recorded with the May 2026 report and kept for the record. Since then memory aging and low-quality eviction were implemented (derived importance decay and quarantine, see [Architecture](architecture.md)), and v3.0 removed the energy accounting and the unused decision module, so items 1 and 7 no longer apply.
 
 ### Critical
 

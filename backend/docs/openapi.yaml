@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Epicode Cloud API
-  description: Semantic memory service with ONNX 768-dim vector search, hybrid BM25 retrieval, multi-tenant isolation, and LLM-powered Q&A
+  description: Memory service with a 4D tetrahedral space, hybrid BM25 + vector retrieval, a knowledge graph, multi-tenant isolation, and an MCP endpoint
   version: 2.15.9
   contact:
     name: Epicode Support
@@ -20,17 +20,15 @@ security:
 
 tags:
   - name: Auth
-    description: Registration, login, and authentication
+    description: Registration, login, logout, and API key self-service
   - name: Memory
-    description: Write, search, and recall semantic memories
-  - name: Q&A
-    description: Ask questions based on your memories
+    description: Write, search, recall, update, and delete memories
+  - name: Identity
+    description: The account's name — the only identity Epicode keeps
   - name: Knowledge Graph
     description: Explore relations between memories
-  - name: Ingestion
-    description: Bulk ingest and digest content
-  - name: L0 Drive
-    description: Drive signal inbox, acknowledgements, executor binding, and event stream
+  - name: Sub-accounts
+    description: Team access managed by a main account
   - name: Protocols
     description: Canonical machine-readable protocol specifications
   - name: Admin
@@ -51,7 +49,51 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: ok }
-                  version: { type: string, example: "1.0.0-cloud" }
+                  version: { type: string, example: 3.0.0 }
+                  success: { type: boolean, example: true }
+
+  /ready:
+    get:
+      tags: [System]
+      summary: Readiness probe
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready: { type: boolean, example: true }
+                  status: { type: string, example: ready }
+        "503":
+          description: Still warming up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready: { type: boolean, example: false }
+                  status: { type: string, example: warming_up }
+
+  /stats/public:
+    get:
+      tags: [System]
+      summary: Public aggregate statistics
+      security: []
+      responses:
+        "200":
+          description: Aggregate counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_users: { type: integer }
+                  total_memories: { type: integer }
+                  total_mcp_tools: { type: integer, example: 7 }
+                  total_mcp_operations: { type: integer, example: 30 }
                   success: { type: boolean, example: true }
 
   /register:
@@ -61,7 +103,8 @@ paths:
       description: |
         Register using a one-time invite code (X-Invite-Code header).
         Invite codes are single-use and rotate after each registration.
-        Admins can also register users directly using X-Admin-Key header.
+        Admins can also register users directly using the X-Admin-Key header;
+        only that path may choose a plan.
       security: []
       parameters:
         - name: X-Invite-Code
@@ -86,20 +129,23 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 64
-                  pattern: "^[a-zA-Z0-9_-]+$"
                   example: alice
                 password:
                   type: string
                   minLength: 6
                   maxLength: 128
                   description: "User password (min 6 characters)"
+                email:
+                  type: string
+                  description: Optional login alias; login then accepts it as well as user_id
                 plan:
                   type: string
                   enum: [free, pro, enterprise]
                   default: free
+                  description: Honoured only on the admin path; invite-code registrations are always free
       responses:
         "200":
-          description: User registered
+          description: User registered; the API key is returned in clear this once only
           content:
             application/json:
               schema:
@@ -107,6 +153,7 @@ paths:
                 properties:
                   success: { type: boolean }
                   user_id: { type: string }
+                  email: { type: [string, "null"] }
                   api_key: { type: string, description: "Use this as X-API-Key for all other endpoints" }
                   plan: { type: string }
                   max_memories: { type: integer }
@@ -118,8 +165,8 @@ paths:
   /v1/login:
     post:
       tags: [Auth]
-      summary: Login with username and password
-      description: Returns the user's API key for subsequent requests
+      summary: Login with user ID (or registered email) and password
+      description: Sets the HttpOnly, Secure, SameSite=Strict `epicode_session` cookie. The JSON body never contains an API key.
       security: []
       requestBody:
         required: true
@@ -144,9 +191,80 @@ paths:
                 type: object
                 properties:
                   success: { type: boolean }
-                  api_key: { type: string, description: "Use as X-API-Key" }
                   user_id: { type: string }
                   plan: { type: string }
+                  max_memories: { type: integer }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      description: Clears the session cookie.
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+
+  /v1/api-key:
+    get:
+      tags: [Auth]
+      summary: Show the signed-in account's API key masked
+      responses:
+        "200":
+          description: Masked key plus the account's role and permissions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+
+  /v1/api-key/reveal:
+    post:
+      tags: [Auth]
+      summary: Reveal the API key after password confirmation (non-destructive)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: The API key in clear; existing connections are unaffected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/api-key/reset:
+    post:
+      tags: [Auth]
+      summary: Rotate the API key after password confirmation (destructive)
+      description: The old key stops working immediately, including the current cookie session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: The new API key in clear
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -166,9 +284,17 @@ paths:
                 content:
                   type: string
                   minLength: 1
-                  maxLength: 10000
+                  maxLength: 100000
                   description: The memory content to store
-                  example: "Epicode uses ONNX 768-dim multilingual-e5-base embeddings"
+                  example: "Epicode places memories in a 4D tetrahedral space"
+                labels:
+                  type: array
+                  items: { type: string }
+                  maxItems: 10
+                  description: Optional category tags; supplying them skips the LLM classification
+                timestamp:
+                  type: integer
+                  description: Unix seconds. The "story time" the memory is about (defaults to now)
       responses:
         "200":
           description: Memory stored; response follows SMRP 1.0
@@ -176,23 +302,50 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SmrpEnvelope" }
 
+  /v1/ingest/batch:
+    post:
+      tags: [Memory]
+      summary: Store up to 64 memories in one request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 64
+                  items:
+                    type: object
+                    required: [content]
+                    properties:
+                      content: { type: string }
+                      labels:
+                        type: array
+                        items: { type: string }
+      responses:
+        "200":
+          description: Per-item results; response follows SMRP 1.0
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+
   /v1/search:
     post:
       tags: [Memory]
-      summary: Semantic search across memories
+      summary: Search across memories
       description: |
         Returns an SMRP 1.0 envelope. Search modes: default (when `mode` is
         omitted — the account default since v2.15: on 4D-enabled accounts the
         space4 channel ranks and hybrid only backfills the tail, otherwise
         hybrid), hybrid (vector+BM25 with the scheduler's reranking/boost
-        pipeline), exact (BM25), semantic (vector similarity), graph
-        (hybrid-search seeds with KG-PPR when relations are available), auto
-        (routes temporal/aggregation queries to graph, others to semantic),
-        fusion (reciprocal-rank fusion of semantic and graph results), and
-        space4 (pure 4D geometric retrieval: text→label bridge, era-proximal
-        seeds, spatial PPR over the vertex-sharing graph; empty when the query
-        bridges to no label, hybrid when 4D is off for the account). Results can be
-        paginated with offset and limit; the public REST default limit remains 20.
+        pipeline), exact (BM25), semantic (vector similarity), and space4
+        (pure 4D geometric retrieval: text→label bridge, era-proximal seeds,
+        spatial PPR over the vertex-sharing graph; empty when the query bridges
+        to no label, hybrid when 4D is off for the account). Results can be
+        paginated with offset and limit; the public REST default limit is 20.
       requestBody:
         required: true
         content:
@@ -218,7 +371,7 @@ paths:
                   description: Number of ranked results to skip before returning this page
                 mode:
                   type: string
-                  enum: [default, hybrid, exact, semantic, graph, auto, fusion, space4]
+                  enum: [default, hybrid, exact, semantic, space4]
                   default: default
                 labels:
                   type: array
@@ -272,279 +425,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SmrpRecallEnvelope" }
 
-  /v1/wander:
-    post:
-      tags: [Memory]
-      summary: Free-association wander (associative chain)
-      description: >-
-        Clue-driven walk over the knowledge graph. Same engine as the MCP
-        memory_wander tool. Returns an SMRP envelope whose data carries an
-        explainable chain A→B→C — every hop records the edge type, strength,
-        and reason. Four depth tiers (shallow 3 hops τ0.1 / medium 8 τ0.4 /
-        deep 16 τ0.7 / free agent-chosen ≤64), four strategies (strongest /
-        novel / temporal / contradict), a divergence temperature, and a
-        spectral far-jump budget for teleporting to distant regions when
-        local edges exhaust.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                start_id:
-                  type: integer
-                  description: Memory ID to start from. Either start_id or query is required.
-                query:
-                  type: string
-                  maxLength: 2000
-                  description: If no start_id, the top search hit becomes the starting clue.
-                depth:
-                  type: string
-                  enum: [shallow, medium, deep, free]
-                  default: medium
-                strategy:
-                  type: string
-                  enum: [strongest, novel, temporal, contradict]
-                  default: strongest
-                max_steps:
-                  type: integer
-                  minimum: 1
-                  maximum: 64
-                  description: free tier only.
-                temperature:
-                  type: number
-                  minimum: 0
-                  maximum: 1
-                far_jumps:
-                  type: integer
-                  minimum: 0
-                  maximum: 4
-                  description: Spectral far-jump budget (tier defaults 0/1/2/2).
-                seed:
-                  type: integer
-                  description: Optional RNG seed for reproducible walks.
-      responses:
-        "200":
-          description: SMRP envelope containing the associative chain with per-hop provenance
-          content:
-            application/json:
-              schema:
-                type: object
-        "400":
-          $ref: "#/components/responses/BadRequest"
-
-  /v1/drive/inbox:
-    get:
-      tags: [L0 Drive]
-      summary: Poll unacknowledged drive signals
-      description: Returns pending and delivered signals (up to 50) in an SMRP envelope. Each signal carries retryable; this read does not acknowledge or transition the signal. Memory-backed signals include optional grounding provenance and are revalidated before delivery. When a primary executor E2E public key is registered, descriptions and grounding are encrypted into description_e2e and grounding_e2e.
-      responses:
-        "200":
-          description: SMRP envelope with signals, queue stats, and empty_reason
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SmrpDriveInboxEnvelope" }
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/drive/ack:
-    post:
-      tags: [L0 Drive]
-      summary: Acknowledge a drive signal with execution feedback
-      description: Requires the active primary-executor binding. High/Critical signals require E2E-enabled registration. Acknowledgement records outcome; it is not user consent for an external, destructive, or high-impact operation.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [drive_id, executed, outcome]
-              properties:
-                drive_id: { type: integer, minimum: 1 }
-                executed: { type: boolean }
-                outcome: { type: string }
-                reflection: { type: [string, "null"] }
-      responses:
-        "200":
-          description: SMRP envelope with acknowledgement and learning result
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SmrpDriveAckEnvelope" }
-        "403":
-          description: No active primary executor or E2E requirement not satisfied
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/runtime/register:
-    post:
-      tags: [L0 Drive]
-      summary: Register the primary executor for this account
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [agent_id]
-              properties:
-                agent_id: { type: string }
-                capabilities:
-                  type: array
-                  items: { type: string }
-                  description: Defaults to write, ack, and forget when omitted or empty.
-                e2e_enabled: { type: boolean, default: false }
-                e2e_public_key: { type: [string, "null"], description: PEM public key used to encrypt drive descriptions for inbox/SSE transports. }
-                machine_fingerprint: { type: [string, "null"] }
-                manifest_version: { type: [string, "null"] }
-      responses:
-        "200":
-          description: SMRP envelope when an engine is loaded; otherwise the registration payload is returned directly.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SmrpEnvelope"
-                  - $ref: "#/components/schemas/RuntimeRegistrationResponse"
-        "409":
-          description: Another active primary executor is already registered.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/RuntimeRegistrationConflict" }
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/runtime/unregister:
-    post:
-      tags: [L0 Drive]
-      summary: Unregister the primary executor for this account
-      responses:
-        "200":
-          description: SMRP envelope when an engine is loaded; otherwise the unregistration payload is returned directly.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SmrpEnvelope"
-                  - $ref: "#/components/schemas/RuntimeUnregisterResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/runtime/status:
-    get:
-      tags: [L0 Drive]
-      summary: Read the primary-executor binding status
-      responses:
-        "200":
-          description: SMRP envelope when an engine is loaded; otherwise the status payload is returned directly.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SmrpEnvelope"
-                  - $ref: "#/components/schemas/RuntimeStatusResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/runtime/heartbeat:
-    post:
-      tags: [L0 Drive]
-      summary: Refresh or revive the primary-executor binding
-      responses:
-        "200":
-          description: SMRP envelope when an engine is loaded; otherwise the heartbeat payload is returned directly. success is false when no binding exists.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/SmrpEnvelope"
-                  - $ref: "#/components/schemas/RuntimeHeartbeatResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/stream/ticket:
-    post:
-      tags: [L0 Drive]
-      summary: Mint a single-use SSE ticket
-      description: Authenticated by the session cookie or X-API-Key; tickets expire after 120 seconds and are consumed by one stream request.
-      responses:
-        "200":
-          description: Stream ticket
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [success, ticket, expires_in]
-                properties:
-                  success: { type: boolean, const: true }
-                  ticket: { type: string }
-                  expires_in: { type: integer, const: 120 }
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/stream:
-    get:
-      tags: [L0 Drive]
-      summary: Subscribe to cognitive status and drive events
-      description: Provide the fresh one-use ticket from POST /v1/stream/ticket. Mint a new ticket on every reconnect. Never put a long-lived API key in a URL.
-      security: []
-      parameters:
-        - name: ticket
-          in: query
-          required: true
-          schema: { type: string }
-          description: Single-use ticket, valid for 120 seconds.
-      responses:
-        "200":
-          description: Server-sent status and newly enqueued drive event frames; drive projections include memory grounding or its E2E ciphertext.
-          content:
-            text/event-stream:
-              schema: { type: string }
-        "401":
-          description: Missing, expired, or already-consumed ticket.
-
-  /v1/smrp:
-    get:
-      tags: [Protocols]
-      summary: Get the canonical SMRP 1.0 specification
-      security: []
-      responses:
-        "200":
-          description: Protocol specification HTML
-          content:
-            text/html:
-              schema: { type: string }
-
-  /v1/ask:
-    post:
-      tags: [Q&A]
-      summary: Ask a question about your memories
-      description: Returns an SMRP envelope containing the existing memory-grounded answer and its structured source memories. The protocol tool identifier is memory_ask.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [question]
-              properties:
-                question:
-                  type: string
-                  minLength: 1
-                  maxLength: 2000
-                  example: "What security measures were implemented?"
-                depth:
-                  type: integer
-                  minimum: 0
-                  maximum: 10
-                  default: 2
-      responses:
-        "200":
-          description: SMRP envelope with answer, source memories, and any matched knowledge card
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
-
   /v1/nodes:
     post:
       tags: [Memory]
@@ -560,7 +440,6 @@ paths:
                 content:
                   type: string
                   minLength: 1
-                  maxLength: 10000
                 labels:
                   type: array
                   items: { type: string }
@@ -571,38 +450,89 @@ paths:
                   description: "Unix timestamp (defaults to now)"
       responses:
         "200":
-          description: Node created
+          description: Node created; response follows SMRP 1.0
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  id: { type: integer }
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
 
   /v1/nodes/{id}:
     get:
       tags: [Memory]
       summary: Get a single memory by ID
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: integer }
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: Memory found; response follows SMRP 1.0
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+        "404":
+          description: Not found
+
+  /v1/memories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [Memory]
+      summary: Fetch one memory
+      description: Returns `id`, `content`, `labels`, `importance`, `valid_to`, and `enforced` in an SMRP envelope.
       responses:
         "200":
           description: Memory found
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  id: { type: integer }
-                  content: { type: string }
-                  labels: { type: array, items: { type: string } }
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
         "404":
           description: Not found
+    put:
+      tags: [Memory]
+      summary: Update a memory's content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string }
+      responses:
+        "200":
+          description: 'Updated; data is `{"updated": id}`'
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+    delete:
+      tags: [Memory]
+      summary: Permanently delete a memory
+      description: Same semantics as MCP `memory` operation `delete`. Enforced rules and identity-anchor memories are refused with 403.
+      responses:
+        "200":
+          description: 'Deleted; data is `{"status": "deleted", "id", "mode": "purge", "relations_removed"}`'
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+        "403":
+          description: The memory is protected
+        "404":
+          description: Not found
+
+  /v1/memories/{id}/forget:
+    post:
+      tags: [Memory]
+      summary: Forget a memory (recoverable)
+      description: Marks the memory superseded (`valid_to` set) and drops its importance. Undo with MCP `memory` operation `restore`.
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: 'Forgotten; data is `{"id", "forgotten": true, "valid_to"}`'
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+        "400":
+          description: The memory does not exist or is enforced
 
   /v1/knowledge:
     post:
@@ -619,103 +549,266 @@ paths:
                 id: { type: integer, description: "Memory ID" }
       responses:
         "200":
-          description: Relations found
+          description: 'Relations found; data is `{"id", "relations": [{target, type, strength}], "count"}`'
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  id: { type: integer }
-                  relations: { type: integer }
-                  details:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        target_id: { type: integer }
-                        relation: { type: string }
-                        strength: { type: number }
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+
+  /v1/graph/analysis:
+    get:
+      tags: [Knowledge Graph]
+      summary: Knowledge graph analysis
+      description: Returns memory, relation, concept and cluster counts, top labels and concepts, and mass and age distributions.
+      responses:
+        "200":
+          description: Analysis; response follows SMRP 1.0
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
+
+  /v1/graph/export:
+    get:
+      tags: [Knowledge Graph]
+      summary: Export the knowledge graph
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, example: 800 }
+          description: Maximum nodes to export; 0 exports everything. Default 800.
+      responses:
+        "200":
+          description: Graph export; data carries nodes, edges, inter-cluster edges, concepts, clusters, total counts and `truncated`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
 
   /v1/stats:
     get:
       tags: [System]
-      summary: Get user statistics
-      description: Returns memory counts, energy, clusters. Admin users also see the current invite code.
+      summary: Get account statistics
       responses:
         "200":
-          description: Stats
+          description: Stats; response follows SMRP 1.0
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  user_id: { type: string }
-                  plan: { type: string }
-                  memories_used: { type: integer }
-                  max_memories: { type: integer }
-                  tetra_count: { type: integer }
-                  energy: { type: number }
-                  clusters: { type: integer }
-                  invite_code: { type: string, description: "Current invite code (only visible to admin users)" }
+              schema: { $ref: "#/components/schemas/SmrpStatsEnvelope" }
 
   /v1/timeline:
     get:
       tags: [Memory]
-      summary: Get memories in chronological order (last 200)
+      summary: Get memories in chronological order (newest first)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
       responses:
         "200":
-          description: Timeline events
+          description: 'Timeline events; data is `{"events": [{id, content, labels, timestamp}], "total"}`'
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  total: { type: integer }
-                  events:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: { type: integer }
-                        content: { type: string }
-                        labels: { type: array, items: { type: string } }
-                        timestamp: { type: integer }
+              schema: { $ref: "#/components/schemas/SmrpEnvelope" }
 
-  /v1/digest:
-    post:
-      tags: [Ingestion]
-      summary: Ingest and digest content (text, files)
-      description: |
-        Supports plain text and file uploads (.txt, .md, .json, .csv).
-        Content is automatically chunked with UTF-8 safe splitting, classified, and stored as memories.
+  /v1/identity:
+    get:
+      tags: [Identity]
+      summary: Read the account's name
+      responses:
+        "200":
+          description: "`confirmed` is false and `identity` is null until a name is set"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpIdentityEnvelope" }
+    put:
+      tags: [Identity]
+      summary: Set or replace the account's name
+      description: The name is the only identity Epicode keeps. It can be changed at any time and nothing is gated on it.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [content]
+              required: [name]
               properties:
-                content:
-                  type: string
-                  description: "Text content or file data (as JSON string for files)"
-                source:
-                  type: string
-                  description: "Source identifier (e.g. filename or URL)"
+                name: { type: string, example: Alice }
       responses:
         "200":
-          description: Content digested
+          description: 'Name set; data is `{"identity": {"name"}}`'
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  chunks: { type: integer, description: "Number of chunks created" }
-                  memories_created: { type: integer }
+              schema: { $ref: "#/components/schemas/SmrpIdentityEnvelope" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /v1/identity/confirm:
+    post:
+      tags: [Identity]
+      summary: Set or replace the account's name (equivalent to PUT /v1/identity)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, example: Alice }
+      responses:
+        "200":
+          description: 'Name set; data is `{"identity": {"name"}}`'
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpIdentityEnvelope" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /v1/subaccounts:
+    get:
+      tags: [Sub-accounts]
+      summary: List the main account's sub-accounts
+      description: Requires the `subaccount_manage` permission.
+      responses:
+        "200":
+          description: 'data is `{"subaccounts": [{user_id, plan, role, email, custom_permissions, effective_permissions, memories_used, created_at}], "total"}`'
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+
+  /v1/subaccounts/create:
+    post:
+      tags: [Sub-accounts]
+      summary: Create a sub-account
+      description: Only the main account may grant the `admin` role. The API key is returned in clear this once only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, password]
+              properties:
+                user_id:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[a-zA-Z0-9_-]+$"
+                password:
+                  type: string
+                  minLength: 6
+                role:
+                  type: string
+                  enum: [admin, developer, tester, viewer]
+                  default: developer
+      responses:
+        "200":
+          description: 'data is `{"user_id", "api_key", "role", "message"}`'
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/subaccounts/{user_id}/revoke:
+    post:
+      tags: [Sub-accounts]
+      summary: Revoke a sub-account
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+
+  /v1/subaccounts/{user_id}/role:
+    patch:
+      tags: [Sub-accounts]
+      summary: Change a sub-account's role
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Role changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+
+  /v1/subaccounts/{user_id}/permissions:
+    patch:
+      tags: [Sub-accounts]
+      summary: Set a sub-account's custom permission list
+      description: Permissions are `memory_read`, `memory_write`, `memory_delete`, `subaccount_manage`, `api_key_manage`, `theme_custom`, `memory_output_control`, `permission_edit`. An empty list grants nothing.
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Permissions updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+
+  /v1/settings:
+    get:
+      tags: [System]
+      summary: Read the account's console settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+    put:
+      tags: [System]
+      summary: Update the account's console settings
+      responses:
+        "200":
+          description: Settings saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmrpPlainEnvelope" }
+
+  /v1/smrp:
+    get:
+      tags: [Protocols]
+      summary: Get the SMRP 1.0 protocol card
+      description: Returns the machine-readable protocol card (name, schema version, transports). The full specification is at /v1/smrp/spec.html.
+      security: []
+      responses:
+        "200":
+          description: Protocol card
+          content:
+            application/json:
+              schema: { type: object }
+
+  /v1/smrp/spec.html:
+    get:
+      tags: [Protocols]
+      summary: Get the canonical SMRP 1.0 specification as HTML
+      security: []
+      responses:
+        "200":
+          description: Protocol specification HTML
+          content:
+            text/html:
+              schema: { type: string }
 
   /mcp:
     post:
@@ -723,11 +816,10 @@ paths:
       summary: MCP JSON-RPC endpoint
       description: |
         Model Context Protocol endpoint for AI agent integration.
-        Discover the current tool catalog with the MCP tools/list method: 13
-        family tools (memory, action, task, skill, identity, drive, context,
-        worker, pattern, workspace, library, space, system) covering 70
-        operations. Call a family with `operation` plus that operation's params,
-        e.g. {"name":"memory","arguments":{"operation":"search","query":"..."}}.
+        Discover the current tool catalog with the MCP tools/list method: 7
+        MCP tools (memory, identity, context, pattern, workspace, space,
+        system) covering 30 operations. Call a tool with `operation` plus that
+        operation's params, e.g. {"name":"memory","arguments":{"operation":"search","query":"..."}}.
         The flat tool names these map to (memory_search, ...) remain callable but
         are no longer listed; EPICODE_MCP_CATALOG=full restores the flat listing.
         HTTP callers authenticate with X-API-Key and send one JSON-RPC request
@@ -792,52 +884,72 @@ components:
       type: apiKey
       in: header
       name: X-Admin-Key
-      description: "Admin key (set via TETRAMEM_ADMIN_KEY env var)"
+      description: "Admin key (set via EPICODE_ADMIN_KEY or TETRAMEM_ADMIN_KEY env var)"
     InviteCodeAuth:
       type: apiKey
       in: header
       name: X-Invite-Code
       description: "One-time invite code, rotated after each use"
 
+  parameters:
+    PathId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+      description: Memory ID
+
   schemas:
+    SmrpProtocol:
+      type: object
+      required: [schema_version, tool, ok, error]
+      properties:
+        schema_version: { type: string, example: "1.0" }
+        tool: { type: string }
+        ok: { type: boolean }
+        error:
+          oneOf:
+            - type: object
+              required: [code, message]
+              properties:
+                code: { type: integer }
+                message: { type: string }
+            - type: "null"
+    SmrpStatus:
+      type: object
+      properties:
+        identity:
+          type: object
+          properties:
+            name: { type: string, example: Alice }
+            system: { type: string, example: Epicode }
+        space:
+          type: object
+          properties:
+            memories: { type: integer }
     SmrpEnvelope:
       type: object
       required: [protocol, data, status]
       properties:
-        protocol:
-          type: object
-          required: [schema_version, tool, ok, error]
-          properties:
-            schema_version: { type: string, example: "1.0" }
-            tool: { type: string }
-            ok: { type: boolean }
-            error:
-              oneOf:
-                - type: object
-                  required: [code, message]
-                  properties:
-                    code: { type: integer }
-                    message: { type: string }
-                - type: "null"
+        protocol: { $ref: "#/components/schemas/SmrpProtocol" }
         data:
           oneOf:
             - type: object
               additionalProperties: true
             - type: "null"
           description: Tool-specific payload on success; null on a tool-level error.
-        status:
-          type: object
-          properties:
-            identity:
-              type: object
+        status: { $ref: "#/components/schemas/SmrpStatus" }
+    SmrpPlainEnvelope:
+      type: object
+      required: [protocol, data, status]
+      properties:
+        protocol: { $ref: "#/components/schemas/SmrpProtocol" }
+        data:
+          oneOf:
+            - type: object
               additionalProperties: true
-            space:
-              type: object
-              properties:
-                memories: { type: integer }
-                energy: { type: number }
-              additionalProperties: true
-          additionalProperties: true
+            - type: "null"
+        status: { $ref: "#/components/schemas/SmrpStatus" }
     SmrpMemoryItem:
       type: object
       required: [id, content, labels, timestamp, tier, source, similarity]
@@ -849,7 +961,7 @@ components:
         tier: { type: string, enum: [primary, contextual, experiential, hub] }
         source:
           type: array
-          items: { type: string, enum: [vector, bm25, kg, label, temporal, rerank, reasoning, hybrid] }
+          items: { type: string, enum: [vector, bm25, kg, label, temporal, rerank, hybrid, space4] }
         similarity: { type: number }
         metrics:
           type: object
@@ -880,7 +992,6 @@ components:
                 tiers:
                   type: object
                   required: [primary, contextual, experiential, hub]
-                  description: Search tiers use the implementation's mode-specific retrieval signals; Fusion classifies direct vector/hybrid matches as primary and KG-PPR-only results as contextual because RRF scores are not similarity scores.
                   properties:
                     primary: { type: array, items: { $ref: "#/components/schemas/SmrpMemoryItem" } }
                     contextual: { type: array, items: { $ref: "#/components/schemas/SmrpMemoryItem" } }
@@ -898,7 +1009,7 @@ components:
                 limit: { type: integer }
                 score_notes:
                   type: object
-                  description: The base label is mode-specific. Hybrid includes the vector/BM25 score and intent reranking; Fusion identifies reciprocal-rank-fusion scores.
+                  description: The base label is mode-specific. Hybrid includes the vector/BM25 score and intent reranking.
                   properties:
                     base: { type: string }
                     adjustments:
@@ -937,7 +1048,6 @@ components:
                 seed_count: { type: integer }
                 associated_count: { type: integer }
                 total_fragments: { type: integer }
-                emotion: { type: [object, "null"] }
                 clusters_touched:
                   type: array
                   items:
@@ -945,134 +1055,59 @@ components:
                     required: [cluster_id]
                     properties:
                       cluster_id: { type: integer }
-    SmrpDriveInboxEnvelope:
+    SmrpIdentityEnvelope:
       allOf:
         - $ref: "#/components/schemas/SmrpEnvelope"
         - type: object
           properties:
             data:
               type: object
-              required: [signals, stats, empty_reason]
               properties:
-                signals: { type: array, items: { $ref: "#/components/schemas/DriveSignal" } }
-                stats: { type: object, additionalProperties: { type: integer } }
-                empty_reason:
-                  type: string
-                  enum: [has_signals, no_signals, no_pending, self_consumed]
-    SmrpDriveAckEnvelope:
+                confirmed: { type: boolean }
+                identity:
+                  oneOf:
+                    - type: object
+                      required: [name]
+                      properties:
+                        name: { type: string }
+                    - type: "null"
+    SmrpStatsEnvelope:
       allOf:
         - $ref: "#/components/schemas/SmrpEnvelope"
         - type: object
           properties:
             data:
               type: object
-              required: [drive_id, acknowledged, first_ack, learned]
               properties:
-                drive_id: { type: integer }
-                acknowledged: { type: boolean }
-                first_ack: { type: boolean }
-                learned: { type: [string, boolean] }
-    RuntimeRegistrationResponse:
-      type: object
-      required: [success, agent_id, e2e_enabled, capabilities]
-      properties:
-        success: { type: boolean, const: true }
-        agent_id: { type: string }
-        e2e_enabled: { type: boolean }
-        capabilities: { type: array, items: { type: string } }
-    RuntimeRegistrationConflict:
-      type: object
-      required: [success, error, current_agent]
-      properties:
-        success: { type: boolean, const: false }
-        error: { type: string }
-        current_agent: { type: string }
-    RuntimeUnregisterResponse:
-      type: object
-      required: [success, removed]
-      properties:
-        success: { type: boolean, const: true }
-        removed: { type: boolean }
-    RuntimeStatusResponse:
-      type: object
-      required: [bound]
-      properties:
-        bound: { type: boolean }
-        agent_id: { type: string }
-        e2e_enabled: { type: boolean }
-        capabilities: { type: array, items: { type: string } }
-        registered_at: { type: integer }
-        last_heartbeat: { type: integer }
-        expired: { type: boolean }
-    RuntimeHeartbeatResponse:
-      type: object
-      required: [success, timestamp]
-      properties:
-        success: { type: boolean }
-        timestamp: { type: integer }
-    DriveGrounding:
-      type: object
-      required: [reason, evidence, uncertainty, fresh_until, complete]
-      properties:
-        reason: { type: string }
-        evidence:
-          type: array
-          items: { $ref: "#/components/schemas/DriveMemoryEvidence" }
-        uncertainty:
-          type: array
-          items:
-            type: string
-            enum: [single_memory_source, not_reviewed, known_conflict, unresolved_evidence]
-        fresh_until: { type: [integer, "null"], description: Unix seconds; uses the existing detector freshness window. }
-        complete: { type: boolean, description: True only when all signal evidence IDs resolve to current persistent memories. }
-    DriveMemoryEvidence:
-      type: object
-      required: [id, revision, recorded_at, last_reviewed_at, importance]
-      properties:
-        id: { type: integer }
-        revision: { type: string, description: Stable hexadecimal fingerprint of content and eligibility metadata; not a confidence value. }
-        recorded_at: { type: integer }
-        last_reviewed_at: { type: [integer, "null"] }
-        importance: { type: number }
-    DriveSignal:
-      type: object
-      required: [id, timestamp, intent_type, description, evidence, urgency, target_capability, emotion, origin_tick, status, feedback, retry_count, expires_at, enqueued_at_ms, time_budget_ms, retryable]
-      properties:
-        id: { type: integer }
-        timestamp: { type: integer }
-        intent_type: { type: string, enum: [warn, suggest, explore, constrain, request, share] }
-        description: { type: [string, "null"] }
-        description_e2e: { type: [string, "null"], description: Present when description is encrypted for the registered executor. }
-        evidence: { type: array, items: { type: integer } }
-        grounding:
-          oneOf:
-            - $ref: "#/components/schemas/DriveGrounding"
-            - type: "null"
-        grounding_e2e: { type: [string, "null"], description: Present when grounding metadata is encrypted for the registered executor. }
-        terminal_reason: { type: [string, "null"], enum: [ttl_expired, evidence_stale, retries_exhausted, null] }
-        urgency: { type: string, enum: [low, medium, high, critical] }
-        status: { type: string, enum: [pending, delivered, executed, rejected, expired] }
-        retryable: { type: boolean }
-        target_capability: { type: [string, "null"] }
-        origin_tick: { type: integer }
-        retry_count: { type: integer }
-        expires_at: { type: [integer, "null"] }
-        enqueued_at_ms: { type: integer }
-        time_budget_ms: { type: [integer, "null"] }
-        emotion:
-          type: [object, "null"]
-          properties:
-            pleasure: { type: number }
-            arousal: { type: number }
-            dominance: { type: number }
-            label: { type: [string, "null"] }
-        feedback:
-          type: [object, "null"]
-          properties:
-            responded_at: { type: integer }
-            executed: { type: boolean }
-            outcome: { type: string }
-            reflection: { type: [string, "null"] }
+                user_id: { type: string }
+                plan: { type: string }
+                memories_used: { type: integer }
+                max_memories: { type: integer }
+                tetra_count: { type: integer }
+                clusters: { type: integer }
+                is_main_account: { type: boolean }
+                has_sub_accounts: { type: boolean }
+                parent_user: { type: string }
+                invite_code: { type: string, description: "Current invite code (only non-empty for main accounts)" }
+                identity:
+                  oneOf:
+                    - type: object
+                      properties:
+                        name: { type: string }
+                    - type: "null"
+                api_calls: { type: integer }
+                api_calls_daily:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      date: { type: string }
+                      count: { type: integer }
+                time_context:
+                  type: object
+                  properties:
+                    now: { type: string }
+                    timezone: { type: string }
 
   responses:
     BadRequest:

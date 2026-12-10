@@ -1,48 +1,19 @@
 use tokio::sync::broadcast;
 
 use crate::domain::tetra::TetraId;
-use crate::domain::vertex::Point3;
 
 /// Events flowing through the engine bus.
 #[derive(Debug, Clone)]
 pub enum EngineEvent {
     TetrahedronCreated(TetraId),
-    TetrahedronMoved(TetraId, Point3),
     TetrahedronRemoved(TetraId),
-    PulseSent {
-        origin: TetraId,
-        ttl: u32,
-    },
-    EnergyLow {
-        remaining: f64,
-    },
-    DecisionTick,
-    ClusterSplit {
-        from: u64,
-        groups: Vec<Vec<TetraId>>,
-    },
-    ClusterMerged {
-        a: u64,
-        b: u64,
-        result: u64,
-    },
-    AutoPulse {
-        count: u32,
-    },
     Shutdown,
-    /// Memory Action Envelope: an action reached a terminal state with outcome memory.
-    ActionOutcomeLanded {
-        action_id: u64,
-        outcome_memory_id: u64,
-        state: String,
-    },
 }
 
 pub type EventSender = broadcast::Sender<EngineEvent>;
 pub type EventReceiver = broadcast::Receiver<EngineEvent>;
 
-/// The event bus connects all engine centers.
-/// One sender, six receivers.
+/// The event bus connects the engine's scheduler loop with the gateway.
 pub struct EventBus {
     tx: EventSender,
 }
@@ -76,18 +47,12 @@ mod tests {
         let mut rx1 = bus.subscribe();
         let mut rx2 = bus.subscribe();
         let mut rx3 = bus.subscribe();
-        let mut rx4 = bus.subscribe();
-        let mut rx5 = bus.subscribe();
-        let mut rx6 = bus.subscribe();
 
-        bus.publish(EngineEvent::DecisionTick);
+        bus.publish(EngineEvent::Shutdown);
 
         assert!(rx1.try_recv().is_ok());
         assert!(rx2.try_recv().is_ok());
         assert!(rx3.try_recv().is_ok());
-        assert!(rx4.try_recv().is_ok());
-        assert!(rx5.try_recv().is_ok());
-        assert!(rx6.try_recv().is_ok());
     }
 
     #[tokio::test]
@@ -95,12 +60,12 @@ mod tests {
         let bus = EventBus::new(16);
         let mut rx = bus.subscribe();
 
-        bus.publish(EngineEvent::DecisionTick);
+        bus.publish(EngineEvent::TetrahedronCreated(7));
         bus.publish(EngineEvent::Shutdown);
 
         match rx.try_recv().unwrap() {
-            EngineEvent::DecisionTick => {}
-            _ => panic!("expected DecisionTick"),
+            EngineEvent::TetrahedronCreated(id) => assert_eq!(id, 7),
+            _ => panic!("expected TetrahedronCreated"),
         }
         match rx.try_recv().unwrap() {
             EngineEvent::Shutdown => {}

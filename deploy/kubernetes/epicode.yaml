@@ -17,7 +17,6 @@ stringData:
   LLM_API_KEY: REPLACE_WITH_REAL_KEY
   EPICODE_ADMIN_KEY: REPLACE_WITH_REAL_KEY
   EPICODE_MASTER_KEY: ""
-  REDIS_URL: redis://epicode-redis:6379
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -29,55 +28,6 @@ spec:
   resources:
     requests:
       storage: 10Gi
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: epicode-redis
-  namespace: epicode
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: epicode-redis
-  template:
-    metadata:
-      labels:
-        app: epicode-redis
-    spec:
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: redis
-          image: redis:7-alpine
-          args: ["redis-server", "--save", "", "--appendonly", "no"]
-          ports:
-            - containerPort: 6379
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              memory: 256Mi
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: epicode-redis
-  namespace: epicode
-spec:
-  selector:
-    app: epicode-redis
-  ports:
-    - port: 6379
-      targetPort: 6379
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -147,11 +97,6 @@ spec:
                 secretKeyRef:
                   name: epicode-secrets
                   key: EPICODE_MASTER_KEY
-            - name: REDIS_URL
-              valueFrom:
-                secretKeyRef:
-                  name: epicode-secrets
-                  key: REDIS_URL
           volumeMounts:
             - name: backend-data
               mountPath: /app/data

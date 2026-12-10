@@ -51,35 +51,6 @@ pub fn tier_search(sim: f64, labels: &[String]) -> &'static str {
     }
 }
 
-/// RRF scores are ranking scores, not similarities on the search tier threshold's scale.
-pub fn tier_search_for_mode(
-    sim: f64,
-    labels: &[String],
-    mode: SearchMode,
-    matched_by: Option<&[String]>,
-) -> &'static str {
-    if is_experiential(labels) {
-        return "experiential";
-    }
-    if mode == SearchMode::Fusion {
-        if let Some(matched_by) = matched_by {
-            if matched_by
-                .iter()
-                .any(|source| matches!(source.as_str(), "vector" | "bm25" | "hybrid"))
-            {
-                return "primary";
-            }
-            if matched_by
-                .iter()
-                .any(|source| matches!(source.as_str(), "kg" | "kg-ppr"))
-            {
-                return "contextual";
-            }
-        }
-    }
-    tier_search(sim, labels)
-}
-
 /// recall 路径 tier：experiential > hub(双命中) > primary(direct) > contextual(assoc)。
 pub fn tier_recall(direct: f64, assoc: f64, labels: &[String]) -> &'static str {
     if is_experiential(labels) {
@@ -133,7 +104,6 @@ pub fn search_sources(mode: SearchMode, matched_by: Option<&[String]>) -> Vec<&'
         SearchMode::Hybrid | SearchMode::Default => vec!["hybrid"],
         SearchMode::Semantic => vec!["vector"],
         SearchMode::Space4 => vec!["space4"],
-        SearchMode::Graph | SearchMode::Auto | SearchMode::Fusion => Vec::new(),
     }
 }
 
@@ -145,9 +115,6 @@ pub fn search_score_base(mode: SearchMode) -> &'static str {
             "account_default (live 4D: space4 ranking with hybrid backfill; otherwise hybrid)"
         }
         SearchMode::Semantic => "vector_similarity",
-        SearchMode::Graph => "graph_mode (hybrid seeds + available knowledge_graph_ppr)",
-        SearchMode::Auto => "auto_routed_semantic_or_graph_mode",
-        SearchMode::Fusion => "reciprocal_rank_fusion_semantic_and_graph_ppr",
         SearchMode::Space4 => "space4 (label bridge + era-proximal seeds + spatial PPR)",
     }
 }
@@ -210,33 +177,20 @@ pub fn memory_item(
     item
 }
 
-/// SMRP §4.3 status 段（轻量，仅 O(1) 字段）。
+/// SMRP §4.3 status 段（轻量，仅 O(1) 字段）。未命名时只有 `system`，不带名字。
 pub fn status(engine: &Engine) -> serde_json::Value {
-    let identity = engine.space().identity_info();
-    let id_json = match &identity {
-        Some(info) => serde_json::json!({"name": info.system_name, "system": "Epicode"}),
-        None => serde_json::json!({"system": "Epicode", "identity_required": true}),
+    let id_json = match engine.identity_name() {
+        Some(name) => serde_json::json!({"name": name, "system": "Epicode"}),
+        None => serde_json::json!({"system": "Epicode"}),
     };
-    let tc = engine.space().tetra_count();
-    let energy = engine.scheduler().api_stats().energy;
-    let mut status = serde_json::json!({
+    serde_json::json!({
         "identity": id_json,
-        "space": {"memories": tc, "energy": (energy * 100.0).round() / 100.0}
-    });
-    // Spike S2: card meta only when EPICODE_MEMCARD=1
-    if crate::engine::memcard::memcard_enabled() {
-        status["memcards"] = serde_json::json!({
-            "count": engine.memcards.count(),
-            "cards": engine.memcards.meta_all(),
-        });
-    }
-    status
+        "space": {"memories": engine.space().tetra_count()}
+    })
 }
 
 /// SMRP schema 版本 — 信封与协议卡统一引用, 升级只改一处(协议进化锚点)
 pub const SMRP_SCHEMA_VERSION: &str = "1.0";
-/// L0 能力声明级(协议卡用): active-inference drive 层版本
-pub const L0_CAPABILITY_LEVEL: &str = "1";
 
 /// SMRP §4 成功信封。
 pub fn envelope_ok(engine: &Engine, tool: &str, data: serde_json::Value) -> serde_json::Value {
@@ -261,7 +215,7 @@ pub fn envelope_ok_plain(tool: &str, data: serde_json::Value) -> serde_json::Val
     serde_json::json!({
         "protocol": {"schema_version": SMRP_SCHEMA_VERSION, "tool": tool, "ok": true, "error": null},
         "data": data,
-        "status": {"identity": {"system": "Epicode"}, "space": {"memories": 0, "energy": 0}},
+        "status": {"identity": {"system": "Epicode"}, "space": {"memories": 0}},
     })
 }
 
@@ -269,7 +223,7 @@ pub fn envelope_err_plain(tool: &str, code: i64, msg: &str) -> serde_json::Value
     serde_json::json!({
         "protocol": {"schema_version": SMRP_SCHEMA_VERSION, "tool": tool, "ok": false, "error": {"code": code, "message": msg}},
         "data": serde_json::Value::Null,
-        "status": {"identity": {"system": "Epicode"}, "space": {"memories": 0, "energy": 0}},
+        "status": {"identity": {"system": "Epicode"}, "space": {"memories": 0}},
     })
 }
 
@@ -334,10 +288,6 @@ pub fn recall_data(
     depth: usize,
 ) -> serde_json::Value {
     let sections = result["results"].as_object().cloned().unwrap_or_default();
-    let emotion = result
-        .get("emotion")
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
     let seed_count = result["seed_count"].as_u64().unwrap_or(0);
     let associated_count = result["associated_count"].as_u64().unwrap_or(0);
     let total_fragments = result["total_fragments"].as_u64().unwrap_or(0);
@@ -400,7 +350,6 @@ pub fn recall_data(
         "tiers": {"primary": primary, "contextual": contextual, "experiential": experiential, "hub": hub},
         "sections": sections,
         "seed_count": seed_count, "associated_count": associated_count, "total_fragments": total_fragments,
-        "emotion": emotion,
         "clusters_touched": clusters_touched.iter().map(|cid| serde_json::json!({"cluster_id": cid})).collect::<Vec<_>>(),
     })
 }
@@ -411,12 +360,6 @@ pub const SLIM_MAX_CONTENT_CHARS: usize = 280;
 /// Map provenance sources → Slim `why` enum.
 pub fn why_from_sources(sources: &[String]) -> &'static str {
     let joined: Vec<&str> = sources.iter().map(|s| s.as_str()).collect();
-    if joined.contains(&"skill") {
-        return "skill";
-    }
-    if joined.iter().any(|s| *s == "profile" || *s == "memcard") {
-        return "profile";
-    }
     if joined
         .iter()
         .any(|s| matches!(*s, "kg" | "kg-ppr" | "graph"))
@@ -662,8 +605,7 @@ pub fn estimate_payload_size(data: &serde_json::Value) -> (usize, usize) {
 mod tests {
     use super::{
         estimate_payload_size, paginate_search_results, search_score_base, search_sources,
-        tier_recall, tier_search, tier_search_for_mode, to_slim_envelope, why_from_sources,
-        SLIM_MAX_CONTENT_CHARS,
+        tier_recall, tier_search, to_slim_envelope, why_from_sources, SLIM_MAX_CONTENT_CHARS,
     };
     use crate::engine::search_engine::SearchMode;
 
@@ -672,29 +614,6 @@ mod tests {
         assert_eq!(tier_search(0.3, &[]), "primary");
         assert_eq!(tier_search(0.299, &[]), "contextual");
         assert_eq!(tier_search(0.99, &["drive".to_string()]), "experiential");
-    }
-
-    #[test]
-    fn fusion_search_tiers_use_provenance_instead_of_incomparable_rrf_scores() {
-        let direct = vec!["vector".to_string(), "kg-ppr".to_string()];
-        let associated = vec!["kg-ppr".to_string()];
-        assert_eq!(
-            tier_search_for_mode(0.03, &[], SearchMode::Fusion, Some(&direct)),
-            "primary"
-        );
-        assert_eq!(
-            tier_search_for_mode(0.03, &[], SearchMode::Fusion, Some(&associated)),
-            "contextual"
-        );
-        assert_eq!(
-            tier_search_for_mode(
-                0.03,
-                &["drive".to_string()],
-                SearchMode::Fusion,
-                Some(&associated),
-            ),
-            "experiential"
-        );
     }
 
     #[test]
@@ -724,10 +643,8 @@ mod tests {
     fn search_sources_report_the_actual_search_provenance() {
         let hybrid = SearchMode::Hybrid;
         let semantic = SearchMode::Semantic;
-        let graph = SearchMode::Graph;
+        let space4 = SearchMode::Space4;
         let exact = SearchMode::Exact;
-        let auto = SearchMode::Auto;
-        let fusion = SearchMode::Fusion;
         let sources = |mode, values: &[&str]| {
             let values = values
                 .iter()
@@ -738,10 +655,11 @@ mod tests {
 
         assert_eq!(search_sources(hybrid, None), vec!["hybrid"]);
         assert_eq!(search_sources(semantic, None), vec!["vector"]);
-        assert_eq!(sources(graph, &["hybrid", "kg-ppr"]), vec!["hybrid", "kg"]);
-        assert_eq!(sources(auto, &["vector"]), vec!["vector"]);
+        assert_eq!(search_sources(space4, None), vec!["space4"]);
+        // hybrid and exact name their one pipeline; every other mode reports
+        // what actually matched, canonicalized and deduplicated
         assert_eq!(
-            sources(fusion, &["vector", "hybrid", "kg-ppr"]),
+            sources(space4, &["vector", "hybrid", "kg-ppr"]),
             vec!["vector", "hybrid", "kg"]
         );
         assert_eq!(sources(exact, &["bm25", "alias", "label"]), vec!["bm25"]);
@@ -750,18 +668,6 @@ mod tests {
             "bm25_exact (no vector, no rerank)"
         );
         assert_eq!(search_score_base(semantic), "vector_similarity");
-        assert_eq!(
-            search_score_base(graph),
-            "graph_mode (hybrid seeds + available knowledge_graph_ppr)"
-        );
-        assert_eq!(
-            search_score_base(auto),
-            "auto_routed_semantic_or_graph_mode"
-        );
-        assert_eq!(
-            search_score_base(fusion),
-            "reciprocal_rank_fusion_semantic_and_graph_ppr"
-        );
         assert_eq!(
             search_score_base(hybrid),
             "hybrid_vector_similarity + bm25 + intent_rerank"
@@ -773,7 +679,6 @@ mod tests {
         assert_eq!(why_from_sources(&["bm25".into()]), "lexical");
         assert_eq!(why_from_sources(&["vector".into()]), "semantic");
         assert_eq!(why_from_sources(&["kg".into()]), "graph");
-        assert_eq!(why_from_sources(&["skill".into()]), "skill");
     }
 
     #[test]

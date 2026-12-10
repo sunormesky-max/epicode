@@ -24,7 +24,7 @@ To get a fast, useful answer:
 
 Use the issue template and fill in:
 
-- Epicode version (`cat version.txt` or `epicode --version`)
+- Epicode version (`cat version.txt`, or the `version` field returned by `GET /health`)
 - Environment (OS, Rust version, Node version, deployment method)
 - Minimal reproduction steps
 - Expected and actual behavior
@@ -32,7 +32,7 @@ Use the issue template and fill in:
 
 ## Contributing
 
-Want to contribute code, docs, or skills? Read the [Contributing Guide](CONTRIBUTING.md). We also have a [`good first issue`](https://github.com/sunormesky-max/epicode/labels/good%20first%20issue) label for newcomer-friendly tasks.
+Want to contribute code or docs? Read the [Contributing Guide](CONTRIBUTING.md). We also have a [`good first issue`](https://github.com/sunormesky-max/epicode/labels/good%20first%20issue) label for newcomer-friendly tasks.
 
 ## Security reports
 

@@ -1,4 +1,4 @@
-//! 管理端 HTTP handlers：用户管理、邀请码、备份、reindex、skill 审核、
+//! 管理端 HTTP handlers：用户管理、邀请码、备份、reindex、
 //! admin panel / swagger / openapi / smrp-spec 静态入口。
 //!
 //! 注意：本模块位于 `src/bin/cloud/admin.rs`，相对 `backend/` 根还需要向上
@@ -62,9 +62,8 @@ pub async fn admin_users_list(
         .into_iter()
         .map(|u| {
             let identity = st.user_mgr.get_engine(&u.user_id).ok().and_then(|e| {
-                e.space.identity_info().map(|info| serde_json::json!({
-                "name": info.system_name, "mission": info.mission, "confirmed": info.confirmed,
-            }))
+                e.identity_name()
+                    .map(|name| serde_json::json!({"name": name}))
             });
             serde_json::json!({
                 "user_id": u.user_id,
@@ -119,18 +118,12 @@ pub async fn admin_user_detail(
         }
     };
     let identity = st.user_mgr.get_engine(&user_id).ok().and_then(|e| {
-        e.space.identity_info().map(|info| {
-            serde_json::json!({
-                "name": info.system_name, "mission": info.mission, "author": info.author,
-                "confirmed": info.confirmed,
-                "personality": info.extra.get("personality").unwrap_or(&String::new()),
-                "language": info.extra.get("language").unwrap_or(&String::new()),
-            })
-        })
+        e.identity_name()
+            .map(|name| serde_json::json!({"name": name}))
     });
     let stats = st.user_mgr.get_engine(&user_id).ok().map(|e| {
         let s = e.scheduler.api_stats();
-        serde_json::json!({"energy": s.energy, "clusters": s.clusters, "tetra_count": s.tetra_count})
+        serde_json::json!({"clusters": s.clusters, "tetra_count": s.tetra_count})
     });
     let engine = first_engine(&st);
     let body = serde_json::json!({
@@ -537,47 +530,6 @@ pub async fn admin_list_user_backups(
     }
 }
 
-pub async fn admin_purge_pub_skills(
-    State(st): State<CloudState>,
-    headers: axum::http::HeaderMap,
-) -> (StatusCode, Json<serde_json::Value>) {
-    let admin_key = st.admin_key.clone();
-    let key = headers
-        .get("X-Admin-Key")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if !epicode::engine::crypto::constant_time_eq(key, &admin_key) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({"error": "forbidden"})),
-        );
-    }
-    let before = st.pub_skills.list_public().len();
-    let removed = st.pub_skills.purge_non_system();
-    let after = st.pub_skills.list_public().len();
-    tracing::info!(
-        "[Admin] purged {} non-system pub skills (before={}, after={})",
-        removed,
-        before,
-        after
-    );
-    let engine = first_engine(&st);
-    let body = serde_json::json!({
-        "removed": removed, "before": before, "after": after
-    });
-    match engine {
-        Some(e) => (
-            StatusCode::OK,
-            Json(epicode::engine::smrp::envelope_ok(
-                &e,
-                "admin_purge_pub_skills",
-                body,
-            )),
-        ),
-        None => (StatusCode::OK, Json(body)),
-    }
-}
-
 pub async fn admin_reindex(
     State(st): State<CloudState>,
     headers: axum::http::HeaderMap,
@@ -669,85 +621,6 @@ pub async fn admin_scavenge(
     }
 }
 
-// ============================================================
-// Admin: Skill 审核闸门
-// ============================================================
-
-pub async fn admin_pending_skills(
-    State(st): State<CloudState>,
-    headers: axum::http::HeaderMap,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Err(resp) = require_admin(&st.admin_key, &headers) {
-        return resp;
-    }
-    let pending = st.pub_skills.review_pending();
-    let count = pending.len();
-    let data: Vec<serde_json::Value> = pending
-        .iter()
-        .map(|s| {
-            serde_json::json!({
-                "id": s.id, "name": s.name, "owner": s.owner,
-                "created_at": s.created_at, "category": s.category,
-                "preview": s.skill_md.chars().take(200).collect::<String>(),
-            })
-        })
-        .collect();
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "success": true, "pending_count": count, "skills": data,
-        })),
-    )
-}
-
-pub async fn admin_approve_skill(
-    State(st): State<CloudState>,
-    headers: axum::http::HeaderMap,
-    Path(id): Path<u64>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Err(resp) = require_admin(&st.admin_key, &headers) {
-        return resp;
-    }
-    match st.pub_skills.approve_skill(id) {
-        Ok(skill) => (
-            StatusCode::OK,
-            Json(serde_json::json!({
-                "success": true, "action": "approved", "skill_id": id, "name": skill.name,
-            })),
-        ),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "success": false, "error": e,
-            })),
-        ),
-    }
-}
-
-pub async fn admin_reject_skill(
-    State(st): State<CloudState>,
-    headers: axum::http::HeaderMap,
-    Path(id): Path<u64>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Err(resp) = require_admin(&st.admin_key, &headers) {
-        return resp;
-    }
-    match st.pub_skills.reject_skill(id, "rejected by admin") {
-        Ok(skill) => (
-            StatusCode::OK,
-            Json(serde_json::json!({
-                "success": true, "action": "rejected", "skill_id": id, "name": skill.name,
-            })),
-        ),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "success": false, "error": e,
-            })),
-        ),
-    }
-}
-
 // ---------- 静态入口 ----------
 
 pub async fn admin_panel() -> axum::response::Html<String> {
@@ -795,23 +668,17 @@ pub async fn openapi_spec(
 
 /// SMRP 协议规范（公开，无需认证）—— 官网发布入口，返回 RFC/W3C 风格的 HTML 规范。
 pub async fn smrp_spec() -> axum::response::Response {
-    // 协议进化(2026-09-28): Accept: text/html 返回人类可读规范页,
-    // 其余(application/json/缺省)返回机器可读协议卡 — 版本/能力/传输正交声明
-    // 消费方(AI代理)可程序化发现协议版本与能力级, 无需解析HTML
+    // 协议进化(2026-09-28): 返回机器可读协议卡 — 版本/能力/传输正交声明
+    // 消费方(AI代理)可程序化发现协议版本与能力级, 无需解析HTML; 人类可读的
+    // 规范页在 /v1/smrp/spec.html
     let card = serde_json::json!({
         "protocol": {
             "name": "SMRP",
             "title": "Structured Memory Response Protocol",
             "schema_version": epicode::engine::smrp::SMRP_SCHEMA_VERSION,
-            "transports": ["REST", "MCP", "SSE"],
+            "transports": ["REST", "MCP"],
             "orthogonal_to_transport": true,
-            "spec_html": "/v1/smrp?format=html"
-        },
-        "l0": {
-            "name": "L0 Active Inference",
-            "capability_level": epicode::engine::smrp::L0_CAPABILITY_LEVEL,
-            "surfaces": ["drive_signals", "drive_channel_api", "personality_export"],
-            "endpoints": ["/v1/drive/inbox", "/v1/drive/policy", "/v1/drive/evolution", "/v1/personality/export"]
+            "spec_html": "/v1/smrp/spec.html"
         },
         "envelope": {
             "fields": ["protocol", "data", "status"],
@@ -831,189 +698,6 @@ pub async fn smrp_spec_html() -> (axum::http::StatusCode, axum::http::HeaderMap,
         headers,
         include_str!("../../../docs/smrp-spec.html"),
     )
-}
-
-/// POST /admin/skills/optimize-descriptions — S2描述医生: 数据驱动LLM改写触发描述。
-/// 候选优先级: 高曝光零取用(描述没把对的人叫住)>缺描述>其余; 只动非系统技能(系统描述以seed为准)。
-/// 方法论: 描述=触发条件("何时用"), 曝光→取用转化率是描述质量的实证指标(agentskills.io共识)。
-#[derive(Deserialize)]
-pub struct OptimizeDescriptionsRequest {
-    pub user_id: String,
-    #[serde(default)]
-    pub limit: Option<usize>,
-}
-
-pub async fn admin_optimize_descriptions(
-    State(st): State<CloudState>,
-    headers: axum::http::HeaderMap,
-    Json(req): Json<OptimizeDescriptionsRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Err(resp) = require_admin(&st.admin_key, &headers) {
-        return resp;
-    }
-    if let Err(e) = validate_user_id(&req.user_id) {
-        return error_response(StatusCode::BAD_REQUEST, &e);
-    }
-    let engine = match st.user_mgr.get_engine(&req.user_id) {
-        Ok(e) => e,
-        Err(e) => return error_response(StatusCode::NOT_FOUND, &e),
-    };
-    let limit = req.limit.unwrap_or(8).clamp(1, 16);
-    let result =
-        tokio::task::spawn_blocking(move || optimize_descriptions_impl(&engine, limit)).await;
-    match result {
-        Ok(Ok(report)) => (
-            StatusCode::OK,
-            Json(serde_json::json!({"success": true, "report": report})),
-        ),
-        Ok(Err(e)) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"success": false, "error": e})),
-        ),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"success": false, "error": format!("{}", e)})),
-        ),
-    }
-}
-
-fn optimize_descriptions_impl(
-    engine: &epicode::engine::Engine,
-    limit: usize,
-) -> Result<serde_json::Value, String> {
-    // 候选: 非系统, 按(曝光>0且取用==0, 曝光降序)>(缺描述)>(其余) 排序
-    let mut cands: Vec<epicode::engine::skills::Skill> = engine
-        .skills
-        .list(None)
-        .into_iter()
-        .filter(|s| !s.is_system)
-        .collect();
-    tracing::info!("[SkillDoctor] candidates: {}", cands.len());
-    cands.sort_by(|a, b| {
-        let sa = (
-            a.surface_impressions > 0 && a.usage_count == 0,
-            a.surface_impressions,
-        );
-        let sb = (
-            b.surface_impressions > 0 && b.usage_count == 0,
-            b.surface_impressions,
-        );
-        sb.cmp(&sa)
-    });
-    cands.truncate(limit);
-
-    let api_key = std::env::var("LLM_API_KEY").unwrap_or_default();
-    if api_key.is_empty() {
-        return Err("LLM_API_KEY not set".into());
-    }
-    let model = std::env::var("LLM_MODEL").unwrap_or_else(|_| "MiniMax-M3".to_string());
-    let base =
-        std::env::var("LLM_API_BASE").unwrap_or_else(|_| "https://api.minimaxi.com".to_string());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(std::time::Duration::from_secs(30)))
-        .timeout_per_read(Some(std::time::Duration::from_secs(30)))
-        .timeout_per_write(Some(std::time::Duration::from_secs(5)))
-        .build()
-        .into();
-
-    let mut report = Vec::new();
-    for s in cands {
-        let md_head: String = s.skill_md.chars().take(300).collect();
-        let prompt = format!(
-            "技能名: {}\n技能内容开头: {}\n旧描述: {}\n\n为这个技能写一句触发描述, 以\"何时用:\"开头, 说明什么场景下该用它(写触发条件, 不写它是什么), 60-100字, 不要markdown。只返回描述文本。",
-            s.name, md_head, s.description.as_deref().unwrap_or("(无)")
-        );
-        let resp = agent.post(&format!("{}/v1/chat/completions", base))
-            .header("Authorization", &format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .send_json(serde_json::json!({
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": "你是技能触发描述优化器。描述决定智能体何时自动调用技能 — 写触发场景, 精确、具体、无废话。"},
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.3, "max_tokens": 2048,
-                "response_format": {"type": "json_object"}
-            }));
-        let new_desc = match resp {
-            Ok(mut r) => {
-                let body: serde_json::Value =
-                    r.body_mut().read_json().map_err(|e| e.to_string())?;
-                let content = body["choices"][0]["message"]["content"]
-                    .as_str()
-                    .unwrap_or("");
-                let cleaned = match content.find("</think>") {
-                    Some(p) => &content[p + 8..],
-                    None => content,
-                };
-                let cleaned = cleaned
-                    .trim()
-                    .trim_start_matches("```json")
-                    .trim_end_matches("```")
-                    .trim();
-                let extracted = match (cleaned.find('{'), cleaned.rfind('}')) {
-                    (Some(a), Some(b)) if b > a => {
-                        serde_json::from_str::<serde_json::Value>(&cleaned[a..=b])
-                            .ok()
-                            .and_then(|v| {
-                                v.get("description")
-                                    .and_then(|d| d.as_str())
-                                    .map(|s| s.to_string())
-                            })
-                            .unwrap_or_else(|| cleaned.to_string())
-                    }
-                    _ => cleaned.to_string(),
-                };
-                let mut d = extracted.trim().trim_matches('"').to_string();
-                if d.chars().count() > 140 {
-                    d = d.chars().take(140).collect();
-                }
-                d
-            }
-            Err(e) => {
-                report.push(
-                    serde_json::json!({"id": s.id, "name": s.name, "error": format!("{}", e)}),
-                );
-                continue;
-            }
-        };
-        if new_desc.chars().count() < 10 {
-            report.push(serde_json::json!({"id": s.id, "name": s.name, "skipped": "llm_output_too_short", "raw_len": new_desc.chars().count()}));
-            continue;
-        }
-        let old = s.description.clone().unwrap_or_default();
-        engine.skills.set_description(s.id, new_desc.clone())?;
-        report.push(serde_json::json!({
-            "id": s.id, "name": s.name, "impressions": s.surface_impressions, "usage": s.usage_count,
-            "old": old, "new": new_desc,
-        }));
-    }
-    Ok(serde_json::json!({"optimized": report.len(), "details": report}))
-}
-
-/// POST /admin/skills/resync-system — α0.5fix: 把编译内嵌的系统技能新内容强制同步到 SkillEngine
-/// (EPICODE_SKIP_SKILL_SYNC=1 启动路径跳过更新后, 用此端点按需推送; playbook 序修正用)
-pub async fn admin_resync_system_skills(
-    State(st): State<CloudState>,
-    headers: axum::http::HeaderMap,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Err(resp) = require_admin(&st.admin_key, &headers) {
-        return resp;
-    }
-    let result = tokio::task::spawn_blocking(move || {
-        epicode::engine::system_skills::force_sync_system_skills(&st.pub_skills);
-    })
-    .await;
-    match result {
-        Ok(_) => (
-            StatusCode::OK,
-            Json(serde_json::json!({"success": true, "message": "system skills force-synced"})),
-        ),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({"success": false, "error": format!("{}", e)})),
-        ),
-    }
 }
 
 pub async fn admin_purge_memory(

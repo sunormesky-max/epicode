@@ -33,8 +33,8 @@ const search = await api("/search", {
 });
 console.log("search:", search);
 
-const answer = await api("/ask", {
-  question: "What memory did the Node example store?",
+const recall = await api("/recall", {
+  query: "What memory did the Node example store?",
   depth: 2,
 });
-console.log("ask:", answer);
+console.log("recall:", recall);

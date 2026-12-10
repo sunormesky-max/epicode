@@ -164,20 +164,21 @@ fn family_calls_resolve_to_the_flat_tools() {
             .unwrap()
             .is_none()
     );
-    // action_control brings its own `op` — the selector must not shadow it
+    // only `operation` is stripped: a tool's own params pass through verbatim
     let (legacy, rest) = McpHandler::resolve_family_call(
-        "action",
-        &serde_json::json!({ "operation": "control", "action_id": 1, "op": "pause" }),
+        "space",
+        &serde_json::json!({ "operation": "relations", "id": 1, "inline_content": true }),
     )
     .unwrap()
     .unwrap();
-    assert_eq!(legacy, "action_control");
-    assert_eq!(rest, serde_json::json!({ "action_id": 1, "op": "pause" }));
+    assert_eq!(legacy, "knowledge_relations");
+    assert_eq!(rest, serde_json::json!({ "id": 1, "inline_content": true }));
     let err = McpHandler::resolve_family_call("memory", &serde_json::json!({ "query": "x" }))
         .unwrap_err();
     assert!(err.contains("`operation` is required"), "{err}");
-    let err = McpHandler::resolve_family_call("task", &serde_json::json!({ "operation": "nope" }))
-        .unwrap_err();
+    let err =
+        McpHandler::resolve_family_call("memory", &serde_json::json!({ "operation": "nope" }))
+            .unwrap_err();
     assert!(err.contains("unknown operation `nope`"), "{err}");
 }
 

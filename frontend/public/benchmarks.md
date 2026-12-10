@@ -3,7 +3,7 @@
 > Mirror of https://epicode.cn/#/benchmarks for fetch-only visitors. All numbers measured 2026-08-19/20 on sandbox space (9754 memories), 2 vCPU / 4GB RAM. Metric: hit@10 loose = answer text appears within top-10 retrieved memories. This is retrieval evidence coverage, NOT LLM-judged answer accuracy — not directly comparable to vendor-published LME scores.
 
 <!-- AUTO:BENCH -->
-## LongMemEval-S oracle, 500 questions (overall, auto-generated 2026-11-11)
+## LongMemEval-S oracle, 500 questions (overall, auto-generated 2026-12-08)
 | mode | score |
 |---|---|
 | hybrid | 56.4% |
@@ -21,7 +21,6 @@
 ## Search latency (P50 ms / avg results)
 - exact: 22.9 / 5.6
 - semantic: 7.5 / 10
-- graph: 32.8 / 10
 - hybrid: 55.1 / 10
 
 ## Knowledge-graph health
@@ -42,7 +41,8 @@
 <!-- /AUTO:BENCH -->
 
 ## Negative results (published deliberately)
-- Rule-based mode router: tested, REJECTED. auto mode scored 55.0% — worse than every fixed mode. auto currently delegates to hybrid.
+- Rule-based mode router: tested, REJECTED. auto mode scored 55.0% — worse than every fixed mode.
 - Preference-type retrieval near zero (see above).
+- v3.0 removed the auto router and graph+PPR as separate search modes; graph diffusion now runs inside the default 4D retrieval. The graph+PPR rows above are the measurements taken before the removal and are kept for the record.
 
 Live latency probe (requires JS): https://epicode.cn/#/benchmarks

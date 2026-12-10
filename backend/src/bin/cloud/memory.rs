@@ -1,20 +1,18 @@
-//! 记忆相关 HTTP handlers：digest / remember / search / recall / ask /
-//! nodes / knowledge / graph / stats / timeline / memories CRUD / docs。
+//! 记忆相关 HTTP handlers：remember / search / recall / nodes / knowledge /
+//! graph / stats / timeline / memories CRUD。
 
 use std::collections::HashMap;
 
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 
-use epicode::engine::digestion::DigestionEngine;
 use epicode::engine::search_engine::SearchFilters;
 use epicode::engine::user_manager::UserInfo;
 
 use super::helpers::{
-    check_primary_executor, error_response, get_engine, strip_html, validate_content,
-    validate_query, AuthedEngine,
+    error_response, get_engine, strip_html, validate_content, validate_query, AuthedEngine,
 };
 use super::state::CloudState;
 
@@ -76,141 +74,6 @@ fn result_ids(data: &serde_json::Value) -> Vec<u64> {
         .unwrap_or_default()
 }
 
-// ---------- digest ----------
-
-#[derive(Deserialize)]
-pub struct DigestRequest {
-    pub content: String,
-    #[serde(default = "default_source")]
-    pub source: String,
-    #[serde(default = "default_chunk_size")]
-    pub chunk_size: usize,
-}
-
-fn default_source() -> String {
-    String::new()
-}
-fn default_chunk_size() -> usize {
-    500
-}
-
-pub async fn digest_content(
-    State(st): State<CloudState>,
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-    Json(req): Json<DigestRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Some(r) = super::helpers::require_perm(
-        &user,
-        epicode::engine::user_manager::Permission::MemoryWrite,
-    ) {
-        return r;
-    }
-    if req.content.trim().is_empty() {
-        return error_response(StatusCode::BAD_REQUEST, "content must not be empty");
-    }
-    if req.content.len() > 30_000_000 {
-        return error_response(StatusCode::BAD_REQUEST, "content exceeds 30MB limit");
-    }
-    let chunk_size = req.chunk_size.clamp(50, 2000);
-
-    let needed = req.content.len() / chunk_size + 1;
-    if needed > 100 {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "digest",
-                400,
-                &format!(
-                    "too many chunks ({}). Max 100 per request. Use larger chunk_size.",
-                    needed
-                ),
-            )),
-        );
-    }
-    if let Err(e) = st.user_mgr.check_memory_limit(&engine.user_id) {
-        let available = st
-            .user_mgr
-            .user_stats(&engine.user_id)
-            .map(|i| i.max_memories - i.memories_used)
-            .unwrap_or(0);
-        return (
-            StatusCode::FORBIDDEN,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "digest",
-                403,
-                &format!(
-                    "not enough memory quota (need ~{}, have {}): {}",
-                    needed, available, e
-                ),
-            )),
-        );
-    }
-
-    let digester = DigestionEngine::new(engine.scheduler.clone(), engine.cognitive.clone());
-    let source = if req.source.is_empty() {
-        "paste".to_string()
-    } else {
-        req.source.clone()
-    };
-    let content = req.content.clone();
-
-    st.active_tasks
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let at = st.active_tasks.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        let r = digester.digest(&content, &source, chunk_size);
-        at.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-        r
-    })
-    .await;
-
-    match result {
-        Ok(Ok(digest)) => {
-            let created = digest.memories_created;
-            for _ in 0..created {
-                st.user_mgr.increment_memory_count(&engine.user_id);
-            }
-            (
-                StatusCode::OK,
-                Json(epicode::engine::smrp::envelope_ok(
-                    &engine,
-                    "digest",
-                    serde_json::json!({
-                        "total_chunks": digest.total_chunks,
-                        "memories_created": created,
-                        "ids": digest.ids,
-                        "labels": digest.labels_map.into_iter().map(|(id, labels)| {
-                            serde_json::json!({"id": id, "labels": labels})
-                        }).collect::<Vec<_>>(),
-                        "skipped": digest.skipped,
-                    }),
-                )),
-            )
-        }
-        Ok(Err(e)) => (
-            StatusCode::BAD_REQUEST,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine, "digest", 400, &e,
-            )),
-        ),
-        Err(e) => {
-            tracing::error!("digest task error: {}", e);
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(epicode::engine::smrp::envelope_err(
-                    &engine,
-                    "digest",
-                    500,
-                    "digestion failed",
-                )),
-            )
-        }
-    }
-}
-
 // ---------- remember ----------
 
 #[derive(Deserialize)]
@@ -221,7 +84,7 @@ pub struct RememberRequest {
     pub timestamp: Option<i64>,
 }
 
-// ═══ L1相2: 批量ingest — 图书馆/语料库管线的第一块砖 ═══
+// ═══ 批量写入 — 一次请求存多条记忆 ═══
 // 64条/批: 一次HTTP往返 + 逐条内部管线(标签携带则零LLM分类) — 对治逐条REST+LLM分类的5-11s/条。
 // 配额语义与remember一致: 整批预检, dedup/失败项回退计数。
 
@@ -483,12 +346,7 @@ pub async fn search(
                 picked.iter().map(|(id, _, _, _)| *id).collect();
             for (id, sim, _mass, p) in &picked {
                 let matched_by = notes.matched_by_map.get(id).map(Vec::as_slice);
-                let tier = epicode::engine::smrp::tier_search_for_mode(
-                    *sim,
-                    &p.labels,
-                    search_mode,
-                    matched_by,
-                );
+                let tier = epicode::engine::smrp::tier_search(*sim, &p.labels);
                 let mut item = epicode::engine::smrp::memory_item(
                     &engine_for_cb,
                     *id,
@@ -600,7 +458,7 @@ fn build_rest_search_filters(req: &SearchRequest) -> Option<SearchFilters> {
     Some(f)
 }
 
-// ---------- recall / ask ----------
+// ---------- recall ----------
 
 #[derive(Deserialize)]
 pub struct RecallRequest {
@@ -657,188 +515,6 @@ pub async fn recall(
         Err(e) => {
             tracing::error!("recall task error: {}", e);
             error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
-        }
-    }
-}
-
-#[derive(Deserialize)]
-pub struct AskRequest {
-    pub question: String,
-    pub depth: Option<usize>,
-}
-
-#[derive(Deserialize)]
-pub struct WanderRequest {
-    pub start_id: Option<u64>,
-    pub query: Option<String>,
-    /// shallow | medium | deep | free
-    pub depth: Option<String>,
-    /// strongest | novel | temporal | contradict | era
-    pub strategy: Option<String>,
-    /// free 档步数(1..=64)
-    pub max_steps: Option<u64>,
-    /// 发散度 0..=1
-    pub temperature: Option<f64>,
-    /// 谱远跳预算 0..=4
-    pub far_jumps: Option<u64>,
-    /// 时代跳预算 0..=4(era 策略默认 2)
-    pub era_jumps: Option<u64>,
-    /// RNG 种子(可复现游走)
-    pub seed: Option<u64>,
-}
-
-/// POST /v1/wander — 自由联想游走(联想链)。与 MCP `memory_wander` 同一引擎,
-/// 返回可解释联想链 A→B→C(每跳带边类型/强度/理由)。前端联想实验室消费此端点。
-pub async fn wander(
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-    Json(req): Json<WanderRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let scheduler = engine.scheduler.clone();
-    let req_start = req.start_id;
-    let req_query = req.query.clone().unwrap_or_default();
-    let req_query_log = req_query.clone();
-    let req_depth = req.depth.clone();
-    let req_strategy = req.strategy.clone();
-    let req_max = req.max_steps.map(|n| n as usize);
-    let req_temperature = req.temperature;
-    let req_far = req.far_jumps.map(|n| (n as usize).min(4));
-    let req_era = req.era_jumps.map(|n| (n as usize).min(4));
-    let req_seed = req.seed;
-
-    let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
-        use epicode::engine::wander::{self as w, DepthPreset, Strategy, WanderParams};
-        let start = match req_start {
-            Some(id) => id,
-            None => {
-                if req_query.trim().is_empty() {
-                    return Err("start_id or query is required".to_string());
-                }
-                validate_query(&req_query)?;
-                match scheduler.api_search(&req_query, 1) {
-                    Ok(mut hits) if !hits.is_empty() => hits.remove(0).0,
-                    _ => return Err("no seed found for query".to_string()),
-                }
-            }
-        };
-        if scheduler.api_get_node(start).is_none() {
-            return Err(format!("memory {start} not found"));
-        }
-        let depth = req_depth
-            .as_deref()
-            .and_then(DepthPreset::parse)
-            .unwrap_or(DepthPreset::Medium);
-        let strategy = req_strategy
-            .as_deref()
-            .and_then(Strategy::parse)
-            .unwrap_or(Strategy::Strongest);
-        let r = w::wander(
-            |id| scheduler.api_get_relations_directed(id),
-            |id| scheduler.api_get_node(id),
-            |from, visited: &[u64]| scheduler.api_spectral_far_jump(from, visited),
-            |from, visited: &[u64]| scheduler.api_era_jump(from, visited),
-            WanderParams {
-                start,
-                depth,
-                strategy,
-                max_steps: req_max,
-                temperature: req_temperature,
-                far_jumps: req_far,
-                era_jumps: req_era,
-                t0_unix: scheduler.api_space_t0(),
-                seed: req_seed,
-            },
-        );
-        Ok(r.to_json(
-            start,
-            &format!("{depth:?}").to_lowercase(),
-            &format!("{strategy:?}").to_lowercase(),
-        ))
-    })
-    .await;
-
-    match result {
-        Ok(Ok(data)) => {
-            // S1 埋点: 联想查询进 recall_log(链上 id 提取)
-            let ids: Vec<u64> = data
-                .get("chain")
-                .and_then(|c| c.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.get("id").and_then(|i| i.as_u64()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let start_id = data.get("start_id").and_then(|i| i.as_u64()).unwrap_or(0);
-            let trimmed = req_query_log.trim();
-            let log_q = if trimmed.is_empty() {
-                format!("wander#{start_id}")
-            } else {
-                trimmed.to_string()
-            };
-            log_rest_recall(&engine, "memory_wander", &log_q, &ids, &[]);
-            (
-                StatusCode::OK,
-                Json(epicode::engine::smrp::envelope_ok(
-                    &engine,
-                    "memory_wander",
-                    data,
-                )),
-            )
-        }
-        Ok(Err(e)) => error_response(StatusCode::BAD_REQUEST, &e),
-        Err(e) => {
-            tracing::error!("wander task error: {}", e);
-            error_response(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
-        }
-    }
-}
-
-pub async fn ask(
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-    Json(req): Json<AskRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    if let Err(e) = validate_query(&req.question) {
-        return error_response(StatusCode::BAD_REQUEST, &e);
-    }
-    let depth = req.depth.unwrap_or(2).min(10);
-    let question = req.question;
-    let engine_for_cb = engine.clone();
-    match tokio::task::spawn_blocking(move || engine.scheduler.api_ask(&question, depth)).await {
-        Ok(Ok(result)) => (
-            StatusCode::OK,
-            Json(epicode::engine::smrp::envelope_ok(
-                &engine_for_cb,
-                "memory_ask",
-                result,
-            )),
-        ),
-        Ok(Err(e)) => {
-            tracing::error!("internal error: {}", e);
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(epicode::engine::smrp::envelope_err(
-                    &engine_for_cb,
-                    "memory_ask",
-                    500,
-                    "internal error",
-                )),
-            )
-        }
-        Err(e) => {
-            tracing::error!("spawn_blocking panicked: {}", e);
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(epicode::engine::smrp::envelope_err(
-                    &engine_for_cb,
-                    "memory_ask",
-                    500,
-                    "internal error",
-                )),
-            )
         }
     }
 }
@@ -1154,161 +830,6 @@ pub async fn graph_analysis(
     }
 }
 
-/// D9: 人格导入 — 从导出包恢复权重+卡片+核心记忆(不覆盖身份)
-pub async fn import_personality(
-    State(st): State<CloudState>,
-    user: axum::extract::Extension<UserInfo>,
-    axum::extract::Json(pkg): axum::extract::Json<serde_json::Value>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Some(r) = super::helpers::require_perm(
-        &user,
-        epicode::engine::user_manager::Permission::PersonaImport,
-    ) {
-        return r;
-    }
-    let engine = match get_engine(&st, &user) {
-        Ok(e) => e,
-        Err(json) => {
-            let warming = json
-                .0
-                .get("error")
-                .and_then(|v| v.as_str())
-                .map(|e| e.contains("WARMING"))
-                .unwrap_or(false)
-                || st.user_mgr.is_loading(&user.user_id);
-            let code = if warming {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            return (code, json);
-        }
-    };
-    // 安全校验: 只接受epicode-personality格式
-    if pkg
-        .get("format")
-        .and_then(|f| f.as_str())
-        .map(|s| !s.starts_with("epicode-personality"))
-        .unwrap_or(true)
-    {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "personality_import",
-                400,
-                "invalid format: expected epicode-personality/1.0",
-            )),
-        );
-    }
-    // 导入的核心记忆与其他写入路径一样计入账户配额(逐条预占,未新建则退还)
-    let uid = engine.user_id.clone();
-    let mut reserve = || st.user_mgr.check_and_increment_memory(&uid);
-    let mut release = || st.user_mgr.decrement_memory_count(&uid, 1);
-    match engine
-        .scheduler
-        .api_import_personality_with_quota(&pkg, &mut reserve, &mut release)
-    {
-        Ok(result) => (
-            StatusCode::OK,
-            Json(epicode::engine::smrp::envelope_ok(
-                &engine,
-                "personality_import",
-                result,
-            )),
-        ),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "personality_import",
-                500,
-                &e,
-            )),
-        ),
-    }
-}
-
-/// D7.2: 知识卡片列表
-pub async fn knowledge_cards(
-    State(st): State<CloudState>,
-    user: axum::extract::Extension<UserInfo>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let engine = match get_engine(&st, &user) {
-        Ok(e) => e,
-        Err(json) => {
-            let warming = json
-                .0
-                .get("error")
-                .and_then(|v| v.as_str())
-                .map(|e| e.contains("WARMING"))
-                .unwrap_or(false)
-                || st.user_mgr.is_loading(&user.user_id);
-            let code = if warming {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            return (code, json);
-        }
-    };
-    let cards = engine.scheduler.list_knowledge_cards();
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "knowledge_cards",
-            cards,
-        )),
-    )
-}
-
-/// D9: 人格导出 — 身份+权重+知识卡片+核心记忆的可移植包
-pub async fn export_personality(
-    State(st): State<CloudState>,
-    user: axum::extract::Extension<UserInfo>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let engine = match get_engine(&st, &user) {
-        Ok(e) => e,
-        Err(json) => {
-            let warming = json
-                .0
-                .get("error")
-                .and_then(|v| v.as_str())
-                .map(|e| e.contains("WARMING"))
-                .unwrap_or(false)
-                || st.user_mgr.is_loading(&user.user_id);
-            let code = if warming {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            return (code, json);
-        }
-    };
-    match engine.scheduler.api_export_personality() {
-        Ok(pkg) => (
-            StatusCode::OK,
-            Json(epicode::engine::smrp::envelope_ok(
-                &engine,
-                "personality_export",
-                pkg,
-            )),
-        ),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "personality_export",
-                500,
-                &e,
-            )),
-        ),
-    }
-}
-
 pub async fn graph_export(
     State(st): State<CloudState>,
     user: axum::extract::Extension<UserInfo>,
@@ -1468,21 +989,15 @@ pub async fn user_stats(
         "memories_used": mem_count,
         "max_memories": max_mem,
         "tetra_count": own_tetra_count,
-        "energy": s.energy,
         "clusters": s.clusters,
         "is_main_account": is_main,
         "has_sub_accounts": has_subs,
         "parent_user": info.as_ref().and_then(|i| i.parent.clone()).unwrap_or_default(),
         "invite_code": if is_main { st.user_mgr.current_invite_code() } else { String::new() },
-        "identity": match engine.space.identity_info() {
-            Some(info) => serde_json::json!({"name": info.system_name, "mission": info.mission, "confirmed": info.confirmed}),
-            None => serde_json::Value::Null,
-        },
+        "identity": engine.identity_name().map(|name| serde_json::json!({"name": name})),
         "api_calls": api_calls,
         "api_calls_daily": api_calls_daily,
         "time_context": time_ctx,
-        // 稳态观测: 自适应阈值当前值(跨重启持久化)与默认/边界
-        "adaptive_params": engine.scheduler.adaptive_params_snapshot(),
     });
     (
         StatusCode::OK,
@@ -1838,244 +1353,6 @@ pub async fn batch_delete_memories(
     }
 }
 
-// ---------- docs ----------
-
-#[derive(Deserialize)]
-pub struct ImportDocRequest {
-    pub name: String,
-    pub content: String,
-}
-
-pub async fn import_doc(
-    State(st): State<CloudState>,
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-    Json(body): Json<ImportDocRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Some(r) = super::helpers::require_perm(
-        &user,
-        epicode::engine::user_manager::Permission::MemoryWrite,
-    ) {
-        return r;
-    }
-    if body.name.trim().is_empty() || body.content.trim().is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "doc_import",
-                400,
-                "name and content required",
-            )),
-        );
-    }
-    if let Err(e) = st.user_mgr.check_and_increment_memory(&engine.user_id) {
-        // 配额（kimi #5）
-        return (
-            StatusCode::FORBIDDEN,
-            Json(epicode::engine::smrp::envelope_err(
-                &engine,
-                "doc_import",
-                403,
-                &e,
-            )),
-        );
-    }
-
-    let clean_content = strip_html(&body.content); // 去 HTML 标签（非 XSS 转义，React 前端默认转义文本）
-    let doc_label = format!("doc.{}", body.name);
-    let labels = vec!["documentation".to_string(), doc_label];
-    let chars = clean_content.len();
-    let scheduler = engine.scheduler.clone();
-    let result =
-        tokio::task::spawn_blocking(move || scheduler.api_create_memory(&clean_content, labels))
-            .await;
-    match result {
-        Ok(Ok((id, is_new))) => {
-            if !is_new {
-                st.user_mgr.decrement_memory_count(&engine.user_id, 1);
-            } // dedup 回滚配额（kimi #3）
-            tracing::info!(
-                "[DocImport] '{}' — {} chars, id={}, new={}",
-                body.name,
-                chars,
-                id,
-                is_new
-            );
-            (
-                StatusCode::OK,
-                Json(epicode::engine::smrp::envelope_ok(
-                    &engine,
-                    "doc_import",
-                    serde_json::json!({
-                        "document": body.name,
-                        "id": id,
-                        "chars": chars,
-                        "new": is_new,
-                    }),
-                )),
-            )
-        }
-        Ok(Err(e)) => {
-            tracing::error!("doc_import error: {}", e);
-            st.user_mgr.decrement_memory_count(&engine.user_id, 1); // 失败回滚预占配额
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(epicode::engine::smrp::envelope_err(
-                    &engine,
-                    "doc_import",
-                    500,
-                    "internal error",
-                )),
-            )
-        }
-        Err(e) => {
-            tracing::error!("doc_import spawn_blocking error: {}", e);
-            st.user_mgr.decrement_memory_count(&engine.user_id, 1); // 失败回滚预占配额
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(epicode::engine::smrp::envelope_err(
-                    &engine,
-                    "doc_import",
-                    500,
-                    "internal error",
-                )),
-            )
-        }
-    }
-}
-
-pub async fn list_docs(
-    State(st): State<CloudState>,
-    user: axum::extract::Extension<UserInfo>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let engine = match get_engine(&st, &user) {
-        Ok(e) => e,
-        Err(json) => return (StatusCode::INTERNAL_SERVER_ERROR, json),
-    };
-    let docs_mem = engine
-        .scheduler
-        .gateway_handle()
-        .list_by_labels(&["documentation"], 500);
-    let docs: Vec<serde_json::Value> = docs_mem
-        .iter()
-        .filter_map(|(id, payload)| {
-            let doc_name = payload.labels.iter().find_map(|l| l.strip_prefix("doc."))?;
-            Some(serde_json::json!({
-                "id": id,
-                "name": doc_name,
-                "chars": payload.content.len(),
-                "preview": payload.content.chars().take(100).collect::<String>(),
-            }))
-        })
-        .collect();
-
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "doc_list",
-            serde_json::json!({
-                "documents": docs.len(),
-                "docs": docs,
-            }),
-        )),
-    )
-}
-
-// ═══════════════════════════════════════════════════════════
-// L0 Active Inference: Drive Channel — Memory drives agents
-// ═══════════════════════════════════════════════════════════
-
-/// GET /v1/drive/inbox — Poll the personality's drive signals.
-///
-/// Returns pending drive signals (will-expressions) from the cognitive engine.
-/// Agents (the "hands") call this to check if the personality wants them to do something.
-/// Signals are marked as "delivered" when polled.
-pub async fn drive_inbox(
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let polled = engine.scheduler().current_drive_inbox(50);
-    let stats = engine.scheduler().drive_queue().stats();
-    let e2e_public_key = engine.scheduler().e2e_pubkey();
-    let signals: Vec<serde_json::Value> = polled
-        .iter()
-        .map(|signal| signal.inbox_value_with_e2e(e2e_public_key.as_deref()))
-        .collect();
-    let empty_reason = epicode::engine::drive::inbox_empty_reason(signals.len(), &stats);
-    let result = serde_json::json!({
-        "signals": signals,
-        "stats": stats,
-        "empty_reason": empty_reason,
-    });
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "drive_inbox",
-            result,
-        )),
-    )
-}
-
-#[derive(Deserialize)]
-pub struct IngestedRequest {
-    pub ids: Vec<u64>,
-}
-
-pub async fn drive_ingested(
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-    Json(body): Json<IngestedRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Some(r) = super::helpers::require_perm(
-        &user,
-        epicode::engine::user_manager::Permission::MemoryWrite,
-    ) {
-        return r;
-    }
-    engine.scheduler.drive_queue().record_ingested(&body.ids);
-    engine.scheduler.save_drive_queue();
-    let stored = engine.scheduler.drive_queue().ingested_ids();
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "drive_ingested",
-            serde_json::json!({
-                "recorded": body.ids.len(),
-                "ingested_count": stored.len(),
-            }),
-        )),
-    )
-}
-
-pub async fn drive_policy(
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let q = engine.scheduler.drive_queue();
-    let stats = q.stats();
-    let (bins, suppressed) = q.policy_stats();
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "drive_policy",
-            serde_json::json!({
-                "policy_version": q.policy_version(),
-                "bins": bins,
-                "suppressed": suppressed,
-                "stats": stats,
-            }),
-        )),
-    )
-}
-
 /// GET /v1/scheduler/layers — 中央调度器分层运行观测(每层运行/推迟/耗时 + horizon)
 pub async fn scheduler_layers(
     user: axum::extract::Extension<UserInfo>,
@@ -2212,10 +1489,9 @@ pub async fn bulk_quarantine(
                 token,
                 pending.risk_level
             );
-            let _ = engine.scheduler.api_remember_with_labels(
-                &audit_content,
-                vec!["op_audit".to_string(), "l0-exempt".to_string()],
-            );
+            let _ = engine
+                .scheduler
+                .api_remember_with_labels(&audit_content, vec!["op_audit".to_string()]);
 
             tracing::info!(
                 "[P4-1] bulk_quarantine: {} quarantined, {} already, {} failed (token verified)",
@@ -2357,10 +1633,9 @@ pub async fn bulk_restore(
                 restored.len() + not_quarantined.len(),
                 pending_r.risk_level
             );
-            let _ = engine.scheduler.api_remember_with_labels(
-                &audit_content,
-                vec!["op_audit".to_string(), "l0-exempt".to_string()],
-            );
+            let _ = engine
+                .scheduler
+                .api_remember_with_labels(&audit_content, vec!["op_audit".to_string()]);
 
             tracing::info!(
                 "[P4-1] bulk_restore: {} restored, {} not_quarantined, {} failed (token verified)",
@@ -2396,49 +1671,6 @@ pub async fn bulk_restore(
             )
         }
     }
-}
-
-/// GET /v1/drive/evolution — δ1: 回执→策略演化可观测 (环4数据面)
-/// 返回四驱权重 + reward 历史 + drive 队列执行统计 — δ验收(N ack后参数变化)的数据源
-pub async fn drive_evolution(
-    user: axum::extract::Extension<UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-) -> (StatusCode, Json<serde_json::Value>) {
-    require_memory_read!(user);
-    let weights = {
-        let de = engine.scheduler.drive_engine_lock();
-        de.evolution_snapshot()
-    };
-    let queue = engine.scheduler().drive_queue().stats();
-    let executed = queue.get("executed").and_then(|v| v.as_u64()).unwrap_or(0);
-    let rejected = queue.get("rejected").and_then(|v| v.as_u64()).unwrap_or(0);
-    let dead = queue
-        .get("dead_letter_count")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let ring_rate = if executed + rejected + dead > 0 {
-        ((rejected + dead) as f64 / (executed + rejected + dead) as f64 * 1000.0).round() / 1000.0
-    } else {
-        0.0
-    };
-    let result = serde_json::json!({
-        "drive_engine": weights,
-        "queue": queue,
-        "ring_analysis": {  // 空铃分析: rejected+dead 占比越低意志质量越高
-            "executed": executed,
-            "rejected_or_dead": rejected + dead,
-            "ring_rate": ring_rate,
-            "note": "delta验收: N次ack后 weights/evolution_history 可见变化; 7日 ring_rate 应下降",
-        },
-    });
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "drive_evolution",
-            result,
-        )),
-    )
 }
 
 /// GET /v1/memories/:id — D5/D7 REST get single memory
@@ -2772,7 +2004,7 @@ pub async fn list_contradictions(
     let min_strength = req.min_strength;
     let result = tokio::task::spawn_blocking(move || {
         let space = engine_inner.space();
-        let kg = engine_inner.gateway().knowledge.clone();
+        let kg = engine_inner.scheduler.kg_handle();
         let all_rels = kg.all_relations();
         let mut pairs: Vec<serde_json::Value> = Vec::new();
         let mut seen_pairs: std::collections::HashSet<(u64, u64)> =
@@ -3146,10 +2378,7 @@ pub async fn switch_project(
         *guard = normalized.clone();
     }
     let persist_val = normalized.clone().unwrap_or_default();
-    if let Err(e) = engine
-        .storage
-        .save_drive_kv("current_project", &persist_val)
-    {
+    if let Err(e) = engine.storage.save_kv("current_project", &persist_val) {
         tracing::warn!("[P4-3] persist current_project failed: {}", e);
     }
     tracing::info!("[P4-3] switch_project → {:?}", normalized);
@@ -3542,179 +2771,6 @@ pub async fn audit_rules(
         }
     }
 }
-
-/// POST /v1/drive/ack — Acknowledge a drive signal with feedback.
-///
-/// After an agent receives and processes a drive signal, it reports back:
-/// - Did it execute the drive?
-/// - What was the outcome?
-/// - Any reflection on the drive quality?
-///
-/// This feedback flows into the personality's learn_history, closing the evolution loop.
-#[derive(Deserialize)]
-pub struct DriveAckRequest {
-    pub drive_id: u64,
-    pub executed: bool,
-    pub outcome: String,
-    #[serde(default)]
-    pub reflection: Option<String>,
-}
-
-pub async fn drive_ack(
-    State(st): State<CloudState>,
-    Extension(user): Extension<epicode::engine::user_manager::UserInfo>,
-    AuthedEngine(engine): AuthedEngine,
-    Json(req): Json<DriveAckRequest>,
-) -> (StatusCode, Json<serde_json::Value>) {
-    if let Some(r) = super::helpers::require_perm(
-        &user,
-        epicode::engine::user_manager::Permission::MemoryWrite,
-    ) {
-        return r;
-    }
-    // D §14.1: drive_ack requires primary_executor binding (non-optional)
-    let binding = check_primary_executor(&st, &user.user_id);
-    if binding.is_none() {
-        // 区分: 绑定存在但心跳过期 → heartbeat 即复活 (无需重新 register)
-        let has_expired = st.primary_executors.read().get(&user.user_id).is_some();
-        return (
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "success": false,
-                "error": if has_expired {
-                    "primary_executor expired (heartbeat >120s): run POST /v1/runtime/heartbeat to revive, no re-register needed"
-                } else {
-                    "not primary_executor: register first via POST /v1/runtime/register"
-                },
-                "revive_hint": has_expired,
-            })),
-        );
-    }
-    // D §14.5: e2e=false blocks high/critical urgency auto-execute
-    let signal_info = engine.scheduler().drive_queue().get_signal(req.drive_id);
-    if let Some(ref sig) = signal_info {
-        let is_high = matches!(
-            sig.urgency,
-            epicode::engine::drive::DriveUrgency::High
-                | epicode::engine::drive::DriveUrgency::Critical
-        );
-        let e2e = binding.as_ref().map(|b| b.e2e_enabled).unwrap_or(false);
-        if is_high && !e2e {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({
-                    "success": false,
-                    "error": "e2e=false: high/critical signal requires e2e registration",
-                    "urgency": format!("{:?}", sig.urgency),
-                })),
-            );
-        }
-    }
-    let feedback = epicode::engine::drive::DriveFeedback {
-        responded_at: chrono::Utc::now().timestamp(),
-        executed: req.executed,
-        outcome: req.outcome.clone(),
-        reflection: req.reflection.clone(),
-    };
-    // δ2: 预读 signal (retry_count + evidence), 用于空铃降权判断
-    let pre_signal = signal_info.clone();
-    let (success, first_ack) = engine
-        .scheduler()
-        .drive_queue()
-        .acknowledge(req.drive_id, feedback);
-    // 持久化修复: ack 成功立即落盘, 不等周期 auto_save(重启会回滚未保存的 ack)
-    if success {
-        engine.scheduler().save_drive_queue();
-    }
-    // δ2: 执行失败且将 dead-letter (retry 耗尽) → evidence 降权, 打断空铃循环
-    if let Some(ref sig) = pre_signal {
-        if success
-            && first_ack
-            && !req.executed
-            && sig.retry_count + 1 > epicode::engine::drive::DriveQueue::max_retries()
-            && !sig.evidence.is_empty()
-        {
-            engine.scheduler().decay_evidence(&sig.evidence, 0.2);
-        }
-    }
-
-    // Record in decision_history so the personality learns from this outcome
-    let outcome_str = if req.executed {
-        format!(
-            "drive #{} executed: {}",
-            req.drive_id,
-            req.outcome.chars().take(80).collect::<String>()
-        )
-    } else {
-        format!(
-            "drive #{} rejected: {}",
-            req.drive_id,
-            req.outcome.chars().take(80).collect::<String>()
-        )
-    };
-    // The feedback becomes part of learn_history — personality evolves from outcomes
-    tracing::info!(
-        "[L0] Drive feedback: drive #{} executed={} outcome={}",
-        req.drive_id,
-        req.executed,
-        req.outcome.chars().take(60).collect::<String>()
-    );
-
-    // B3: ack audit log — record drive acknowledgments for governance traceability
-    let audit_content = format!(
-        "drive_ack: #{} executed={} outcome={}",
-        req.drive_id,
-        req.executed,
-        req.outcome.chars().take(100).collect::<String>()
-    );
-    let _ = engine.scheduler.api_remember_with_labels(
-        &audit_content,
-        vec![
-            "op_audit".to_string(),
-            "drive".to_string(),
-            "l0-exempt".to_string(),
-        ],
-    );
-
-    // δ1: REST ack 也走 DriveEngine reward (与 MCP 对齐, 环4数据面)
-    if success && first_ack {
-        if let Some((drive, multiplier)) = signal_info
-            .as_ref()
-            .and_then(|signal| signal.intent_type.feedback_target())
-        {
-            let reward =
-                epicode::engine::drive::DriveFeedback::sentiment_for_outcome(&req.outcome).reward();
-            engine
-                .scheduler
-                .drive_engine_lock()
-                .reward(drive, reward * multiplier);
-        }
-    }
-
-    let result = serde_json::json!({
-        "drive_id": req.drive_id,
-        "acknowledged": success,
-        "first_ack": first_ack,
-        "learned": outcome_str,
-    });
-    (
-        StatusCode::OK,
-        Json(epicode::engine::smrp::envelope_ok(
-            &engine,
-            "drive_ack",
-            result,
-        )),
-    )
-}
-
-// ═══ Phase 4-5: Drive Status Semantics (drive_inbox retryable) ═══
-//
-// The dead_letter_count / ttl_expired_count fields are produced by
-// DriveQueue::stats() in engine/drive.rs (discriminates by retry_count,
-// the DriveStatus enum itself is unchanged for backward compat).
-//
-// The `retryable` field on every DriveSignal response is injected inside
-// the drive_inbox handler above (true = Pending/Delivered, false = terminal).
 
 // ═══ Phase 4-6: KG Quality Metrics ═══
 
@@ -4172,9 +3228,9 @@ pub async fn operations_confirm(
                 }
                 serde_json::json!({"executed": "restore", "affected_count": restored.len(), "ids": restored})
             }
-            // "merge" is accepted by dry-run but is not auto-executed here; merges
-            // require explicit archive API semantics. Return a clear status.
-            "merge" => serde_json::json!({"executed": "merge", "affected_count": 0, "note": "merge must be performed via /v1/archive/merge with the target ids"}),
+            // "merge" is accepted by dry-run but never auto-executed: merging two
+            // memories needs a human decision about the surviving content.
+            "merge" => serde_json::json!({"executed": "merge", "affected_count": 0, "note": "merge is not automated; the target memories are left untouched"}),
             _ => serde_json::json!({"executed": "unknown", "affected_count": 0, "error": "unknown operation"}),
         }
     }).await;
@@ -4300,87 +3356,23 @@ pub async fn operations_audit_log(
 }
 
 #[cfg(test)]
-mod drive_inbox_empty_reason_tests {
-    use super::*;
-    use epicode::engine::drive::{DriveFeedback, DriveQueue, DriveSignal};
-    use std::sync::Arc;
-
-    #[tokio::test]
-    async fn rest_inbox_does_not_call_external_feedback_self_consumed() {
-        let dir = std::env::temp_dir().join(format!(
-            "epicode-inbox-empty-reason-{}",
-            uuid::Uuid::new_v4()
-        ));
-        let engine = Arc::new(epicode::engine::Engine::with_data_dir(dir.clone()));
-        let queue = engine.scheduler().drive_queue();
-        let signal: DriveSignal = serde_json::from_value(serde_json::json!({
-            "id": 0,
-            "timestamp": chrono::Utc::now().timestamp(),
-            "intent_type": "suggest",
-            "description": "Externally handled proposal",
-            "urgency": "medium",
-            "origin_tick": 0
-        }))
-        .unwrap();
-        let executed = queue.enqueue(signal.clone());
-        let rejected = queue.enqueue(signal);
-        let feedback = |executed| DriveFeedback {
-            responded_at: 0,
-            executed,
-            outcome: "primary executor response".into(),
-            reflection: None,
-        };
-        queue.acknowledge(executed, feedback(true));
-        for _ in 0..=DriveQueue::max_retries() {
-            queue.acknowledge(rejected, feedback(false));
-        }
-        let user: UserInfo = serde_json::from_value(serde_json::json!({
-            "user_id": "inbox-fixture",
-            "api_key": "",
-            "plan": "Free",
-            "max_memories": 1000,
-            "memories_used": 0,
-            "created_at": 0
-        }))
-        .unwrap();
-
-        let (status, Json(response)) =
-            drive_inbox(axum::extract::Extension(user), AuthedEngine(engine.clone())).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(response["data"]["signals"].as_array().unwrap().is_empty());
-        assert_eq!(response["data"]["stats"]["executed"], 1);
-        assert_eq!(response["data"]["stats"]["rejected"], 1);
-        assert_eq!(response["data"]["empty_reason"], "no_pending");
-        drop(engine);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-}
-
-#[cfg(test)]
 mod quota_rollback_tests {
     use super::*;
     use axum::extract::Extension;
-    use epicode::engine::{skills::SkillEngine, storage::StorageManager, user_manager::UserPlan};
+    use epicode::engine::user_manager::UserPlan;
     use std::sync::Arc;
 
     fn state(dir: &std::path::Path) -> CloudState {
+        // registration persists users_meta.json into this directory
+        std::fs::create_dir_all(dir).unwrap();
         CloudState {
             user_mgr: Arc::new(epicode::engine::user_manager::UserManager::new(dir)),
             admin_key: String::new(),
             rate_limits: Default::default(),
             active_tasks: Default::default(),
-            pub_skills: Arc::new(SkillEngine::new(Arc::new(
-                StorageManager::new(&dir.join("pub_skills")).unwrap(),
-            ))),
             api_call_counts: Default::default(),
             api_calls_daily: Default::default(),
-            insight_tx: Arc::new(tokio::sync::broadcast::channel(4).0),
             startup_phase: Default::default(),
-            primary_executors: Default::default(),
-            stream_tickets: Default::default(),
-            library: Arc::new(
-                epicode::engine::library::LibraryStore::open_in_data_dir(dir, None).unwrap(),
-            ),
         }
     }
 
@@ -4394,7 +3386,7 @@ mod quota_rollback_tests {
     }
 
     #[tokio::test]
-    async fn failed_create_and_import_do_not_leak_quota() {
+    async fn failed_create_does_not_leak_quota() {
         let dir = std::env::temp_dir().join(format!("epicode-quota-{}", uuid::Uuid::new_v4()));
         let st = state(&dir);
         let info = st
@@ -4449,58 +3441,12 @@ mod quota_rollback_tests {
         )
         .await;
         assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
-        // 4) 500: 文件名带括号的文档导入
-        let (code, _) = import_doc(
-            State(st.clone()),
-            Extension(info.clone()),
-            AuthedEngine(engine.clone()),
-            Json(ImportDocRequest {
-                name: "report (1).pdf".into(),
-                content: "quota probe four".into(),
-            }),
-        )
-        .await;
-        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
 
         assert_eq!(
             used(&st, "quotauser"),
             before,
             "failed writes must not consume quota"
         );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Reproduction: personality import created memories without charging quota.
-    #[tokio::test]
-    async fn personality_import_counts_against_quota() {
-        let dir = std::env::temp_dir().join(format!("epicode-quota-{}", uuid::Uuid::new_v4()));
-        let st = state(&dir);
-        let info = st
-            .user_mgr
-            .register(
-                "importuser",
-                "ik-fixture-only",
-                UserPlan::Free,
-                "password",
-                None,
-            )
-            .unwrap();
-        let _engine = st.user_mgr.get_engine("importuser").unwrap();
-        let before = used(&st, "importuser");
-        let pkg = serde_json::json!({
-            "format": "epicode-personality/1.1",
-            "core_memories": [
-                {"content": "first imported fact about release cadence", "timestamp": 1_735_689_600},
-                {"content": "second imported fact about on-call rotation", "timestamp": 1_735_689_600},
-                {"content": "third imported fact about storage retention", "timestamp": 1_735_689_600},
-            ]
-        });
-        let (code, body) =
-            import_personality(State(st.clone()), Extension(info.clone()), Json(pkg)).await;
-        assert_eq!(code, StatusCode::OK, "{:?}", body.0);
-        let restored = body.0["data"]["core_memories_restored"].as_u64().unwrap() as usize;
-        assert!(restored > 0);
-        assert_eq!(used(&st, "importuser"), before + restored);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,7 +2,10 @@
 set -euo pipefail
 # Epicode E2E test
 
-BIN="${1:-./target/release/epicode}"
+# Smoke test for the stdio MCP server: one JSON-RPC line in, one line out.
+# (The maintenance loop runs on its own tick; there is no tool to trigger it.)
+
+BIN="${1:-./target/release/epicode-mcp}"
 DATA_DIR=$(mktemp -d)
 INPUT_FILE="./deploy/e2e_test.jsonl"
 
@@ -14,7 +17,6 @@ if [ ! -f "$INPUT_FILE" ]; then
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_create","arguments":{"content":"Server deployment test memory","labels":["test","deployment"]}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"memory_search","arguments":{"query":"deployment test","limit":3}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"space_stats","arguments":{}}}
-{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"dream_cycle","arguments":{}}}
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"ctx_load","arguments":{}}}
 EOF
 fi
@@ -24,7 +26,7 @@ echo "Binary:  $BIN"
 echo "DataDir: $DATA_DIR"
 echo ""
 
-export EPICODE_DATA_DIR="$DATA_DIR"
+export TETRAMEM_DATA_DIR="$DATA_DIR"
 START=$(date +%s%N)
 
 OUTPUT=$("$BIN" < "$INPUT_FILE" 2>"$DATA_DIR/stderr.txt")

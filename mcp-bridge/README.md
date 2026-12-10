@@ -1,15 +1,14 @@
 # Epicode MCP Bridge
 
-A lightweight stdio [Model Context Protocol](https://modelcontextprotocol.io) (MCP) adapter for the [Epicode](https://epicode.cn) REST API. It intentionally exposes a small memory-focused subset; use the cloud `/mcp` endpoint for the full native tool catalog, including identity, skills, projects, and L0 drive tools.
+A lightweight stdio [Model Context Protocol](https://modelcontextprotocol.io) (MCP) adapter for the [Epicode](https://epicode.cn) REST API. It intentionally exposes a small memory-focused subset; use the cloud `/mcp` endpoint for the full native tool catalog (7 MCP tools over 30 operations), including identity, context, patterns, projects and system tools.
 
 ## Tools
 
 | Tool | Endpoint | Description |
 |------|----------|-------------|
 | `memory_create(content, labels?)` | `POST /api/v1/remember` | Store a memory and return its SMRP placement result. |
-| `memory_search(query, limit?, offset?, filters...)` | `POST /api/v1/search` | Inspect ranked memory evidence, tiers, and provenance. REST default is 20 results. |
+| `memory_search(query, limit?, offset?, filters...)` | `POST /api/v1/search` | Inspect ranked memory evidence, tiers, and provenance. Modes: `default`, `hybrid`, `exact`, `semantic`, `space4`. REST default is 20 results. |
 | `memory_recall(query, depth?)` | `POST /api/v1/recall` | Retrieve associative context using SMRP tiers. |
-| `memory_ask(question, depth?)` | `POST /api/v1/ask` | Return the existing memory-grounded answer and structured source memories. |
 | `health()` | `GET /health` | Check Epicode cloud connectivity. |
 
 Object results expose `structuredContent` through FastMCP and retain JSON text content for hosts that only consume text. The memory operations return the REST SMRP envelope without flattening its `protocol`, `data`, or `status` fields. The bridge requires `mcp>=1.26.0` for this structured return behavior.

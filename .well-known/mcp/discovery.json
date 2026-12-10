@@ -27,61 +27,6 @@
       "description": "Memory lifecycle over the 4D space — write, read, search (account default: 4D ranking with hybrid backfill), associations and maintenance. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. memory_create) stay callable for existing clients but are no longer listed.",
       "inputSchema": {
         "properties": {
-          "actions": {
-            "description": "Explicit plan (preferred). Each item: {title|summary (one required), done_when (string|array), required_capabilities (string|array; defaults to top-level), priority 0-10, evidence_memory_ids, stop_if}. When given, auto-generation is skipped; query still grounds evidence.",
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "done_when": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "array",
-                    "string"
-                  ]
-                },
-                "evidence_memory_ids": {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                "priority": {
-                  "maximum": 10,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "required_capabilities": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "array",
-                    "string"
-                  ]
-                },
-                "stop_if": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": [
-                    "array",
-                    "string"
-                  ]
-                },
-                "summary": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            },
-            "maxItems": 5,
-            "type": "array"
-          },
           "aliases": {
             "description": "New aliases to replace existing ones (optional)",
             "items": {
@@ -93,40 +38,12 @@
             "description": "Temporal query (unix seconds): return only memories valid at that moment (valid_from <= as_of < valid_to). Ask historical questions like 'where did they live last month' without current facts overriding.",
             "type": "integer"
           },
-          "chain": {
-            "default": false,
-            "description": "Serial plan: proposed step i depends on step i-1, so only the head is claimable until its predecessor lands done. Upstream escalation cascades blocked (dep_failed) downstream.",
-            "type": "boolean"
-          },
           "content": {
             "description": "[create] The memory text to store | [update] New content for this memory (optional, recomputes embedding)",
             "type": "string"
           },
-          "depends_on": {
-            "description": "Existing action ids every proposed action must wait on (claimable only after all are done). Unknown ids / cycles rejected.",
-            "items": {
-              "type": "integer"
-            },
-            "type": "array"
-          },
           "depth": {
-            "description": "[recall] Association depth (default 2, max 3) | [wander] Association tier: shallow=3 hops τ0.1 (convergent), medium=8 hops τ0.4, deep=16 hops τ0.7 (divergent), free=agent-chosen steps (default 24, max 64) τ0.8. | [ask] Knowledge-graph expansion depth (default 2, max 10)",
-            "type": "integer"
-          },
-          "era_jumps": {
-            "description": "Era-jump budget: when local edges exhaust, jump directly to an unvisited same-topic memory exactly one time band away (Δw≈±1) — no graph edge required (edge type 'EraJump'). Tier default: 2 for era strategy, 0 otherwise.",
-            "maximum": 4,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "far_jumps": {
-            "description": "Spectral far-jump budget: when local edges exhaust, project the current node onto SR grid codes and teleport to a distant unvisited region (chain edge type 'FarJump'). Tier defaults: shallow 0 / medium 1 / deep 2 / free 2.",
-            "maximum": 4,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "goal_id": {
-            "description": "Attach proposed actions to an open goal (action_goal_create).",
+            "description": "Association depth (default 2, max 3)",
             "type": "integer"
           },
           "id": {
@@ -141,13 +58,7 @@
             "type": "array"
           },
           "limit": {
-            "description": "[list] Max results to return (default: 100) | [search] Max results to return (default 10, max 200). Reduce the limit if the response exceeds the 1 MiB MCP result cap. | [recall] Max items returned, top by score/similarity (default 20; applies to slim and full) | [export] Max memories to export (default 100, max 1000) | [improve] Max memories to improve (default 10) | [propose_actions] Max actions to propose (default 3, max 5)",
-            "type": "integer"
-          },
-          "max_steps": {
-            "description": "free tier only: agent-decided number of hops (default 24, hard cap 64).",
-            "maximum": 64,
-            "minimum": 1,
+            "description": "[list] Max results to return (default: 100) | [search] Max results to return (default 10, max 200). Reduce the limit if the response exceeds the 1 MiB MCP result cap. | [recall] Max items returned, top by score/similarity (default 20; applies to slim and full) | [export] Max memories to export (default 100, max 1000) | [improve] Max memories to improve (default 10)",
             "type": "integer"
           },
           "memory_class": {
@@ -165,15 +76,12 @@
           },
           "mode": {
             "default": "default",
-            "description": "Search mode. default (also when omitted): the account default — on 4D-enabled accounts (v2.15+) space4 ranks and hybrid only backfills the tail, otherwise hybrid. hybrid (vector+BM25 blend with the rerank/boost pipeline), exact (pure BM25 for identifiers and known phrases), semantic (vector similarity), graph (hybrid-search seeds expanded/reranked with knowledge-graph PPR), auto (routes temporal/aggregation queries to graph and other queries to semantic), fusion (reciprocal-rank fusion of semantic and graph results), space4 (pure 4D geometric retrieval: text→label bridge, era-proximal seeds, spatial PPR over the vertex-sharing graph; empty when the query bridges to no label; hybrid when 4D is off for the account).",
+            "description": "Search mode. default (also when omitted): the account default — on 4D-enabled accounts (v2.15+) space4 ranks and hybrid only backfills the tail, otherwise hybrid. hybrid (vector+BM25 blend with the rerank/boost pipeline), exact (pure BM25 for identifiers and known phrases), semantic (vector similarity), space4 (pure 4D geometric retrieval: text→label bridge, era-proximal seeds, spatial PPR over the vertex-sharing graph; empty when the query bridges to no label; hybrid when 4D is off for the account).",
             "enum": [
               "default",
               "hybrid",
               "exact",
               "semantic",
-              "graph",
-              "auto",
-              "fusion",
               "space4"
             ],
             "type": "string"
@@ -183,22 +91,19 @@
             "type": "integer"
           },
           "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `create` → memory_create: Store a memory in the tetrahedral space Params: content*, labels\n- `get` → memory_get: Retrieve a specific memory by its ID Params: id*\n- `list` → memory_list: List memories with optional filtering and pagination Params: labels, limit, offset\n- `search` → memory_search: Search personal memories and inspect ranked evidence with tier and retrieval provenance Params: as_of, labels, limit, min_importance, mode, offset, project, query*, since_days, strict_filter, verbosity\n- `recall` → memory_recall: Search and expand through knowledge-graph associations Params: depth, limit, query*, verbosity\n- `wander` → memory_wander: Free-association wander: start from one clue (memory id or query) and walk the knowledge graph step by step, following the most interesting edge each time Params: depth, era_jumps, far_jumps, max_steps, query, seed, start_id, strategy, temperature\n- `ask` → memory_ask: Answer a natural-language question using the existing memory-grounded ask engine Params: depth, question*\n- `update` → memory_update: Update a memory's content, labels, or aliases by ID (enforced status is managed only via pattern_learn/enforced_rules and is rejected here) Params: aliases, content, id*, labels\n- `delete` → memory_delete: Permanently purge a memory by ID (same semantics as REST DELETE /v1/memories/:id): removes it from space, storage, knowledge graph, and search index Params: id*\n- `forget` → memory_forget: Explicitly forget a memory by marking it superseded (valid_to) and dropping importance to FORGET_IMPORTANCE (0.01, explicit tombstone exception to the 0.3 li… Params: id*\n- `restore` → memory_restore: Restore a superseded/expired memory by clearing its valid_to and boosting importance Params: id*\n- `export` → memory_export: Export memories as structured JSON Params: labels, limit, memory_class\n- `improve` → memory_improve: Actively improve low-quality memories by rewriting them clearer using LLM Params: limit\n- `propose_actions` → memory_propose_actions: Memory Action Envelope (planner-ish): turn a query into claimable next actions grounded in personal memories Params: actions, chain, depends_on, goal_id, limit, query*, required_capabilities, title",
+            "description": "One operation per call (`*` marks required params):\n- `create` → memory_create: Store a memory in the tetrahedral space Params: content*, labels\n- `get` → memory_get: Retrieve a specific memory by its ID Params: id*\n- `list` → memory_list: List memories with optional filtering and pagination Params: labels, limit, offset\n- `search` → memory_search: Search personal memories and inspect ranked evidence with tier and retrieval provenance Params: as_of, labels, limit, min_importance, mode, offset, project, query*, since_days, strict_filter, verbosity\n- `recall` → memory_recall: Search and expand through knowledge-graph associations Params: depth, limit, query*, verbosity\n- `update` → memory_update: Update a memory's content, labels, or aliases by ID (enforced status is managed only via pattern_learn/enforced_rules and is rejected here) Params: aliases, content, id*, labels\n- `delete` → memory_delete: Permanently purge a memory by ID (same semantics as REST DELETE /v1/memories/:id): removes it from space, storage, knowledge graph, and search index Params: id*\n- `forget` → memory_forget: Explicitly forget a memory by marking it superseded (valid_to) and dropping importance to FORGET_IMPORTANCE (0.01, explicit tombstone exception to the 0.3 li… Params: id*\n- `restore` → memory_restore: Restore a superseded/expired memory by clearing its valid_to and boosting importance Params: id*\n- `export` → memory_export: Export memories as structured JSON Params: labels, limit, memory_class\n- `improve` → memory_improve: Actively improve low-quality memories by rewriting them clearer using LLM Params: limit",
             "enum": [
               "create",
               "get",
               "list",
               "search",
               "recall",
-              "wander",
-              "ask",
               "update",
               "delete",
               "forget",
               "restore",
               "export",
-              "improve",
-              "propose_actions"
+              "improve"
             ],
             "type": "string"
           },
@@ -207,61 +112,17 @@
             "type": "string"
           },
           "query": {
-            "description": "[search] The search query — describe what you're looking for | [recall] The recall query | [wander] If no start_id, the top search hit for this query becomes the starting clue. | [propose_actions] What you want to act on (natural language)",
+            "description": "[search] The search query — describe what you're looking for | [recall] The recall query",
             "type": "string"
-          },
-          "question": {
-            "description": "The question to answer from stored memories",
-            "type": "string"
-          },
-          "required_capabilities": {
-            "description": "Capability tags for dispatch matching (worker_register capabilities). Overrides the auto-derived (skill-name) tags; default for explicit actions.",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "string"
-            ]
-          },
-          "seed": {
-            "description": "Optional RNG seed for reproducible walks (testing).",
-            "type": "integer"
           },
           "since_days": {
             "description": "Filter: only memories from the last N days",
             "type": "integer"
           },
-          "start_id": {
-            "description": "Memory ID to start wandering from (the clue). Either start_id or query is required.",
-            "type": "integer"
-          },
-          "strategy": {
-            "default": "strongest",
-            "description": "What counts as 'interesting' next: strongest edge, novel cold memories (low access count = surprise), temporal timeline (Precedes), contradiction tension (Contradicts), or era-depth (each hop prefers moving exactly one log2 time band, Δw≈±1 — walking the geological strata of a topic).",
-            "enum": [
-              "strongest",
-              "novel",
-              "temporal",
-              "contradict",
-              "era"
-            ],
-            "type": "string"
-          },
           "strict_filter": {
             "default": false,
             "description": "Phase 1: strict filter mode — no semantic backfill, only return exact filter matches. Combine with mode=exact for database-like lookups.",
             "type": "boolean"
-          },
-          "temperature": {
-            "description": "Divergence knob: 0 always takes the highest-scoring edge; higher values explore weaker/surprising edges. Overrides the tier default.",
-            "maximum": 1,
-            "minimum": 0,
-            "type": "number"
-          },
-          "title": {
-            "description": "Fallback mode only: summary of the primary auto-generated action",
-            "type": "string"
           },
           "verbosity": {
             "default": "full",
@@ -287,459 +148,18 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Distributed action protocol — goals, planning, assignment, claims, heartbeats and completion across workers. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. action_list) stay callable for existing clients but are no longer listed.",
+      "description": "The account's name — the single piece of identity Epicode keeps. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. identity_confirm) stay callable for existing clients but are no longer listed.",
       "inputSchema": {
         "properties": {
-          "action_id": {
-            "description": "[control, heartbeat, complete, assign]  | [claim] Action id from memory_propose_actions / action_list",
-            "type": "integer"
-          },
-          "claimed_by": {
-            "description": "[claim] Optional agent label (defaults to user id) | [heartbeat] Owner label used at claim/assign (defaults to user id) | [complete] Worker label used at action_claim / action_assign (defaults to user id). Must match the assignee unless admin.",
-            "type": "string"
-          },
-          "done_when": {
-            "description": "Criteria list; a bare string is one criterion",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "string"
-            ]
-          },
-          "done_when_evidence": {
-            "description": "Parallel to action.done_when — artifact-level evidence per item. Each item must cite a memory id (#123) or be a substantive description (>= 8 weight; CJK chars count 2) and must not just repeat the criterion; 'x'/'ok'/'done' do not count. Non-array / non-string items → 400 (no state change, no budget).",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "evidence": {
-            "description": "",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "failure_kind": {
-            "description": "Classify a non-done outcome. transient = external blip (provider/network/rate-limit): retried with exponential backoff, does NOT consume requeue budget or blame the worker (max 5, then counts as blocked). exhausted = ran out of steps/time: requeue budget consumed, worker not blacklisted. blocked = real error: budget consumed + short worker blacklist.",
-            "enum": [
-              "transient",
-              "exhausted",
-              "blocked"
-            ],
-            "type": "string"
-          },
-          "goal_id": {
-            "description": "",
-            "type": "integer"
-          },
-          "labels": {
-            "description": "Extra labels for the outcome memory",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "limit": {
-            "default": 20,
-            "description": "[list] Max actions (default 20) | [dispatch] ",
-            "maximum": 100,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "note": {
-            "description": "Steer text (required for steer) / stop reason",
-            "type": "string"
-          },
-          "op": {
-            "description": "",
-            "enum": [
-              "steer",
-              "pause",
-              "resume",
-              "stop"
-            ],
-            "type": "string"
-          },
-          "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `list` → action_list: List actions on the memory-action frontier Params: limit, state\n- `planner_status` → action_planner_status: Server-side planner pass (deterministic, no LLM): outcome wake triggers are coalesced (debounce) into one pass; a heartbeat pass runs even when idle Params: none\n- `planner_run` → action_planner_run: Force one planner pass now (write: may push new stall/escalation signals to drive_inbox, deduped) Params: none\n- `goal_create` → action_goal_create: Create a goal that groups actions (pass goal_id to memory_propose_actions) Params: done_when, title*\n- `goal_prove` → action_goal_prove: Mark a goal achieved with evidence parallel to its done_when Params: evidence*, goal_id*\n- `goal_list` → action_goal_list: List goals with state (open|achieved|closed) and per-state action counts Params: none\n- `control` → action_control: Planner control of a running action Params: action_id*, note, op*\n- `claim` → action_claim: Claim one open action for exclusive execution (compare-and-set) Params: action_id*, claimed_by, worker_id\n- `heartbeat` → action_heartbeat: Renew the claim lease of an action you own (claimed) Params: action_id*, claimed_by, worker_id\n- `complete` → action_complete: Finish a claimed/open action: creates an outcome memory, links each evidence memory to it (Precedes), and marks the action done|blocked|exhausted Params: action_id*, claimed_by, done_when_evidence, failure_kind, labels, outcome*, state, success, worker_id\n- `assign` → action_assign: Dispatch: assign one open action to a worker Params: action_id*, worker_id\n- `dispatch` → action_dispatch: Dispatch: batch auto-assign up to limit open actions (priority order) to least-loaded capable workers Params: limit",
-            "enum": [
-              "list",
-              "planner_status",
-              "planner_run",
-              "goal_create",
-              "goal_prove",
-              "goal_list",
-              "control",
-              "claim",
-              "heartbeat",
-              "complete",
-              "assign",
-              "dispatch"
-            ],
-            "type": "string"
-          },
-          "outcome": {
-            "description": "What was delivered / learned (becomes a memory)",
-            "type": "string"
-          },
-          "state": {
-            "description": "[list] Optional state filter | [complete] Override terminal state",
-            "enum": [
-              "open",
-              "claimed",
-              "done",
-              "blocked",
-              "exhausted"
-            ],
-            "type": "string"
-          },
-          "success": {
-            "default": true,
-            "description": "true → state=done (default); false → blocked",
-            "type": "boolean"
-          },
-          "title": {
-            "description": "",
-            "type": "string"
-          },
-          "worker_id": {
-            "description": "[claim] Alias of claimed_by (registered worker id). If both are given they must match. | [heartbeat] Alias of claimed_by. If both are given they must match. | [complete] Alias of claimed_by | [assign] Optional explicit assignee; omit for auto-pick",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "type": "object"
-      },
-      "name": "action"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "Task sessions with time budgets — start, check, status, alerts and completion. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. task_start) stay callable for existing clients but are no longer listed.",
-      "inputSchema": {
-        "properties": {
-          "action_id": {
-            "description": "Bind to a Claimed AgentAction (from action_claim / drive_to_actions). Rejects open/foreign/already-bound actions. Inherits done_when/stop_if into goal when goal omitted.",
-            "type": "integer"
-          },
-          "alternatives_considered": {
-            "description": "Cumulative number of alternative approaches compared so far (build-phase evidence)",
-            "type": "integer"
-          },
-          "blocking": {
-            "description": "true = pause this work line until human handles it",
-            "type": "boolean"
-          },
-          "budget_minutes": {
-            "description": "Time budget in minutes",
-            "type": "integer"
-          },
-          "checkpoint": {
-            "description": "One-line progress note; persisted as a recovery checkpoint (call every sub-task or ~20min on long tasks)",
-            "type": "string"
-          },
-          "client_time_ms": {
-            "description": "Your runtime host's current epoch-milliseconds — server detects clock drift (>2s warns) and anchors all time references to server_now",
-            "type": "integer"
-          },
-          "description": {
-            "description": "Task description (used to retrieve relevant history)",
-            "type": "string"
-          },
-          "done_when_evidence": {
-            "description": "P35 goal contract: evidence per done_when item (parallel array) — unmapped items become goal-debts in the improvement_menu. Artifact-level evidence (files/outputs/test results), NOT proxy signals",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "est_minutes": {
-            "description": "YOUR OWN estimate (independent of budget) — replace human priors with your calibrated self-fingerprint (see time_sense.self_correction)",
-            "type": "integer"
-          },
-          "force_finalize": {
-            "description": "Finalize despite low utilization — requires saturation_note",
-            "type": "boolean"
-          },
-          "goal": {
-            "description": "P35 goal contract (Codex Goal Mode x temporal effectiveness): {objective, scope?, constraints?[], done_when?[], stop_if?[]}. done_when = verifiable completion criteria, evidence-mapped at delivery via done_when_evidence; stop_if = circuit-breaker conditions where continuing is wrong (declare via stop_if_hit). Vague goals without done_when cannot be completion-audited — the server lints and warns.",
-            "properties": {
-              "constraints": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "done_when": {
-                "description": "Verifiable completion criteria — each requires artifact-level evidence at delivery",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "objective": {
-                "type": "string"
-              },
-              "scope": {
-                "type": "string"
-              },
-              "stop_if": {
-                "description": "Stop conditions (needs new dependency, scope violation, diminishing returns) — Codex practice: more important than done_when",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "objective"
-            ],
-            "type": "object"
-          },
-          "iteration_log": {
-            "description": "Reflection loop record (required for tasks >= 30min): [{perspective, change}] — adversarial re-read / better-path / gap-scan / cross-round consistency. Empty log = no real reflection",
-            "items": {
-              "properties": {
-                "change": {
-                  "type": "string"
-                },
-                "perspective": {
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "judge": {
-            "description": "Override the default judge behavior (default: on when self_rating present)",
-            "type": "boolean"
-          },
-          "message": {
-            "description": "What you are blocked on and what you need",
-            "type": "string"
-          },
-          "open_questions": {
-            "description": "Unresolved questions to carry across sessions — recovery view returns them. Continuity of questions, not just progress",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `start` → task_start: Start a time-budgeted task Params: action_id, budget_minutes*, client_time_ms, description*, est_minutes, goal, parent_task_id, task_class\n- `check` → task_check: Check time budget + phase machine Params: alternatives_considered, checkpoint, open_questions, revision_done, task_id*\n- `status` → task_status: Progress query Params: task_id\n- `alert` → task_alert: Report a blocker that needs human intervention (auth/credentials/decisions) Params: blocking, message*, task_id*, urgency\n- `complete` → task_complete: Mark task complete with result + quality Params: done_when_evidence, force_finalize, iteration_log, judge, quality, result*, saturation_note, self_rating, stop_if_hit, task_id*",
-            "enum": [
-              "start",
-              "check",
-              "status",
-              "alert",
-              "complete"
-            ],
-            "type": "string"
-          },
-          "parent_task_id": {
-            "description": "Master task id — pass this to create a sub-task (time tree). Sub-tasks run their own phase machine under the master budget.",
-            "type": "string"
-          },
-          "quality": {
-            "description": "",
-            "enum": [
-              "poor",
-              "fair",
-              "good",
-              "excellent"
-            ],
-            "type": "string"
-          },
-          "result": {
-            "description": "Task result summary",
-            "type": "string"
-          },
-          "revision_done": {
-            "description": "Set true when a targeted revision/fix was completed since last check (verify-phase evidence)",
-            "type": "boolean"
-          },
-          "saturation_note": {
-            "description": "Value-saturation statement: what was verified / which alternatives were rejected / why more time adds no value",
-            "type": "string"
-          },
-          "self_rating": {
-            "description": "Four-dimension rubric 1-5 each",
-            "properties": {
-              "accuracy": {
-                "type": "integer"
-              },
-              "actionability": {
-                "type": "integer"
-              },
-              "completeness": {
-                "type": "integer"
-              },
-              "depth": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "completeness",
-              "accuracy",
-              "depth",
-              "actionability"
-            ],
-            "type": "object"
-          },
-          "stop_if_hit": {
-            "description": "P35: declare that a stop_if condition was hit — triggers circuit-breaker (early_release wrap-up or blocking task_alert) instead of the improvement menu",
-            "type": "string"
-          },
-          "task_class": {
-            "description": "Task class tag (e.g. mcp-loop, code-review) — aggregates YOUR est/act history so estimates come from your own clock, not human priors",
-            "type": "string"
-          },
-          "task_id": {
-            "description": "[check, alert, complete]  | [status] Omit to get the recovery view of your ACTIVE task",
-            "type": "string"
-          },
-          "urgency": {
-            "description": "",
-            "enum": [
-              "info",
-              "warning",
-              "critical"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "type": "object"
-      },
-      "name": "task"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "Skill library — read and execute skills, give feedback, extract new skills, sync the registry. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. skill_get) stay callable for existing clients but are no longer listed.",
-      "inputSchema": {
-        "properties": {
-          "context": {
-            "description": "Optional context about what you're working on, helps find the most relevant skill",
-            "type": "string"
-          },
-          "format": {
-            "default": "manifest",
-            "description": "Output format. Default 'manifest' = lightweight index without content. 'opencode'/'raw'/'json' = full export (prefer pagination).",
-            "enum": [
-              "manifest",
-              "opencode",
-              "raw",
-              "json"
-            ],
-            "type": "string"
-          },
-          "helpful": {
-            "description": "Whether the skill was helpful for your task",
-            "type": "boolean"
-          },
-          "limit": {
-            "default": 100,
-            "description": "Max skills to return. Default 100 for manifest (and for other formats). Pass 0 for unlimited (escape hatch).",
-            "type": "integer"
-          },
           "name": {
-            "description": "Skill name from skills_sync manifest",
-            "type": "string"
-          },
-          "offset": {
-            "default": 0,
-            "description": "Pagination offset into the skill list (default 0).",
-            "type": "integer"
-          },
-          "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `get` → skill_get: Fetch full content of a specific skill by name Params: name*\n- `execute` → skill_execute: Execute a skill from the public skills library Params: context, query*\n- `feedback` → skill_feedback: Submit feedback on a skill after using it Params: helpful*, skill_id*\n- `auto_extract` → skill_auto_extract: L3 Skill Learning: automatically extract a reusable skill document from the cognitive engine's effective decision patterns Params: none\n- `sync` → skills_sync: List skills in your private library Params: format, limit, offset",
-            "enum": [
-              "get",
-              "execute",
-              "feedback",
-              "auto_extract",
-              "sync"
-            ],
-            "type": "string"
-          },
-          "query": {
-            "description": "Skill name or topic to search for (e.g. 'CORS', 'rate limiting', 'singleton pattern', 'error handling')",
-            "type": "string"
-          },
-          "skill_id": {
-            "description": "The skill ID from skill_execute result",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "type": "object"
-      },
-      "name": "skill"
-    },
-    {
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "The identity ritual — confirm, step through, finalize the system's identity. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. identity_confirm) stay callable for existing clients but are no longer listed.",
-      "inputSchema": {
-        "properties": {
-          "author": {
-            "description": "Creator/owner name",
-            "type": "string"
-          },
-          "language": {
-            "description": "Preferred language (optional)",
-            "type": "string"
-          },
-          "mission": {
-            "description": "Agent mission/purpose",
-            "type": "string"
-          },
-          "name": {
-            "description": "Agent name (e.g. 'David', 'Alice')",
+            "description": "Name for this account's memory space (e.g. 'David', 'Alice')",
             "type": "string"
           },
           "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `confirm` → identity_confirm: One-shot alternative to the identity_step ritual (one of the two is required on first connection) Params: author*, language, mission*, name*, personality\n- `step` → identity_step: Ritual ceremony: confirm identity step-by-step through 5 sacred stages Params: step*, value*\n- `finalize` → identity_finalize: Complete the identity ritual ceremony Params: none",
+            "description": "One operation per call (`*` marks required params):\n- `confirm` → identity_confirm: Set the account's name — the single piece of identity Epicode keeps Params: name*",
             "enum": [
-              "confirm",
-              "step",
-              "finalize"
+              "confirm"
             ],
-            "type": "string"
-          },
-          "personality": {
-            "description": "Personality traits (optional)",
-            "type": "string"
-          },
-          "step": {
-            "description": "Step number 1-5",
-            "type": "integer"
-          },
-          "value": {
-            "description": "The value for this step",
             "type": "string"
           }
         },
@@ -753,65 +173,11 @@
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "Personality will — the drive inbox, acknowledgements, and turning drives into actions. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. drive_inbox) stay callable for existing clients but are no longer listed.",
-      "inputSchema": {
-        "properties": {
-          "claim": {
-            "default": false,
-            "description": "If true, immediately CAS-claim the new action for this user (default false)",
-            "type": "boolean"
-          },
-          "drive_id": {
-            "description": "[ack] The drive signal ID to acknowledge | [to_actions] Drive signal id from drive_inbox",
-            "type": "integer"
-          },
-          "executed": {
-            "description": "Did the agent execute the drive?",
-            "type": "boolean"
-          },
-          "limit": {
-            "default": 50,
-            "description": "Max unacknowledged signals to retrieve (default 50, minimum 1)",
-            "minimum": 1,
-            "type": "integer"
-          },
-          "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `inbox` → drive_inbox: L0 Active Inference: Poll unacknowledged drive signals (pending and delivered) Params: limit\n- `ack` → drive_ack: L0 Active Inference: Acknowledge a drive signal with execution feedback Params: drive_id*, executed*, outcome*, reflection\n- `to_actions` → drive_to_actions: Drive→Action bridge: materialize one grounded drive signal into a claimable AgentAction Params: claim, drive_id*",
-            "enum": [
-              "inbox",
-              "ack",
-              "to_actions"
-            ],
-            "type": "string"
-          },
-          "outcome": {
-            "description": "What happened (self-reported outcome)",
-            "type": "string"
-          },
-          "reflection": {
-            "description": "Optional: agent's reflection on the drive quality",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "type": "object"
-      },
-      "name": "drive"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Working context — save and load session context, observe it, read and write MemCard cards. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. ctx_load) stay callable for existing clients but are no longer listed.",
+      "description": "Working context — load and save session context, observe it. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. ctx_load) stay callable for existing clients but are no longer listed.",
       "inputSchema": {
         "properties": {
           "category": {
@@ -825,10 +191,6 @@
             ],
             "type": "string"
           },
-          "content": {
-            "description": "Card content (max 2048 bytes)",
-            "type": "string"
-          },
           "context": {
             "description": "Recent conversation context — paste the last few exchanges (user messages + assistant responses)",
             "type": "string"
@@ -837,29 +199,17 @@
             "description": "Optional additional context or reasoning",
             "type": "string"
           },
-          "kind": {
-            "description": "",
-            "enum": [
-              "persona",
-              "user",
-              "project",
-              "working"
-            ],
-            "type": "string"
-          },
           "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `load` → ctx_load: Load project context for the current coding session Params: project, scope, task\n- `save` → ctx_save: Save key findings or decisions from the current session Params: category*, details, project, summary*\n- `observe` → context_observe: Proactively observe AI conversation context Params: context*, project, role\n- `card_get` → blocks_get: MemCard: get a persona/user/project/working card (≤2KB) Params: kind*, project\n- `card_set` → blocks_set: MemCard: set a persona/user/project/working card (≤2KB, versioned) Params: content*, kind*, project",
+            "description": "One operation per call (`*` marks required params):\n- `load` → ctx_load: Load project context for the current coding session Params: project, scope, task\n- `save` → ctx_save: Save key findings or decisions from the current session Params: category*, details, project, summary*\n- `observe` → context_observe: Proactively observe AI conversation context Params: context*, project, role",
             "enum": [
               "load",
               "save",
-              "observe",
-              "card_get",
-              "card_set"
+              "observe"
             ],
             "type": "string"
           },
           "project": {
-            "description": "[load] Project name or path (optional, for scoping) | [save, observe] Project name or path (optional) | [card_get, card_set] Optional project scope for project cards",
+            "description": "[load] Project name or path (optional, for scoping) | [save, observe] Project name or path (optional)",
             "type": "string"
           },
           "role": {
@@ -893,55 +243,6 @@
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "Worker registry of the action protocol. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. worker_register) stay callable for existing clients but are no longer listed.",
-      "inputSchema": {
-        "properties": {
-          "capabilities": {
-            "description": "Capability tags (e.g. ops, rust, memory)",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "force": {
-            "default": false,
-            "description": "",
-            "type": "boolean"
-          },
-          "max_load": {
-            "default": 3,
-            "description": "Max concurrent claimed actions (default 3)",
-            "minimum": 1,
-            "type": "integer"
-          },
-          "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `register` → worker_register: Dispatch: register or update a worker identity with capability tags and max_load Params: capabilities, max_load, worker_id*\n- `unregister` → worker_unregister: Dispatch: remove a registered worker (e.g Params: force, worker_id*\n- `list` → worker_list: Dispatch: list registered workers with current claimed load and blacklist status Params: none",
-            "enum": [
-              "register",
-              "unregister",
-              "list"
-            ],
-            "type": "string"
-          },
-          "worker_id": {
-            "description": "[register] Stable worker / agent / sub-account id | [unregister] ",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "type": "object"
-      },
-      "name": "worker"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -954,7 +255,7 @@
             "type": "string"
           },
           "enforced": {
-            "description": "Mark as a HARD process constraint — enforced rules are injected as process_contract at every task_start/handshake (fights long-session rule decay)",
+            "description": "Mark as a HARD process constraint — enforced rules are listed by enforced_rules and must not be violated",
             "type": "boolean"
           },
           "example": {
@@ -1051,49 +352,6 @@
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "description": "The shared document library — arXiv corpus and imported documents. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. library_search) stay callable for existing clients but are no longer listed.",
-      "inputSchema": {
-        "properties": {
-          "content": {
-            "description": "Full markdown content of the document",
-            "type": "string"
-          },
-          "limit": {
-            "description": "Max results (default 5, max 20)",
-            "type": "integer"
-          },
-          "name": {
-            "description": "Document name (e.g. 'ARCHITECTURE', 'README')",
-            "type": "string"
-          },
-          "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `search` → library_search: Search the LIBRARY (global shared knowledge assets: AI papers, manuals, reference docs) Params: limit, query*\n- `import` → doc_import: Import a markdown document into the memory space Params: content*, name*\n- `list` → doc_list: List all imported documents and their sections in the memory space Params: none",
-            "enum": [
-              "search",
-              "import",
-              "list"
-            ],
-            "type": "string"
-          },
-          "query": {
-            "description": "Search query — describe the knowledge you're looking for",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation"
-        ],
-        "type": "object"
-      },
-      "name": "library"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -1110,7 +368,7 @@
             "type": "boolean"
           },
           "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `stats` → space_stats: Get tetrahedral space statistics: memory count, vertex count, clusters, energy level Params: none\n- `concepts` → concepts: List concept prototypes discovered by the knowledge graph Params: none\n- `relations` → knowledge_relations: Query knowledge graph relations for a memory Params: id*, inline_content\n- `kg_quality` → kg_quality: Assess knowledge graph quality: relation density, orphan rate, average strength, and cluster connectivity Params: sample_size",
+            "description": "One operation per call (`*` marks required params):\n- `stats` → space_stats: Get tetrahedral space statistics: memory count, vertex count, clusters Params: none\n- `concepts` → concepts: List concept prototypes discovered by the knowledge graph Params: none\n- `relations` → knowledge_relations: Query knowledge graph relations for a memory Params: id*, inline_content\n- `kg_quality` → kg_quality: Assess knowledge graph quality: relation density, orphan rate, average strength, and cluster connectivity Params: sample_size",
             "enum": [
               "stats",
               "concepts",
@@ -1138,28 +396,12 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Governance and diagnostics — enforced rules, bug memory, decisions, dream cycle, feedback, embedding tools, handshake. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. enforced_rules) stay callable for existing clients but are no longer listed.",
+      "description": "Governance and diagnostics — enforced rules, bug memory, decisions, feedback, embedding tools. Call it with `operation` plus that operation's params. The flat tool names it maps to (e.g. enforced_rules) stay callable for existing clients but are no longer listed.",
       "inputSchema": {
         "properties": {
-          "agent_id": {
-            "description": "Agent identifier (e.g. claude-3.5-sonnet)",
-            "type": "string"
-          },
           "alternatives": {
             "description": "What was considered but rejected",
             "type": "string"
-          },
-          "authorization": {
-            "description": "",
-            "properties": {
-              "auto_install": {
-                "type": "boolean"
-              },
-              "auto_update": {
-                "type": "boolean"
-              }
-            },
-            "type": "object"
           },
           "chosen": {
             "description": "What was chosen",
@@ -1208,10 +450,6 @@
             ],
             "type": "string"
           },
-          "dry_run": {
-            "description": "If true, simulate without modifying space/storage/knowledge graph (default: false)",
-            "type": "boolean"
-          },
           "fix": {
             "description": "How it was fixed",
             "type": "string"
@@ -1232,16 +470,14 @@
             "type": "string"
           },
           "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `rules` → enforced_rules: Get all enforced patterns that MUST be followed as hard constraints Params: project\n- `bug` → bug_memory: Record a bug pattern and its fix Params: fix*, module, project, root_cause*, symptoms*\n- `decision` → decision_record: Record an architectural or design decision with rationale Params: alternatives, chosen*, project, rationale*, title*\n- `dream` → dream_cycle: Run a dream consolidation cycle to strengthen memory connections and discover insights Params: dry_run\n- `feedback` → feedback_submit: Submit feedback on a previous tool result Params: concept_links, correction, memory_ids*, notes, outcome*, query, recall_id, relevance*\n- `embedding_diagnostic` → embedding_diagnostic: Diagnose embedding dimension health Params: none\n- `embedding_migrate` → embedding_migrate: Re-embed ALL memories using the current embedding model (bge-m3, 1024-dim) Params: none\n- `handshake` → epicode_handshake: Start here after the identity ritual (each session) Params: agent_id*, authorization",
+            "description": "One operation per call (`*` marks required params):\n- `rules` → enforced_rules: Get all enforced patterns that MUST be followed as hard constraints Params: project\n- `bug` → bug_memory: Record a bug pattern and its fix Params: fix*, module, project, root_cause*, symptoms*\n- `decision` → decision_record: Record an architectural or design decision with rationale Params: alternatives, chosen*, project, rationale*, title*\n- `feedback` → feedback_submit: Submit feedback on a previous tool result Params: concept_links, correction, memory_ids*, notes, outcome*, query, recall_id, relevance*\n- `embedding_diagnostic` → embedding_diagnostic: Diagnose embedding dimension health Params: none\n- `embedding_migrate` → embedding_migrate: Re-embed ALL memories using the current embedding model (bge-m3, 1024-dim) Params: none",
             "enum": [
               "rules",
               "bug",
               "decision",
-              "dream",
               "feedback",
               "embedding_diagnostic",
-              "embedding_migrate",
-              "handshake"
+              "embedding_migrate"
             ],
             "type": "string"
           },
@@ -1268,7 +504,7 @@
             "type": "string"
           },
           "recall_id": {
-            "description": "Optional recall_id from a prior memory_recall/search/ask response. When omitted, the server links the most recent recalls for the active task (up to 5).",
+            "description": "Optional recall_id from a prior memory_recall/search response.",
             "type": "string"
           },
           "relevance": {

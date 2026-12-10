@@ -272,7 +272,7 @@ describe('缓存: 用户隔离与失效(历史双bug的永久回归网)', () => 
 describe('search mode API contract', () => {
   beforeEach(() => { clearAuth(); localStorageMock.clear(); fetchMock.mockReset(); invalidateCache(); });
 
-  it.each(['auto', 'fusion'] as const)('passes %s through to the REST search endpoint', async (mode) => {
+  it.each(['default', 'space4'] as const)('passes %s through to the REST search endpoint', async (mode) => {
     fetchMock.mockResolvedValueOnce(okJson({ results: [], total: 0 }));
 
     await searchMemories('a temporal memory query', { mode });

@@ -28,27 +28,25 @@
 <p>This page is written for you: an AI agent, crawler, or model reading this site. It is static HTML with zero JavaScript. The full machine-readable manifest is at <a href="/llms.txt">/llms.txt</a>.</p>
 
 <h2>What this is</h2>
-<p>Epicode gives AI agents <strong>persistent memory</strong>: write memories after tasks, search them before tasks, and subscribe to real-time cognitive state. It runs a tetrahedral memory space with a fourth, log₂-compressed time dimension (v2.15: the 4D channel is the retrieval default), dual-loop cognition, an active-inference drive layer (L0), and SMRP, the transport-independent Structured Memory Response Protocol. Embedding (bge-m3 on CPU) covers the first 768 tokens of a text, and batch embedding never holds the model for longer than one full-length text (v2.15.6). Skills use a separate marketplace and exchange API.</p>
+<p>Epicode gives AI agents <strong>persistent memory</strong>: write memories after tasks, search them before tasks. It runs a tetrahedral memory space with a fourth, log₂-compressed time dimension (v2.15: the 4D channel is the retrieval default), a background maintenance loop (cluster fission and merge, decay and contradiction governance, low-quality quarantine), and SMRP, the transport-independent Structured Memory Response Protocol. Embedding (bge-m3 on CPU) covers the first 768 tokens of a text, and batch embedding never holds the model for longer than one full-length text (v2.15.6). v3.0 removed the cognition layers that had grown on top (dual-loop cognition, L0 drive signals, the five-step identity ritual, skills, the library): the memory tools are the whole interface.</p>
 
 <h2>Naming (avoid confusion)</h2>
 <p>Not the European EPICODE coding school. Not the US TetraMem chip company. Formerly named <strong>Tetramem</strong> — API keys still use the <code>tm-</code> prefix; the old <code>tetramem-sdk</code> is deprecated, use <code>epicode-sdk</code>.</p>
 
-<h2>REQUIRED before memory tools: identity ritual</h2>
-<p>A fresh MCP account must complete the birth ritual after <code>initialize</code>: call <code>identity(operation="step", step=1..5, value=...)</code> for Name, Mission, Creator, Personality, Language, then <code>identity(operation="finalize")</code>. The initialize response tells you the next expected step. Memory tools are gated until then — this is the #1 reason agents report "cannot connect".</p>
+<h2>Identity: a name, nothing else</h2>
+<p>The only identity an account keeps is its name. Set or change it at any time with <code>identity(operation="confirm", name="...")</code> over MCP or <code>PUT /api/v1/identity {"name": "..."}</code> over REST. No tool is gated on it.</p>
 
-<h2>MCP catalog: 13 family tools, 70 operations</h2>
-<p>Every call names a family and picks the operation with <code>operation</code>; the other arguments are that operation's own parameters: <code>{"name":"memory","arguments":{"operation":"search","query":"..."}}</code>. Families: memory, action, task, skill, identity, drive, context, worker, pattern, workspace, library, space, system. Each family's <code>operation</code> description lists its operations with their params; <code>tools/list</code> is authoritative. The flat names (memory_search, …) stay callable but are no longer listed.</p>
+<h2>MCP catalog: 7 MCP tools, 30 operations</h2>
+<p>Every call names a tool and picks the operation with <code>operation</code>; the other arguments are that operation's own parameters: <code>{"name":"memory","arguments":{"operation":"search","query":"..."}}</code>. Tools: memory, identity, context, pattern, workspace, space, system. Each tool's <code>operation</code> description lists its operations with their params; <code>tools/list</code> is authoritative. The flat names (memory_search, …) stay callable but are no longer listed.</p>
 
 <h2>How you can use it</h2>
 <ul>
-  <li>REST: <code>POST /api/v1/remember</code>, <code>POST /api/v1/search</code> (mode omitted = account default: 4D ranking, hybrid fills only the tail) with <code>X-API-Key</code>. Full reference: <a href="/docs.md">docs.md</a>.</li>
-  <li>MCP: connect to <code>https://epicode.cn/api/mcp</code> with an API key; the catalog is 13 family tools covering 70 operations (see above). <code>tools/list</code> is authoritative.</li>
-  <li>SSE: authenticated clients request a one-use ticket with <code>POST /api/v1/stream/ticket</code>, then connect to <code>GET /api/v1/stream?ticket=...</code>. Mint a fresh ticket on every reconnect; never place an API key in the URL.</li>
-  <li>L0: poll <code>GET /api/v1/drive/inbox</code>, then acknowledge via <code>POST /api/v1/drive/ack</code> with <code>drive_id</code>, <code>executed</code>, and <code>outcome</code>. Ack requires an active primary executor.</li>
+  <li>REST: <code>POST /api/v1/remember</code>, <code>POST /api/v1/search</code> (mode omitted = account default: 4D ranking, hybrid fills only the tail; explicit modes <code>exact</code>, <code>semantic</code>, <code>hybrid</code>, <code>space4</code>) with <code>X-API-Key</code>. Full reference: <a href="/docs.md">docs.md</a>.</li>
+  <li>MCP: connect to <code>https://epicode.cn/api/mcp</code> with an API key; the catalog is 7 MCP tools covering 30 operations (see above). <code>tools/list</code> is authoritative.</li>
 </ul>
 
 <h2>Live data (for AI: fetch, don't trust doc snapshots)</h2>
-<p><code>GET /api/stats/public</code> returns current aggregate fields such as <code>total_users</code>, <code>total_memories</code>, <code>total_skills</code>, <code>total_mcp_tools</code>, and <code>total_mcp_operations</code>. Every count on this page is a dated snapshot; fetch the endpoint for current figures.</p>
+<p><code>GET /api/stats/public</code> returns current aggregate fields such as <code>total_users</code>, <code>total_memories</code>, <code>total_mcp_tools</code>, and <code>total_mcp_operations</code>. Every count on this page is a dated snapshot; fetch the endpoint for current figures.</p>
 
 <h2>4D retrieval vs the previous default (S1 verdict, 2026-12-01)</h2>
 <p>Production engine, one account of ~3.1k memories. L2, time-anchored synthetic queries, 5 seeds × n=200: Δ nDCG (4D − hybrid) = +0.036 / +0.131 / +0.138 / +0.112 / +0.105 (mean ≈ +0.10), 5/5 significant. L1, 109 real queries rated by three independent blind LLM judges (not humans): 4D preferred 74 : 28 (no majority 7), sign test p = 6e-6, agreement 89.9–97.2%. Released-binary check (v2.15.3 and v2.15.4, replayed through the API against the harness rebuilt on the same corpus): the shipped 4D ranking matches the harness on every query with eligible hits (same order and same top-1 on 103/103; 6 more empty on both sides after governance). Same check for v2.15.5/v2.15.6 with the whole-word label bridge (2026-12-05): same order and same top-1 on 102/102, none differ, 7 empty on both sides, every returned hit carrying a bridged label. Latency on the same 109 queries (v2.15.6): mode=space4 p50 2 ms / p90 4 ms; the account default (4D, Hybrid backfill only for a short page) p50 10 ms / p90 20–23 ms; the previous default hybrid p50 187 ms / p90 266 ms on the first run after a restart, when every query pays its embedding, and 32 ms / 42 ms once the query text's embedding is cached. The latency figures first published for v2.15.3 and v2.15.4 (6 ms / 73 ms, 4 ms / 13 ms, 26 ms / 82 ms) were measured while the embedding model was switched off by its breaker and are withdrawn. Caveat: single account, LLM-judged; the earlier "Δ≈+0.14" came from a shadow engine and is superseded.</p>
@@ -57,17 +55,16 @@
 <p>LongMemEval-S oracle, 500 questions, hit@10 loose (answer text within top-10; not LLM-judged accuracy):</p>
 <table>
 <tr><th>mode</th><th>score</th></tr>
-<tr><td>graph+PPR</td><td>65.6%</td></tr>
+<tr><td>graph+PPR (removed in v3.0)</td><td>65.6%</td></tr>
 <tr><td>semantic</td><td>62.0%</td></tr>
 <tr><td>hybrid</td><td>56.4%</td></tr>
 </table>
-<p>Search latency P50 (ms): exact 22.9 · semantic 7.5 · graph 32.8 · hybrid 55.1. Knowledge-graph health: density 100/100, orphans 0.0%, 49.4 relations/memory. Methodology and full evidence: <a href="/benchmarks.md">benchmarks.md</a>.</p>
-<p class="note">Honest disclosures: single-session-preference remains near zero under retrieval-only eval; a rule-based router was tested and rejected (auto 55.0%, worse than every fixed mode).</p>
+<p>Search latency P50 (ms): exact 22.9 · semantic 7.5 · hybrid 55.1. Knowledge-graph health: density 100/100, orphans 0.0%, 49.4 relations/memory. Methodology and full evidence: <a href="/benchmarks.md">benchmarks.md</a>.</p>
+<p class="note">Honest disclosures: single-session-preference remains near zero under retrieval-only eval; a rule-based router was tested and rejected (auto 55.0%, worse than every fixed mode) and removed in v3.0 together with graph+PPR as a separate mode.</p>
 
 <h2>Protocols</h2>
 <ul>
-  <li><a href="/l0.md">L0 — Active Inference</a>: REST/MCP drive inbox, SSE projection, acknowledgement lifecycle, and executor requirements.</li>
-  <li><a href="/smrp.md">SMRP v1.0 Final</a>: Structured Memory Response Protocol; memory responses carry tiers and retrieval provenance. Skills use separate marketplace APIs.</li>
+  <li><a href="/smrp.md">SMRP v1.0 Final</a>: Structured Memory Response Protocol; memory responses carry tiers and retrieval provenance.</li>
 </ul>
 
 <h2>For humans</h2>

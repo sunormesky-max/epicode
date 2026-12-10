@@ -6,7 +6,7 @@ use crate::engine::knowledge::KnowledgeGraph;
 /// 重要性下限宪法(O-A, 推演v2病灶A): 所有**活记忆**自动降权路径的统一地板。
 ///
 /// # Constitutional policy
-/// - **Live floor** = `IMPORTANCE_FLOOR` (0.3): governor decay, dream `recompute_importance`,
+/// - **Live floor** = `IMPORTANCE_FLOOR` (0.3): governor decay,
 ///   quarantine demotion, write-time supersede ×0.15, feedback clamps.
 /// - **Tombstone** = `FORGET_IMPORTANCE` (0.01): **explicit exception** only when the path
 ///   also sets `valid_to` (explicit forget, zombie/session/bridge TTL, merge absorb, janitor).
@@ -19,10 +19,29 @@ pub const IMPORTANCE_FLOOR: f64 = 0.3;
 /// Explicit exception to `IMPORTANCE_FLOOR` — see module docs on `IMPORTANCE_FLOOR`.
 pub const FORGET_IMPORTANCE: f64 = 0.01;
 
-/// Clamp a live (non-tombstone) importance to the constitutional floor / ceiling.
-pub fn clamp_live_importance(importance: f64) -> f64 {
-    importance.clamp(IMPORTANCE_FLOOR, 3.0)
-}
+// ── 固定的维护阈值(v3.0 起不再自适应演化, 取原默认值) ──
+
+/// 簇内标签熵超过该值才裂变。
+pub const FISSION_ENTROPY_THRESHOLD: f64 = 0.3;
+/// 参与裂变判定的最小簇大小。
+pub const FISSION_MIN_CLUSTER_SIZE: usize = 6;
+/// 两次裂变之间的最少 tick 数。
+pub const FISSION_COOLDOWN_TICKS: u64 = 10;
+/// 两个簇的核质心距离小于该值才合并。
+pub const MERGE_DISTANCE: f64 = 5.0;
+/// 两个簇的标签 Jaccard 相似度下限(低于则不合并)。
+pub const MERGE_LABEL_SIMILARITY: f64 = 0.2;
+/// 两个整理周期之间的最少 tick 数。
+pub const DREAM_INTERVAL_TICKS: u64 = 50;
+/// 低质量隔离的质量阈值。
+pub const EVICTION_MASS_THRESHOLD: f64 = 0.3;
+
+// ── 写入去重(Mem0 调和)阈值 ──
+
+/// D1发现的缺陷修复: Mem0 调和阈值类别感知 — 对话类记忆(同会话轮次天然高相似)
+/// 曾用统一0.92, LongMemEval试点628写入仅存86(87%被连环supersede且不进检索)
+pub const MEM0_SUPERSEDE_KNOWLEDGE: f64 = 0.92;
+pub const MEM0_SUPERSEDE_DIALOGUE: f64 = 0.985; // 对话类: 仅近乎完全重复才替换
 
 pub struct GovernorResult {
     pub recurrent_ids: Vec<u64>,
@@ -553,9 +572,6 @@ mod tests {
         assert!((IMPORTANCE_FLOOR - 0.3).abs() < 1e-9);
         assert!((FORGET_IMPORTANCE - 0.01).abs() < 1e-9);
         const _: () = assert!(FORGET_IMPORTANCE < IMPORTANCE_FLOOR);
-        assert!((clamp_live_importance(0.05) - IMPORTANCE_FLOOR).abs() < 1e-9);
-        assert!((clamp_live_importance(2.5) - 2.5).abs() < 1e-9);
-        assert!((clamp_live_importance(9.0) - 3.0).abs() < 1e-9);
     }
 
     #[test]

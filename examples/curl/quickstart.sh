@@ -28,8 +28,8 @@ curl -s -X POST "$BASE_URL/search" \
   -d '{"query":"curl example","limit":5}'
 
 echo
-echo "== ask =="
-curl -s -X POST "$BASE_URL/ask" \
+echo "== recall =="
+curl -s -X POST "$BASE_URL/recall" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: $API_KEY" \
-  -d '{"question":"What did the curl example store?","depth":2}'
+  -d '{"query":"What did the curl example store?","depth":2}'

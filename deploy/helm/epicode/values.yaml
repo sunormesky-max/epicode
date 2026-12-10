@@ -32,7 +32,6 @@ env:
   LLM_API_KEY: ""              # REQUIRED for LLM features (primary)
   LLM_API_BASE: ""            # optional, OpenAI-compatible endpoint
   LLM_MODEL: ""               # optional, model name
-  REDIS_URL: ""                # optional, enables distributed rate limiting
   RUST_LOG: "info"
   EPICODE_LISTEN_ADDR: "0.0.0.0:9111"
 
@@ -112,12 +111,6 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 5
   targetCPUUtilizationPercentage: 80
-
-redis:
-  enabled: true
-  image: redis:7-alpine
-  persistence:
-    enabled: false  # cache is rebuildable
 
 nodeSelector: {}
 tolerations: []

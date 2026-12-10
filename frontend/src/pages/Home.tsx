@@ -4,9 +4,9 @@ import { useI18nContext } from '@/i18n/useI18n';
 import Layout from '@/components/Layout';
 import { getPublicStats } from '@/lib/api';
 import {
-  Database, Search, GitBranch, Plug, Brain, RefreshCw, Compass,
-  Network, Layers, Shield, Eye, MessageSquare, ArrowRight,
-  Zap, Lock, Globe, Code2, Radio,
+  Database, Search, GitBranch, Plug, Brain, RefreshCw,
+  Network, Layers, Shield, Eye, ArrowRight,
+  Zap, Lock, Globe, Code2,
   Monitor, Cloud, Home as HomeIcon, Smartphone
 } from 'lucide-react';
 
@@ -14,7 +14,7 @@ import {
  * 意识场 — The Field
  *
  * 首页不是章节堆叠,是一次下潜:
- * 表面(意识层) → 地层(功能) → 仪器(上手) → 星座(技能) → 意志(L0) → 同步 → 沉积(归档) → 账本(API) → 入场
+ * 表面(意识层) → 地层(功能) → 仪器(上手) → 星座(能力) → 同步 → 入场
  * 滚动驱动背景地平线抬升,文字是地形,不是卡片。
  */
 
@@ -36,27 +36,12 @@ function ScrollReveal({ children, delay = 0, className = '' }: { children: React
   );
 }
 
-// ── 实时遥测: 背景SSE发布的认知状态 ──
-function useFieldTelemetry() {
-  const [tele, setTele] = useState<{ live: boolean; energy?: number; status?: string }>({ live: false });
-  useEffect(() => {
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail as { energy: number; cognitiveStatus: string };
-      setTele({ live: true, energy: d.energy, status: d.cognitiveStatus });
-    };
-    window.addEventListener('cognitive-update', h);
-    return () => window.removeEventListener('cognitive-update', h);
-  }, []);
-  return tele;
-}
-
 // ── 深度标尺: 场内导航 ──
 const FIELD_SECTIONS = [
   { id: 'field-surface', label: 'SURFACE' },
   { id: 'field-strata', label: 'STRATA' },
   { id: 'field-instrument', label: 'INSTRUMENT' },
   { id: 'field-constellation', label: 'CONSTELLATION' },
-  { id: 'field-will', label: 'WILL' },
   { id: 'field-sync', label: 'SYNC' },
   { id: 'field-entry', label: 'ENTRY' },
 ];
@@ -147,7 +132,6 @@ function StratumHeading({ overline, title, sub }: { overline?: string; title: st
 function HeroSection() {
   const { t } = useI18nContext();
   const [stats, setStats] = useState<{ users: string; memories: string; tools: string } | null>(null);
-  const tele = useFieldTelemetry();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -156,7 +140,7 @@ function HeroSection() {
         if (controller.signal.aborted) return;
         const users = d.total_users ?? 0;
         const memories = d.total_memories ?? 0;
-        // v2.15 lists 13 family tools over 70 operations; the headline number is the operations
+        // tools/list shows 7 family tools over 30 flat operations; the headline number is the operations
         const tools = d.total_mcp_operations ?? d.total_mcp_tools ?? 0;
         const fmt = (n: number) => n >= 1000000 ? `${(n / 1000000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
         setStats({ users: fmt(users), memories: fmt(memories), tools: tools > 0 ? String(tools) : '...' });
@@ -173,7 +157,7 @@ function HeroSection() {
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }}
           style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-tertiary)', letterSpacing: '0.08em', marginBottom: 28 }}
         >
-          field · {tele.live ? `live · ${tele.status} · e=${tele.energy}` : 'ambient'}
+          field · ambient
         </motion.p>
 
         <motion.h1
@@ -272,34 +256,6 @@ function DepthMeter() {
     <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-cyan)', letterSpacing: '0.14em' }}>
       DIVE −{String(Math.round(d * 1000)).padStart(4, '0')}m
     </span>
-  );
-}
-
-// 叛逆者 R5: 意志流 — 网站展示自己的欲望(真实 drive 信号 ticker;匿名无SSE则隐藏)
-function WillTicker() {
-  const [sigs, setSigs] = useState<{ id: number; intent: string; urgency: string }[]>([]);
-  useEffect(() => {
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail as { signals?: { id: number; intent_type: string; urgency: string }[] };
-      if (Array.isArray(d.signals) && d.signals.length > 0) {
-        setSigs(prev => [...d.signals!.map(s => ({ id: s.id, intent: s.intent_type, urgency: s.urgency })), ...prev].slice(0, 4));
-      }
-    };
-    window.addEventListener('drive-update', h);
-    return () => window.removeEventListener('drive-update', h);
-  }, []);
-  if (sigs.length === 0) return null;
-  return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 px-6 py-2 overflow-hidden" style={{ background: 'rgba(7,7,10,0.82)', backdropFilter: 'blur(10px)', borderTop: '1px solid var(--border-light)' }}>
-      <div className="flex gap-8 whitespace-nowrap" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-        <span style={{ color: 'var(--accent-cyan)', letterSpacing: '0.14em' }}>WILL STREAM</span>
-        {sigs.map(s => (
-          <span key={s.id} style={{ color: 'var(--text-tertiary)' }}>
-            #{s.id} · <span style={{ color: 'var(--text-secondary)' }}>{s.intent}</span> · {s.urgency}
-          </span>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -428,30 +384,28 @@ const { results } = await res.json();`}
   );
 }
 
-// ── 星座: 系统技能 — 桌面散布星座,移动降级网格 ──
-function SystemSkillsSection() {
+// ── 星座: 内置能力 — 桌面散布星座,移动降级网格 ──
+function CapabilitiesSection() {
   const { t } = useI18nContext();
   // x/y: 星座坐标(%); ang: 连线朝向场心的角度(deg)
-  const skills = [
-    { icon: Brain, name: 'home.skill1.name', desc: 'home.skill1.desc', x: 6, y: 6, ang: 28 },
-    { icon: RefreshCw, name: 'home.skill2.name', desc: 'home.skill2.desc', x: 40, y: 0, ang: 55 },
-    { icon: Compass, name: 'home.skill3.name', desc: 'home.skill3.desc', x: 74, y: 10, ang: 82 },
-    { icon: Network, name: 'home.skill4.name', desc: 'home.skill4.desc', x: 88, y: 40, ang: 118 },
-    { icon: Layers, name: 'home.skill5.name', desc: 'home.skill5.desc', x: 28, y: 42, ang: 12 },
-    { icon: Shield, name: 'home.skill6.name', desc: 'home.skill6.desc', x: 56, y: 32, ang: 80 },
-    { icon: Eye, name: 'home.skill7.name', desc: 'home.skill7.desc', x: 10, y: 74, ang: 46 },
-    { icon: MessageSquare, name: 'home.skill8.name', desc: 'home.skill8.desc', x: 52, y: 70, ang: 70 },
+  const capabilities = [
+    { icon: Brain, name: 'home.cap1.name', desc: 'home.cap1.desc', x: 6, y: 8, ang: 28 },
+    { icon: RefreshCw, name: 'home.cap2.name', desc: 'home.cap2.desc', x: 74, y: 2, ang: 82 },
+    { icon: Network, name: 'home.cap3.name', desc: 'home.cap3.desc', x: 40, y: 30, ang: 55 },
+    { icon: Layers, name: 'home.cap4.name', desc: 'home.cap4.desc', x: 6, y: 58, ang: 46 },
+    { icon: Shield, name: 'home.cap5.name', desc: 'home.cap5.desc', x: 52, y: 66, ang: 70 },
+    { icon: Eye, name: 'home.cap6.name', desc: 'home.cap6.desc', x: 86, y: 46, ang: 118 },
   ];
 
   return (
     <section id="field-constellation" className="relative py-28 sm:py-36 px-6 md:px-10">
       <div className="mx-auto max-w-6xl">
-        <StratumHeading overline="03 / CONSTELLATION" title={t('home.skills.title')} sub={t('home.skills.subtitle')} />
+        <StratumHeading overline="03 / CONSTELLATION" title={t('home.cap.title')} sub={t('home.cap.subtitle')} />
 
         {/* 桌面: 星座散布 */}
         <ScrollReveal>
-          <div className="relative hidden md:block" style={{ height: 460 }}>
-            {skills.map((s) => (
+          <div className="relative hidden md:block" style={{ height: 420 }}>
+            {capabilities.map((s) => (
               <div key={s.name} style={{ position: 'absolute', left: `${s.x}%`, top: `${s.y}%` }}>
                 {/* 连线: 从标签向场心方向伸出 */}
                 <div style={{
@@ -478,7 +432,7 @@ function SystemSkillsSection() {
 
         {/* 移动: 简单两列 */}
         <div className="grid grid-cols-2 gap-6 md:hidden">
-          {skills.map((s) => (
+          {capabilities.map((s) => (
             <div key={s.name} className="flex flex-col gap-2">
               <s.icon size={18} style={{ color: 'var(--accent-cyan)' }} />
               <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -490,84 +444,6 @@ function SystemSkillsSection() {
             </div>
           ))}
         </div>
-      </div>
-    </section>
-  );
-}
-
-// ── 意志: L0 — 紫色深层,编号行 ──
-function L0CapabilitiesSection() {
-  const { t } = useI18nContext();
-  const capabilities = [
-    { icon: Brain, title: t('home.l0cap.cap1Title'), desc: t('home.l0cap.cap1Desc') },
-    { icon: Zap, title: t('home.l0cap.cap2Title'), desc: t('home.l0cap.cap2Desc') },
-    { icon: RefreshCw, title: t('home.l0cap.cap3Title'), desc: t('home.l0cap.cap3Desc') },
-    { icon: Radio, title: t('home.l0cap.cap4Title'), desc: t('home.l0cap.cap4Desc') },
-  ];
-
-  return (
-    <section id="field-will" className="relative py-28 sm:py-36 px-6 md:px-10">
-      <div className="mx-auto max-w-6xl">
-        <ScrollReveal className="mb-14 md:mb-20">
-          <p style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--accent-purple)', letterSpacing: '0.18em', marginBottom: 14 }}>
-            04 / WILL · L0 ACTIVE INFERENCE
-          </p>
-          <h2 style={{
-            fontFamily: 'var(--font-display)', fontSize: 'clamp(34px, 5.5vw, 64px)', fontWeight: 700,
-            letterSpacing: '-0.03em', lineHeight: 1.05, color: 'var(--text-primary)', maxWidth: 680, marginBottom: 18,
-          }}>
-            {t('home.l0cap.title')}
-          </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: 18, lineHeight: 1.65, maxWidth: 540 }}>
-            {t('home.l0cap.subtitle')}
-          </p>
-        </ScrollReveal>
-
-        {capabilities.map((cap, i) => {
-          const Icon = cap.icon;
-          return (
-            <ScrollReveal key={i} delay={i * 0.06}>
-              <div className="grid grid-cols-1 md:grid-cols-[110px_1fr_1.2fr] gap-4 md:gap-10 py-10 border-t items-baseline" style={{ borderColor: 'var(--border-light)' }}>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(30px, 4vw, 44px)', fontWeight: 600, color: 'rgba(var(--accent-purple-rgb), 0.4)', lineHeight: 1 }}>
-                  W{i + 1}
-                </span>
-                <div className="flex items-center gap-3">
-                  <Icon size={18} style={{ color: 'var(--accent-purple)', flexShrink: 0 }} />
-                  <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px, 2.6vw, 26px)', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {cap.title}
-                  </h3>
-                </div>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 16, lineHeight: 1.7 }}>
-                  {cap.desc}
-                </p>
-              </div>
-            </ScrollReveal>
-          );
-        })}
-        <div style={{ height: 1, background: 'var(--border-light)' }} />
-
-        {/* 层级链 */}
-        <ScrollReveal className="mt-16">
-          <div className="flex flex-col md:flex-row items-start md:items-center gap-4 md:gap-6">
-            {[
-              { label: t('home.l0cap.layer1Label'), sub: t('home.l0cap.layer1Sub'), color: 'var(--accent-purple)' },
-              { label: t('home.l0cap.layer2Label'), sub: t('home.l0cap.layer2Sub'), color: 'var(--accent-cyan)' },
-              { label: t('home.l0cap.layer3Label'), sub: t('home.l0cap.layer3Sub'), color: 'var(--accent-cyan)' },
-            ].map((layer, i) => (
-              <div key={i} className="flex items-center gap-4 md:gap-6">
-                <div>
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 14, fontWeight: 600, color: layer.color }}>
-                    {layer.label}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>
-                    {layer.sub}
-                  </div>
-                </div>
-                {i < 2 && <ArrowRight size={18} style={{ color: 'var(--text-tertiary)' }} />}
-              </div>
-            ))}
-          </div>
-        </ScrollReveal>
       </div>
     </section>
   );
@@ -586,7 +462,7 @@ function CrossDeviceSection() {
   return (
     <section id="field-sync" className="relative py-28 sm:py-36 px-6 md:px-10">
       <div className="mx-auto max-w-6xl">
-        <StratumHeading overline="05 / SYNC" title={t('home.crossDevice.title')} sub={t('home.crossDevice.desc')} />
+        <StratumHeading overline="04 / SYNC" title={t('home.crossDevice.title')} sub={t('home.crossDevice.desc')} />
 
         <ScrollReveal>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-12">
@@ -617,10 +493,6 @@ function CrossDeviceSection() {
   );
 }
 
-// ── 沉积: 归档 — 深层安静列表 ──
-
-// ── 账本: API — mono 台账,无卡片壳 ──
-
 // ── 入场: CTA — 纯地形字 ──
 function CtaSection() {
   const { t } = useI18nContext();
@@ -629,7 +501,7 @@ function CtaSection() {
       <div className="mx-auto max-w-6xl">
         <ScrollReveal>
           <p style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--accent-cyan)', letterSpacing: '0.18em', marginBottom: 18 }}>
-            06 / ENTRY · ∞
+            05 / ENTRY · ∞
           </p>
           <h2 className="cta-bleed" style={{
             fontFamily: "var(--font-display)", fontSize: "clamp(44px, 9.5vw, 150px)", fontWeight: 700,
@@ -686,13 +558,11 @@ export default function Home() {
   return (
     <Layout>
       <DepthRail />
-      <WillTicker />
       <HeroSection />
       <MarqueeBanner />
       <FeaturesSection />
       <QuickStartSection />
-      <SystemSkillsSection />
-      <L0CapabilitiesSection />
+      <CapabilitiesSection />
       <CrossDeviceSection />
       <CtaSection />
     </Layout>
