@@ -2,7 +2,6 @@ use super::*;
 use crate::domain::tetra::EDGE_LENGTH;
 use crate::domain::tetra::{MemoryPayload, Tetrahedron};
 use crate::domain::vertex::Point3;
-use crate::engine::CategoryClassifier;
 use crate::engine::EmbeddingService;
 use crate::engine::GatewayCenter;
 use crate::engine::StorageManager;
@@ -616,12 +615,10 @@ fn build_scheduler_with_services(
     let rx = bus.subscribe();
     let energy = Arc::new(EnergyCenter::new(10000.0, 8.0, tx.clone(), bus.subscribe()));
     let knowledge = Arc::new(KnowledgeGraph::new());
-    let classifier = Arc::new(CategoryClassifier::new("", ""));
     let gateway = Arc::new(GatewayCenter::new(
         space.clone(),
         energy.clone(),
         cognitive.clone(),
-        classifier.clone(),
         tx.clone(),
         bus.subscribe(),
         knowledge.clone(),

@@ -89,7 +89,6 @@ mod tests {
     use crate::engine::adaptive::AdaptiveParams;
     use crate::engine::auto_pipeline::{self, AutoPipelineCtx};
     use crate::engine::bus::EventBus;
-    use crate::engine::classifier::CategoryClassifier;
     use crate::engine::cognitive::CognitiveEngine;
     use crate::engine::embedding::EmbeddingService;
     use crate::engine::energy::EnergyCenter;
@@ -156,7 +155,6 @@ mod tests {
             Arc::clone(&space),
             Arc::clone(&energy),
             Arc::new(CognitiveEngine::new("", "")),
-            Arc::new(CategoryClassifier::new("", "")),
             tx,
             bus.subscribe(),
             Arc::clone(&knowledge),

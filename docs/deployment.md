@@ -193,5 +193,4 @@ Stop the service before recovery. Preserve the state file and marker for diagnos
 |------------|----------|
 | Through Nginx (public) | `https://epicode.cn/api/v1` |
 | Direct backend (cloud) | `http://localhost:9111/v1` |
-| Direct backend (single-tenant) | `http://localhost:9110/v1` |
-| Health (either) | `http://localhost:9111/health` or `http://localhost:9110/v1/health` |
+| Health | `http://localhost:9111/health` |

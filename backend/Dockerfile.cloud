@@ -27,7 +27,6 @@ RUN groupadd -r epicode && useradd -r -g epicode -d /app -s /sbin/nologin epicod
 WORKDIR /app
 
 # Copy all backend binaries
-COPY --from=builder /build/target/release/epicode /app/
 COPY --from=builder /build/target/release/epicode-mcp /app/
 COPY --from=builder /build/target/release/epicode-bench /app/
 COPY --from=builder /build/target/release/epicode-migrate /app/

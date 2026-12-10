@@ -1,6 +1,5 @@
 // Core orchestration
 pub mod bus;
-pub mod grains;
 pub mod horizon;
 pub mod run_layers;
 pub mod scheduler;
@@ -9,8 +8,6 @@ pub mod scheduler;
 pub mod dream;
 pub mod gateway;
 pub mod governor;
-#[cfg(test)]
-mod importance_floor_bench;
 pub mod intake;
 pub mod janitor;
 pub mod storage;
@@ -25,7 +22,6 @@ pub mod search_engine;
 pub mod vector;
 
 // Cognitive & LLM
-pub mod classifier;
 pub mod cognitive;
 pub mod cognitive_hooks;
 pub mod insight;
@@ -75,7 +71,6 @@ use tokio::task::JoinHandle;
 use crate::domain::space::Space;
 
 use self::bus::EventBus;
-use self::classifier::CategoryClassifier;
 use self::cognitive::CognitiveEngine;
 use self::embedding::EmbeddingService;
 use self::energy::EnergyCenter;
@@ -399,7 +394,6 @@ impl Engine {
             space.clone(),
             energy.clone(),
             cognitive.clone(),
-            Arc::new(CategoryClassifier::new(&llm_key, &llm_model)),
             bus.sender(),
             bus.subscribe(),
             knowledge.clone(),
