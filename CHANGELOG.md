@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * **hnsw:** choose the extra start points of a search so every process agrees ([#466](https://github.com/sunormesky-max/epicode/issues/466)) ([05fa13d](https://github.com/sunormesky-max/epicode/commit/05fa13dc6b96fd1b8acec2eb8f4b565c4d07b58e)), closes [#451](https://github.com/sunormesky-max/epicode/issues/451)
 
+### Dependencies
+
+* frontend: autoprefixer 10.4.23 → 10.7.1 ([#457](https://github.com/sunormesky-max/epicode/pull/457)), recharts 3.10.1 → 3.11.3 ([#456](https://github.com/sunormesky-max/epicode/pull/456)), @types/node 26.6.6 → 26.6.11 ([#454](https://github.com/sunormesky-max/epicode/pull/454)), globals 17.14.0 → 17.15.0 ([#453](https://github.com/sunormesky-max/epicode/pull/453)); guard: ureq 3.5.2 → 3.6.0 ([#452](https://github.com/sunormesky-max/epicode/pull/452))
+
 ## [3.0.0](https://github.com/sunormesky-max/epicode/compare/v2.15.9...v3.0.0) (2026-12-10)
 
 
