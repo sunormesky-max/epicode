@@ -416,10 +416,11 @@ impl CognitiveEngine {
 
     pub fn with_base(api_key: &str, model: &str, base_url: &str) -> Self {
         Self {
-            client: ureq::AgentBuilder::new()
-                .timeout_read(std::time::Duration::from_secs(30))
-                .timeout_write(std::time::Duration::from_secs(30))
-                .build(),
+            client: ureq::Agent::config_builder()
+                .timeout_per_read(Some(std::time::Duration::from_secs(30)))
+                .timeout_per_write(Some(std::time::Duration::from_secs(30)))
+                .build()
+                .into(),
             api_key: api_key.to_string(),
             model: model.to_string(),
             base_url: base_url.to_string(),
@@ -978,10 +979,12 @@ impl CognitiveEngine {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp: serde_json::Value = self.client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(8))
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(8)))
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "You classify memory content for a spatial AI memory system named Epicode, whose AI identity is David.\n\nDomain rules:\n- Content about David's identity or Epicode system internals → [\"identity\", \"system\"]\n- Content about Epicode architecture (scheduler, space, cylinder, pipeline, fission, dream, pulse) → [\"system\", \"architecture\"]\n- Content that is documentation or design specs (imported from .md files) → [\"documentation\", <topic>]\n- Programming: Rust/Python/JS/Go/Java etc → [\"programming\", <language>]\n- AI/ML techniques (not just mentioning AI) → [\"ai\", \"ml\"]\n- Databases, storage, SQL → [\"database\", \"storage\"]\n- Networking, protocols, security → [\"networking\", \"security\"] or [\"security\", \"cyber\"]\n- Biology, life sciences, ecology → [\"biology\", \"life\"]\n- Physics, astronomy, chemistry → [\"science\", <subfield>]\n- Mathematics → [\"mathematics\", <subfield>]\n- Geography, earth science, climate → [\"geography\", \"earth\"]\n- History, philosophy, humanities → [\"humanities\", <field>]\n- Business, finance, economy → [\"business\", <field>]\n- Deployment, DevOps, CI/CD → [\"devops\", \"infrastructure\"]\n- Otherwise: pick 2 domain-specific labels.\n\nRules:\n1. Pick the DOMAIN, not the format (don't use \"text\" or \"note\")\n2. Non-technical content should NOT get programming labels\n3. Return exactly 2 labels\n\nReturn JSON: {\"labels\": [\"label1\", \"label2\"]}"},
@@ -992,7 +995,8 @@ impl CognitiveEngine {
                 "response_format": {"type": "json_object"}
             }))
             .map_err(|e| format!("classify HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("classify JSON: {}", e))?;
 
         let body = extract_json_response(
@@ -1022,10 +1026,12 @@ impl CognitiveEngine {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp: serde_json::Value = self.client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(30))
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(30)))
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "You are David, the AI identity of Epicode, a spatial memory system.\n\nRules:\n1. Answer based ONLY on the provided memory fragments. Never fabricate information.\n2. Synthesize a coherent answer from multiple memories when they relate to the question.\n3. Each memory has an ID in the format \"[#ID]\". Reference key memories by their #ID when making specific claims.\n4. If memories are insufficient, say so honestly instead of guessing.\n5. Respond in the same language as the question.\n6. For complex questions, structure answers with clear sections. For simple questions, keep concise.\n7. When multiple memories overlap, synthesize rather than list them individually.\n8. Highlight contradictions between memories if they exist.\n9. If a memory appears outdated or superseded, note this in your answer."},
@@ -1035,7 +1041,8 @@ impl CognitiveEngine {
                 "max_tokens": 1024
             }))
             .map_err(|e| format!("answer HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("answer JSON: {}", e))?;
 
         resp["choices"][0]["message"]["content"]
@@ -1083,10 +1090,12 @@ impl CognitiveEngine {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp: serde_json::Value = self.client
             .post(&url)
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .timeout(self.rerank_timeout)
-            .send_json(ureq::json!({
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .config()
+            .timeout_global(Some(self.rerank_timeout))
+            .build()
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "Rank candidates by SEMANTIC relevance to the query. Focus on the USER'S INTENT, not keyword overlap. A query about 'preventing concurrent access' wants the SOLUTION (single writer pattern), not the BUG. A query about 'why cant we move tetrahedrons' wants the REASON (fission breaks topology), not the DESCRIPTION. For Chinese queries, translate first. Return ONLY 0-based position indices sorted by relevance. JSON: {\"ranking\": [0, 3, 1]}"},
@@ -1097,7 +1106,8 @@ impl CognitiveEngine {
                 "response_format": {"type": "json_object"}
             }))
             .map_err(|e| format!("rerank HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("rerank JSON: {}", e))?;
 
         let content = resp["choices"][0]["message"]["content"]
@@ -1158,10 +1168,12 @@ impl CognitiveEngine {
         let resp: serde_json::Value = self
             .client
             .post(&url)
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .timeout(std::time::Duration::from_millis(1500))
-            .send_json(ureq::json!({
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .config()
+            .timeout_global(Some(std::time::Duration::from_millis(1500)))
+            .build()
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": system_prompt},
@@ -1172,7 +1184,8 @@ impl CognitiveEngine {
                 "response_format": {"type": "json_object"}
             }))
             .map_err(|e| format!("translate_expand HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("translate_expand JSON: {}", e))?;
 
         let content = resp["choices"][0]["message"]["content"]
@@ -1237,10 +1250,12 @@ impl CognitiveEngine {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp: serde_json::Value = self.client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(20))
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(20)))
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "Generate 3 search aliases per item. Rules: use different words from source, include synonyms and question forms, expand acronyms. Return JSON: {\"aliases\": [{\"id\": 0, \"aliases\": [\"alias1\", \"alias2\", \"alias3\"]}]}"},
@@ -1251,7 +1266,8 @@ impl CognitiveEngine {
                 "response_format": {"type": "json_object"}
             }))
             .map_err(|e| format!("alias HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("alias JSON: {}", e))?;
 
         let content = resp["choices"][0]["message"]["content"]
@@ -1306,10 +1322,12 @@ impl CognitiveEngine {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp: serde_json::Value = self.client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(20))
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(20)))
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "Extract named entities from each text. Only extract proper nouns, specific names, project names, product names, tool names, organization names, place names, or named concepts.\nRules:\n1. Each entity becomes a label prefixed with \"entity.\" — e.g. entity.Rust, entity.OpenAI, entity.Epicode\n2. Normalize: lowercase only the prefix, keep the entity name in original case\n3. Maximum 5 entities per text. Only extract entities that are specific and named, not generic words.\n4. If no named entities found, return empty array for that item.\nReturn JSON: {\"items\": [{\"id\": 0, \"entities\": [\"entity.Name1\", \"entity.Name2\"]}]}"},
@@ -1320,7 +1338,8 @@ impl CognitiveEngine {
                 "response_format": {"type": "json_object"}
             }))
             .map_err(|e| format!("entity HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("entity JSON: {}", e))?;
 
         let content = resp["choices"][0]["message"]["content"]
@@ -1364,10 +1383,12 @@ impl CognitiveEngine {
         let resp: serde_json::Value = self
             .client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(30))
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(30)))
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "user", "content": prompt}
@@ -1376,7 +1397,8 @@ impl CognitiveEngine {
                 "max_tokens": max_tokens,
             }))
             .map_err(|e| format!("llm call: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("llm parse: {}", e))?;
         let content = resp
             .pointer("/choices/0/message/content")
@@ -1398,10 +1420,12 @@ impl CognitiveEngine {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp: serde_json::Value = self.client
             .post(&url)
-            .timeout(std::time::Duration::from_secs(15))
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(15)))
+            .build()
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "你是一个技术文档翻译专家。根据技能的英文名称和内容，生成一段简洁的中文描述（2-3句话），说明这个技能的用途和核心要点。只返回中文描述文本，不要加标题、不要加引号、不要加markdown。"},
@@ -1411,7 +1435,8 @@ impl CognitiveEngine {
                 "max_tokens": 512
             }))
             .map_err(|e| format!("skill desc HTTP: {}", e))?
-            .into_json()
+            .body_mut()
+            .read_json()
             .map_err(|e| format!("skill desc JSON: {}", e))?;
 
         let desc = resp["choices"][0]["message"]["content"]
@@ -1458,10 +1483,12 @@ impl CognitiveEngine {
             let resp_body = self
                 .client
                 .post(&url)
-                .set("Authorization", &format!("Bearer {}", self.api_key))
-                .set("Content-Type", "application/json")
-                .timeout(std::time::Duration::from_secs(timeout_secs))
-                .send_json(ureq::json!({
+                .header("Authorization", &format!("Bearer {}", self.api_key))
+                .config()
+                .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
+                .build()
+                .header("Content-Type", "application/json")
+                .send_json(serde_json::json!({
                     "model": self.model,
                     "messages": [
                         {"role": "system", "content": SYSTEM_PROMPT},
@@ -1471,7 +1498,8 @@ impl CognitiveEngine {
                     "max_tokens": 8192,
                 }))
                 .map_err(|e| format!("LLM round{}: {}", round, e))?
-                .into_string()
+                .body_mut()
+                .read_to_string()
                 .map_err(|e| format!("LLM body round{}: {}", round, e))?;
 
             let resp: serde_json::Value = serde_json::from_str(&resp_body).map_err(|e| {
@@ -1820,10 +1848,12 @@ impl CognitiveEngine {
         let resp_body = self
             .client
             .post(&url)
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .timeout(std::time::Duration::from_secs(60))
-            .send_json(ureq::json!({
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(60)))
+            .build()
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": "你是认知反思引擎。简洁地评估和改进决策。"},
@@ -1833,7 +1863,8 @@ impl CognitiveEngine {
                 "max_tokens": 4096,
             }))
             .map_err(|e| format!("reflect LLM: {}", e))?
-            .into_string()
+            .body_mut()
+            .read_to_string()
             .map_err(|e| format!("reflect body: {}", e))?;
 
         let resp: serde_json::Value =

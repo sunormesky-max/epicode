@@ -43,15 +43,18 @@ fn llm_chat(system: &str, user: &str, max_tokens: u64) -> Result<String, String>
         .map_err(|_| "LLM_API_KEY unset".to_string())?;
     let model = std::env::var("LLM_MODEL").unwrap_or_else(|_| "deepseek-chat".into());
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(std::time::Duration::from_secs(10))
-        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .into();
     let resp: serde_json::Value = agent
         .post(&format!("{}/v1/chat/completions", base))
-        .timeout(std::time::Duration::from_secs(90))
-        .set("Authorization", &format!("Bearer {}", key))
-        .set("Content-Type", "application/json")
-        .send_json(ureq::json!({
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(90)))
+        .build()
+        .header("Authorization", &format!("Bearer {}", key))
+        .header("Content-Type", "application/json")
+        .send_json(serde_json::json!({
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
@@ -62,7 +65,8 @@ fn llm_chat(system: &str, user: &str, max_tokens: u64) -> Result<String, String>
             "response_format": {"type": "json_object"}
         }))
         .map_err(|e| format!("consciousness LLM HTTP: {}", e))?
-        .into_json()
+        .body_mut()
+        .read_json()
         .map_err(|e| format!("consciousness LLM parse: {}", e))?;
 
     let raw = resp["choices"][0]["message"]["content"]

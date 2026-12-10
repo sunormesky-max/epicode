@@ -29,10 +29,12 @@ impl CategoryClassifier {
     pub fn new(api_key: &str, model: &str) -> Self {
         Self {
             categories: RwLock::new(HashMap::new()),
-            client: ureq::AgentBuilder::new()
-                .timeout_read(std::time::Duration::from_secs(30))
-                .timeout_write(std::time::Duration::from_secs(5))
-                .build(),
+            client: ureq::Agent::config_builder()
+                .timeout_connect(Some(std::time::Duration::from_secs(30)))
+                .timeout_per_read(Some(std::time::Duration::from_secs(30)))
+                .timeout_per_write(Some(std::time::Duration::from_secs(5)))
+                .build()
+                .into(),
             api_key: api_key.to_string(),
             model: model.to_string(),
             enabled: !api_key.is_empty(),
@@ -104,9 +106,9 @@ impl CategoryClassifier {
         let url = format!("{}/v1/chat/completions", base);
         let resp = self.client
             .post(&url)
-            .set("Authorization", &format!("Bearer {}", self.api_key))
-            .set("Content-Type", "application/json")
-            .send_json(ureq::json!({
+            .header("Authorization", &format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .send_json(serde_json::json!({
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": CLASSIFY_PROMPT},
@@ -118,8 +120,8 @@ impl CategoryClassifier {
             }));
 
         match resp {
-            Ok(resp) => {
-                let body: serde_json::Value = resp.into_json().unwrap_or_default();
+            Ok(mut resp) => {
+                let body: serde_json::Value = resp.body_mut().read_json().unwrap_or_default();
                 if let Some(content_str) = body["choices"][0]["message"]["content"].as_str() {
                     if let Ok(parsed) = serde_json::from_str::<ClassifyResult>(content_str) {
                         return parsed;

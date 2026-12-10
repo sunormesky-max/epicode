@@ -65,9 +65,11 @@ impl Alerter {
             Self::build_payload(&sev, title, detail, &self.host)
         };
         let resp = ureq::post(url)
-            .set("Content-Type", "application/json")
-            .timeout(std::time::Duration::from_secs(5))
-            .send_string(&payload);
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(5)))
+            .build()
+            .header("Content-Type", "application/json")
+            .send(&payload);
         if let Err(e) = resp {
             tracing::warn!("[alert] webhook send failed ({}): {}", title, e);
         }

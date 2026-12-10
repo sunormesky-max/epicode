@@ -17,7 +17,7 @@ impl EmbeddingService {
     #[cfg(test)]
     pub(crate) fn disabled_for_test() -> Self {
         Self {
-            client: ureq::AgentBuilder::new().build(),
+            client: ureq::Agent::config_builder().build().into(),
             api_key: String::new(),
             api_url: String::new(),
             model: String::new(),
@@ -30,7 +30,7 @@ impl EmbeddingService {
     #[cfg(test)]
     pub(crate) fn with_api_url_for_test(api_url: &str) -> Self {
         Self {
-            client: ureq::AgentBuilder::new().build(),
+            client: ureq::Agent::config_builder().build().into(),
             api_key: String::new(),
             api_url: api_url.to_string(),
             model: "test".to_string(),
@@ -53,7 +53,7 @@ impl EmbeddingService {
             || api_url.contains("127.0.0.1");
 
         Self {
-            client: ureq::AgentBuilder::new().build(),
+            client: ureq::Agent::config_builder().build().into(),
             enabled: !api_key.is_empty() || is_ollama,
             api_key,
             api_url,
@@ -87,19 +87,21 @@ impl EmbeddingService {
         let mut req = self
             .client
             .post(&self.api_url)
-            .timeout(std::time::Duration::from_secs(3))
-            .set("Content-Type", "application/json");
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(3)))
+            .build()
+            .header("Content-Type", "application/json");
         if !self.api_key.is_empty() {
-            req = req.set("Authorization", &format!("Bearer {}", self.api_key));
+            req = req.header("Authorization", &format!("Bearer {}", self.api_key));
         }
 
         let body: serde_json::Value = if is_ollama {
-            ureq::json!({
+            serde_json::json!({
                 "model": self.model,
                 "input": truncated
             })
         } else {
-            ureq::json!({
+            serde_json::json!({
                 "model": self.model,
                 "input": truncated,
                 "encoding_format": "float"
@@ -108,28 +110,32 @@ impl EmbeddingService {
 
         // 瞬时网络错误重试 1 次（500ms 间隔），避免抖动导致静默空 embedding
         let resp: serde_json::Value = match req.send_json(body.clone()) {
-            Ok(r) => r
-                .into_json()
+            Ok(mut r) => r
+                .body_mut()
+                .read_json()
                 .map_err(|e| format!("embedding JSON: {}", e))?,
             Err(e) => {
-                let is_transient = matches!(e, ureq::Error::Transport(_));
+                let is_transient = matches!(e, ureq::Error::Io(_));
                 if is_transient {
                     tracing::warn!("[Embedding] transient error ({}), retrying after 500ms", e);
                     std::thread::sleep(std::time::Duration::from_millis(500));
-                    // 重建请求（ureq Request 被 send_json 消耗）
+                    // 重建请求（ureq RequestBuilder 被 send_json 消耗）
                     let mut retry_req = self
                         .client
                         .post(&self.api_url)
-                        .timeout(std::time::Duration::from_secs(3))
-                        .set("Content-Type", "application/json");
+                        .config()
+                        .timeout_global(Some(std::time::Duration::from_secs(3)))
+                        .build()
+                        .header("Content-Type", "application/json");
                     if !self.api_key.is_empty() {
                         retry_req =
-                            retry_req.set("Authorization", &format!("Bearer {}", self.api_key));
+                            retry_req.header("Authorization", &format!("Bearer {}", self.api_key));
                     }
                     retry_req
                         .send_json(body)
                         .map_err(|e| format!("embedding HTTP retry: {}", e))?
-                        .into_json()
+                        .body_mut()
+                        .read_json()
                         .map_err(|e| format!("embedding JSON: {}", e))?
                 } else {
                     return Err(format!("embedding HTTP: {}", e));
@@ -261,7 +267,7 @@ mod tests {
     #[test]
     fn service_disabled_without_key() {
         let svc = EmbeddingService {
-            client: ureq::AgentBuilder::new().build(),
+            client: ureq::Agent::config_builder().build().into(),
             api_key: String::new(),
             api_url: DEFAULT_EMBEDDING_URL.to_string(),
             model: DEFAULT_EMBEDDING_MODEL.to_string(),
