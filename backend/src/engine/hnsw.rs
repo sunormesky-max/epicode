@@ -12,6 +12,9 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 pub struct HnswIndex {
     nodes: HashMap<u64, HnswNode>,
     entry_point: Option<u64>,
+    /// 最小和最大的节点 id: 检索时当确定性的副起点 (#451); 图空了是 None
+    first_id: Option<u64>,
+    last_id: Option<u64>,
     max_level: usize,
     _m: usize,
     m_max: usize,
@@ -35,6 +38,8 @@ impl HnswIndex {
         Self {
             nodes: HashMap::new(),
             entry_point: None,
+            first_id: None,
+            last_id: None,
             max_level: 0,
             _m: m,
             m_max,
@@ -64,6 +69,8 @@ impl HnswIndex {
             );
             self.entry_point = Some(id);
             self.max_level = level;
+            self.first_id = Some(id);
+            self.last_id = Some(id);
             return;
         }
 
@@ -101,6 +108,8 @@ impl HnswIndex {
                 connections,
             },
         );
+        self.first_id = Some(self.first_id.map_or(id, |first| first.min(id)));
+        self.last_id = Some(self.last_id.map_or(id, |last| last.max(id)));
 
         // Wire connections at each level
         for lc in (0..=level.min(self.max_level)).rev() {
@@ -136,18 +145,15 @@ impl HnswIndex {
             return vec![];
         }
 
-        // 起点多样本化(债清): 单一起点贪心下降在微型图偶漏精确NN — 加随机副起点取最优
+        // 起点多样本化(债清): 单一起点贪心下降在微型图偶漏精确NN — 多算两个副起点取最优.
+        // 取最小和最大的节点 id, 每个进程都一样. 按 HashMap 迭代序挑的话, 重启前后同一个查询会
+        // 从不同的地方下降, 结果跟着变, 而且每次检索都要把全部 id 复制一遍. 最多三个节点时
+        // 它们就是全部候选, 不必多算.
         let ep = self.entry_point.unwrap();
         let mut current = ep;
         let mut current_dist = distance(&self.nodes[&ep].embedding, query);
         if self.nodes.len() > 3 {
-            let extra: Vec<u64> = {
-                let v: Vec<u64> = self.nodes.keys().copied().collect();
-                // 简单多样本: 取头尾+中间 (确定性, 免RNG依赖)
-                let n = v.len();
-                vec![v[0], v[n / 2], v[n - 1]]
-            };
-            for alt in extra {
+            for alt in [self.first_id, self.last_id].into_iter().flatten() {
                 if alt == ep {
                     continue;
                 }
@@ -209,8 +215,22 @@ impl HnswIndex {
             }
         }
         if self.entry_point == Some(id) {
-            self.entry_point = self.nodes.keys().next().copied();
+            self.entry_point = self.pick_entry();
         }
+        if self.first_id == Some(id) || self.last_id == Some(id) {
+            self.first_id = self.nodes.keys().min().copied();
+            self.last_id = self.nodes.keys().max().copied();
+        }
+    }
+
+    /// 入口被删掉之后另选一个: 层数最高的节点, 同层取最小 id — 不随 HashMap 的迭代序变
+    fn pick_entry(&self) -> Option<u64> {
+        let top = self.nodes.values().map(|n| n.connections.len()).max()?;
+        self.nodes
+            .iter()
+            .filter(|(_, n)| n.connections.len() == top)
+            .map(|(id, _)| *id)
+            .min()
     }
 
     pub fn len(&self) -> usize {
@@ -401,5 +421,91 @@ mod tests {
         assert_eq!(idx.len(), 100);
         let r = idx.search_knn(&[0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], 5, 50);
         assert_eq!(r.len(), 5);
+    }
+
+    /// 副起点跟着节点走: 插入时两端只往外长, 删掉端点后重算
+    #[test]
+    fn extra_start_points_follow_the_nodes() {
+        let mut idx = HnswIndex::new(4, 4, 10);
+        assert_eq!((idx.first_id, idx.last_id), (None, None));
+        for i in [7u64, 3, 9, 5] {
+            idx.insert(i, vec![(i as f64).sin(), (i as f64).cos(), 0.5, 0.25]);
+        }
+        assert_eq!((idx.first_id, idx.last_id), (Some(3), Some(9)));
+        idx.remove(3);
+        assert_eq!((idx.first_id, idx.last_id), (Some(5), Some(9)));
+        idx.remove(9);
+        assert_eq!((idx.first_id, idx.last_id), (Some(5), Some(7)));
+        idx.remove(5);
+        idx.remove(7);
+        assert_eq!((idx.first_id, idx.last_id), (None, None));
+    }
+
+    /// 手工拼图用的一个节点: 编号、二维向量、每一层的连接
+    type HandNode = (u64, [f64; 2], Vec<Vec<u64>>);
+
+    /// 手工拼一张图: 每个节点的向量、各层的连接, 以及入口和层数, 都按给定的来
+    fn hand_graph(nodes: &[HandNode], entry_point: u64, max_level: usize) -> HnswIndex {
+        let mut map = HashMap::new();
+        for (id, embedding, links) in nodes {
+            map.insert(
+                *id,
+                HnswNode {
+                    _id: *id,
+                    embedding: embedding.to_vec(),
+                    connections: links.iter().map(|l| l.iter().copied().collect()).collect(),
+                },
+            );
+        }
+        let first_id = map.keys().min().copied();
+        let last_id = map.keys().max().copied();
+        HnswIndex {
+            nodes: map,
+            entry_point: Some(entry_point),
+            first_id,
+            last_id,
+            max_level,
+            _m: 4,
+            m_max: 4,
+            m_max0: 8,
+            ef_construction: 40,
+            ml: 0.5,
+            _dims: 2,
+        }
+    }
+
+    /// 入口所在的连通块里没有离查询最近的点 (删掉桥节点之后会这样): 从最小或最大的节点 id
+    /// 出发要能走到另一个连通块里把它找回来. 两个方向各验一次 — 答案是最小 id 时靠 first_id,
+    /// 答案是最大 id 时靠 last_id. 远处那一块故意放 20 个点: 靠碰运气挑起点基本挑不到答案
+    #[test]
+    fn extra_start_points_reach_what_the_entry_cannot() {
+        let query = [1.0, 0.0];
+        // 20 个点都在查询的反方向, 连成一条链; 链头是入口, 比其余点多一层
+        let far_side = |first: u64| {
+            (first..first + 20)
+                .map(|id| {
+                    let links = if id == first {
+                        vec![vec![id + 1], vec![id + 1]]
+                    } else if id == first + 19 {
+                        vec![vec![id - 1]]
+                    } else {
+                        vec![vec![id - 1, id + 1]]
+                    };
+                    (id, [-1.0, 0.0], links)
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // 答案是最小 id: 1 在查询的方向上, 孤立无连接; 2..21 是远处那一块, 入口是 2
+        let mut answer_is_the_smallest_id: Vec<HandNode> = vec![(1, [1.0, 0.0], vec![])];
+        answer_is_the_smallest_id.extend(far_side(2));
+        let g = hand_graph(&answer_is_the_smallest_id, 2, 1);
+        assert_eq!(g.search_knn(&query, 1, 4)[0].0, 1);
+
+        // 编号倒过来: 答案成了最大的 id, 入口成了最小的 id
+        let mut answer_is_the_largest_id = far_side(1);
+        answer_is_the_largest_id.push((21, [1.0, 0.0], vec![]));
+        let g = hand_graph(&answer_is_the_largest_id, 1, 1);
+        assert_eq!(g.search_knn(&query, 1, 4)[0].0, 21);
     }
 }
