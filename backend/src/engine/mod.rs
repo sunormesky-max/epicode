@@ -797,11 +797,13 @@ impl Engine {
                     let data = std::fs::read(&backup_path).unwrap_or_default();
                     let filename = format!("epicode_{}_{}.db", self.user_id, timestamp);
                     match ureq::post(&webhook)
-                        .set("Content-Type", "application/octet-stream")
-                        .set("X-Filename", &filename)
-                        .set("X-User", &self.user_id)
-                        .timeout(std::time::Duration::from_secs(60))
-                        .send_bytes(&data)
+                        .config()
+                        .timeout_global(Some(std::time::Duration::from_secs(60)))
+                        .build()
+                        .header("Content-Type", "application/octet-stream")
+                        .header("X-Filename", &filename)
+                        .header("X-User", &self.user_id)
+                        .send(&data)
                     {
                         Ok(_) => tracing::info!(
                             "[Backup] uploaded {} ({}KB) to remote",

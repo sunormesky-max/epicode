@@ -1445,11 +1445,12 @@ impl McpHandler {
             used_min,
             remaining_min
         );
-        let agent = ureq::AgentBuilder::new()
-            .timeout(std::time::Duration::from_secs(6))
-            .build();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(6)))
+            .build()
+            .into();
         let resp = agent.post("http://127.0.0.1:9112/decide")
-            .set("Content-Type", "application/json")
+            .header("Content-Type", "application/json")
             .send_json(serde_json::json!({
                 "state": state,
                 "questions": {
@@ -1459,7 +1460,7 @@ impl McpHandler {
                         "criteria": {"yes_stop": "Agent should stop now", "no_continue": "Agent should continue"}}
                 }
             }));
-        let body: serde_json::Value = resp.ok()?.into_json().ok()?;
+        let body: serde_json::Value = resp.ok()?.body_mut().read_json().ok()?;
         if body["ok"].as_bool() != Some(true) {
             return None;
         }
@@ -1523,18 +1524,20 @@ impl McpHandler {
             description.chars().take(120).collect::<String>(),
             result_text.chars().take(800).collect::<String>(),
             cm, ca, cr, cc, cps_tl, self_q);
-        let agent = ureq::AgentBuilder::new()
-            .timeout_read(std::time::Duration::from_secs(30))
-            .timeout_write(std::time::Duration::from_secs(5))
-            .build();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(std::time::Duration::from_secs(30)))
+            .timeout_per_read(Some(std::time::Duration::from_secs(30)))
+            .timeout_per_write(Some(std::time::Duration::from_secs(5)))
+            .build()
+            .into();
         // P35b: MiniMax空输出(think耗尽tokens)自动重试一次 — DSH轮实证的"评审离线"多为空输出而非真离线
         for attempt in 1..=2u32 {
             if attempt == 2 {
                 tracing::info!("[task-judge] 首次调用失败/空输出, 自动重试第2次");
             }
             let resp = agent.post(&format!("{}/v1/chat/completions", base))
-            .set("Authorization", &format!("Bearer {}", api_key))
-            .set("Content-Type", "application/json")
+            .header("Authorization", &format!("Bearer {}", api_key))
+            .header("Content-Type", "application/json")
             .send_json(serde_json::json!({
                 "model": model,
                 "messages": [
@@ -1544,8 +1547,8 @@ impl McpHandler {
                 "temperature": 0.0, "max_tokens": 3072,
                 "response_format": {"type": "json_object"}
             }));
-            if let Ok(resp) = resp {
-                let body: serde_json::Value = resp.into_json().unwrap_or_default();
+            if let Ok(mut resp) = resp {
+                let body: serde_json::Value = resp.body_mut().read_json().unwrap_or_default();
                 if let Some(content) = body["choices"][0]["message"]["content"].as_str() {
                     // MiniMax-M3 是推理模型: 剥离 <think> 块与 markdown 围栏再解析
                     let cleaned = match content.find("</think>") {

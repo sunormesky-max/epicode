@@ -909,10 +909,12 @@ fn optimize_descriptions_impl(
     let model = std::env::var("LLM_MODEL").unwrap_or_else(|_| "MiniMax-M3".to_string());
     let base =
         std::env::var("LLM_API_BASE").unwrap_or_else(|_| "https://api.minimaxi.com".to_string());
-    let agent = ureq::AgentBuilder::new()
-        .timeout_read(std::time::Duration::from_secs(30))
-        .timeout_write(std::time::Duration::from_secs(5))
-        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(30)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(30)))
+        .timeout_per_write(Some(std::time::Duration::from_secs(5)))
+        .build()
+        .into();
 
     let mut report = Vec::new();
     for s in cands {
@@ -922,8 +924,8 @@ fn optimize_descriptions_impl(
             s.name, md_head, s.description.as_deref().unwrap_or("(无)")
         );
         let resp = agent.post(&format!("{}/v1/chat/completions", base))
-            .set("Authorization", &format!("Bearer {}", api_key))
-            .set("Content-Type", "application/json")
+            .header("Authorization", &format!("Bearer {}", api_key))
+            .header("Content-Type", "application/json")
             .send_json(serde_json::json!({
                 "model": model,
                 "messages": [
@@ -934,8 +936,9 @@ fn optimize_descriptions_impl(
                 "response_format": {"type": "json_object"}
             }));
         let new_desc = match resp {
-            Ok(r) => {
-                let body: serde_json::Value = r.into_json().map_err(|e| e.to_string())?;
+            Ok(mut r) => {
+                let body: serde_json::Value =
+                    r.body_mut().read_json().map_err(|e| e.to_string())?;
                 let content = body["choices"][0]["message"]["content"]
                     .as_str()
                     .unwrap_or("");
