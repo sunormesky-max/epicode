@@ -1,10 +1,11 @@
+// aes-gcm's OsRng implements rand_core 0.6 while the rand crate is on a newer
+// generation, so the trait has to come from aes-gcm's own re-export
 use aes_gcm::{
-    aead::{Aead, KeyInit, OsRng},
+    aead::{rand_core::RngCore, Aead, KeyInit, OsRng},
     Aes256Gcm, Nonce,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hmac::{Hmac, Mac};
-use rand::RngCore;
 use sha2::Sha256;
 use zeroize::Zeroize;
 

@@ -833,16 +833,15 @@ impl GatewayCenter {
 
         if !in_layer.is_empty() {
             use rand::Rng;
-            let orphan_roll: f64 = rand::thread_rng().gen();
+            let orphan_roll: f64 = rand::rng().random();
             let has_label_anchor = in_layer
                 .iter()
                 .any(|(_, _, ls)| ls.iter().any(|label| labels.contains(label)));
             if !has_label_anchor && orphan_roll < 0.07 {
                 let z = zone.center_z();
-                use rand::Rng;
-                let mut rng = rand::thread_rng();
-                let angle: f64 = rng.gen_range(0.0..std::f64::consts::TAU);
-                let dist: f64 = rng.gen_range(8.0..15.0);
+                let mut rng = rand::rng();
+                let angle: f64 = rng.random_range(0.0..std::f64::consts::TAU);
+                let dist: f64 = rng.random_range(8.0..15.0);
                 let orphan_pos = Point3::new(angle.cos() * dist, angle.sin() * dist, z);
                 let result = clamp_z(self.find_adjacent_position(orphan_pos));
                 tracing::debug!(
