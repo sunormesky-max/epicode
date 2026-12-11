@@ -330,7 +330,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "One operation per call (`*` marks required params):\n- `projects` → project_list: List all projects that have memories stored, with memory counts Params: none\n- `sessions` → session_list: List recent session summaries with timestamps Params: limit\n- `session_summary` → session_summary: Summarize what was accomplished in this coding session Params: accomplished*, blockers, next_steps*, project",
+            "description": "One operation per call (`*` marks required params):\n- `projects` → project_list: List the projects that have memories, largest first, each with the number of live memories in its scope (a memory is in a project's scope when its text or it… Params: none\n- `sessions` → session_list: List recent session summaries with timestamps and age in days Params: limit\n- `session_summary` → session_summary: Summarize what was accomplished in this coding session Params: accomplished*, blockers, next_steps*, project",
             "enum": [
               "projects",
               "sessions",
