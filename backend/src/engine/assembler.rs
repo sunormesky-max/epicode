@@ -35,7 +35,6 @@ enum SectionKind {
     Constraints,
     KnownPatterns,
     KnownBlockers,
-    Identity,
 }
 
 impl SectionKind {
@@ -68,10 +67,6 @@ impl SectionKind {
                 "fix" => 95,
                 _ => 40,
             },
-            Self::Identity => match intent {
-                "temporal" => 75,
-                _ => 20,
-            },
         }
     }
 }
@@ -97,7 +92,6 @@ impl ContextAssembler {
         let mut latest_session: Option<&(u64, MemoryPayload)> = None;
         let mut recent_decisions: Vec<&(u64, MemoryPayload)> = Vec::new();
         let mut patterns: Vec<&(u64, MemoryPayload)> = Vec::new();
-        let mut identities: Vec<&(u64, MemoryPayload)> = Vec::new();
         let mut project_ctx: Vec<&(u64, MemoryPayload)> = Vec::new();
         let mut constraints: Vec<String> = Vec::new();
         let mut blockers: Vec<&(u64, MemoryPayload)> = Vec::new();
@@ -114,7 +108,9 @@ impl ContextAssembler {
             {
                 current_state = Some(m);
             }
+            // only a summary that still says where the work stands
             if (has_category(&m.1, "session-summary") || labels.contains("session"))
+                && !is_stale(&m.1)
                 && (latest_session.is_none() || m.1.timestamp > latest_session.unwrap().1.timestamp)
             {
                 latest_session = Some(m);
@@ -124,9 +120,6 @@ impl ContextAssembler {
             }
             if has_category(&m.1, "pattern") && !is_stale(&m.1) {
                 patterns.push(m);
-            }
-            if labels.contains("identity") || labels.contains("system") {
-                identities.push(m);
             }
             if labels.contains("project-context") || labels.contains("architecture") {
                 project_ctx.push(m);
@@ -185,15 +178,9 @@ impl ContextAssembler {
         if let Some(session) = latest_session {
             used_ids.insert(session.0);
             let age_hours = (now - session.1.timestamp) / 3600;
-            let time_desc = format_time_ago(age_hours);
-            let mut title = format!("## Latest Session ({time_desc}");
-            if age_hours >= 24 * SESSION_STALE_DAYS {
-                title.push_str(" — may be stale");
-            }
-            title.push(')');
             sections.push(Section {
                 kind: SectionKind::LatestSession,
-                title,
+                title: format!("## Latest Session ({})", format_time_ago(age_hours)),
                 body: truncate(&session.1.content, 800),
                 token_estimate: estimate_tokens(&session.1.content, 800),
             });
@@ -318,18 +305,6 @@ impl ContextAssembler {
             }
         }
 
-        if !identities.is_empty() {
-            let id = &identities[0];
-            if !used_ids.contains(&id.0) && id.1.content.len() > 10 {
-                sections.push(Section {
-                    kind: SectionKind::Identity,
-                    title: "## Identity".to_string(),
-                    body: truncate(&id.1.content, 200),
-                    token_estimate: estimate_tokens(&id.1.content, 200),
-                });
-            }
-        }
-
         // Sort by priority and build output within token budget
         sections.sort_by_key(|s| std::cmp::Reverse(s.kind.priority(intent)));
 
@@ -407,12 +382,13 @@ pub fn age_days(p: &MemoryPayload) -> i64 {
 }
 
 /// Whether a memory is too old to speak for the project: a state record, a
-/// session summary, or a decision or a pattern that was not saved as
-/// knowledge. What was saved to keep never goes stale this way.
+/// session summary (or a memory merely labelled a session), or a decision or a
+/// pattern that was not saved as knowledge. What was saved to keep never goes
+/// stale this way.
 pub fn is_stale(p: &MemoryPayload) -> bool {
     let limit = if has_category(p, "state") {
         STATE_STALE_DAYS
-    } else if has_category(p, "session-summary") {
+    } else if has_category(p, "session-summary") || p.labels.iter().any(|l| l == "session") {
         SESSION_STALE_DAYS
     } else if is_saved_knowledge(p) {
         return false;
@@ -647,35 +623,53 @@ mod tests {
     }
 
     #[test]
-    fn stale_state_and_session_say_so() {
+    fn a_stale_state_says_so_and_a_stale_session_is_left_out() {
         let state = make_mem_at(
             1,
             "[state] | project: Epicode | v3 is live",
             vec!["state"],
             10 * 86400,
         );
-        let session = make_mem_at(
+        let old_session = make_mem_at(
             2,
             "[session] accomplished: x | next_steps: y",
             vec!["session-summary"],
             10 * 86400,
         );
-        let result = ContextAssembler::assemble(&[state, session], &[], 15, "general");
+        let result =
+            ContextAssembler::assemble(&[state.clone(), old_session.clone()], &[], 15, "general");
         assert!(result.contains("## Current State (10d ago — stale"));
-        assert!(result.contains("## Latest Session (10d ago — may be stale)"));
+        assert!(!result.contains("Latest Session"));
 
-        let fresh = ContextAssembler::assemble(
-            &[make_mem_at(
-                1,
-                "[state] | project: Epicode | v3 is live",
-                vec!["state"],
-                3600,
-            )],
-            &[],
-            15,
-            "general",
+        let fresh_session = make_mem(
+            3,
+            "[session] accomplished: z | next_steps: ship it",
+            vec!["session-summary"],
         );
-        assert!(fresh.contains("## Current State (1h ago)"));
+        let result =
+            ContextAssembler::assemble(&[state, old_session, fresh_session], &[], 15, "general");
+        assert!(result.contains("## Latest Session (just now)"));
+        assert!(result.contains("ship it"));
+        assert!(!result.contains("accomplished: x"));
+    }
+
+    #[test]
+    fn a_memory_merely_labelled_a_session_goes_stale_too() {
+        let old = make_mem_at(1, "handover notes", vec!["session"], 10 * 86400);
+        assert!(is_stale(&old.1));
+        let result = ContextAssembler::assemble(&[old], &[], 15, "general");
+        assert!(!result.contains("Latest Session"));
+    }
+
+    #[test]
+    fn a_tagged_memory_is_not_shown_as_the_identity() {
+        let tagged = make_mem(
+            1,
+            "the project runs on the old architecture",
+            vec!["identity", "system"],
+        );
+        let result = ContextAssembler::assemble(&[tagged], &[], 15, "general");
+        assert!(result.is_empty(), "{result}");
     }
 
     #[test]
