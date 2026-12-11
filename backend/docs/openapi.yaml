@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Epicode Cloud API
   description: Memory service with a 4D tetrahedral space, hybrid BM25 + vector retrieval, a knowledge graph, multi-tenant isolation, and an MCP endpoint
-  version: 3.0.1
+  version: 3.1.0
   contact:
     name: Epicode Support
     email: sunormesky@gmail.com
@@ -49,7 +49,7 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: ok }
-                  version: { type: string, example: 3.0.1 }
+                  version: { type: string, example: 3.1.0 }
                   success: { type: boolean, example: true }
 
   /ready:
