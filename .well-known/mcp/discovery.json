@@ -181,8 +181,9 @@
       "inputSchema": {
         "properties": {
           "category": {
-            "description": "One of: decision, pattern, preference, finding, session-summary",
+            "description": "One of: state (the project's current situation, replaces the previous state), decision, pattern, preference, finding, session-summary",
             "enum": [
+              "state",
               "decision",
               "pattern",
               "preference",
@@ -225,7 +226,7 @@
             "type": "string"
           },
           "summary": {
-            "description": "What was done or decided",
+            "description": "For state: the project's current situation. Otherwise: what was done or decided",
             "type": "string"
           },
           "task": {

@@ -796,7 +796,8 @@ export class EpicodeClient {
 
   /**
    * Save a session finding or decision via the MCP `ctx_save` tool.
-   * `category` is one of decision, pattern, preference, finding,
+   * `category` is one of state (the project's current situation; replaces
+   * the previous state), decision, pattern, preference, finding,
    * session-summary; when omitted the server classifies the summary itself.
    */
   async contextSave(

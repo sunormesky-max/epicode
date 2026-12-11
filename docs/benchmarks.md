@@ -243,19 +243,6 @@ A realistic coding session was simulated with 26 requests covering a full workfl
 | Vertex sharing clustering | Verified | 99% sharing rate |
 | `context_observe` | Defective | Creates duplicate memories |
 
-### Enhancement Magnitude Estimates
-
-| Scenario | No-Memory Baseline | With Epicode | Improvement |
-|----------|-------------------|--------------|-------------|
-| Exact fact recall | 0% | 82% hit rate | +82 points |
-| Project decision trace | 0% | 62% avg_sim | +62 points |
-| Pattern / convention retrieval | 0% | 100% >0.5 | +50 points |
-| Cross-session context | 0% | ctx_load available | Qualitative leap |
-| Bug pattern avoidance | 0% | 63% sim | +63 points |
-| Pure semantic generalization | 0% | 44% sim | +20 points |
-
-**Summary:** Exact match +60–80 points, semantic generalization +20–30 points, overall +40–60 points.
-
 ---
 
 ## Hardware Requirements

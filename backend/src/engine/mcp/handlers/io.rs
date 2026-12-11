@@ -1,5 +1,79 @@
 use super::super::*;
 use crate::domain::tetra::MemoryPayload;
+use crate::engine::assembler::{has_category, is_retired};
+
+/// The project an enforced rule is filed under, if it names one: a
+/// `project: X` clause in its text or a `project:X` label.
+fn declared_project(content: &str, labels: &[String]) -> Option<String> {
+    let in_text = content
+        .split(" | ")
+        .find_map(|part| part.strip_prefix("project: "));
+    let in_label = labels.iter().find_map(|l| l.strip_prefix("project:"));
+    in_text.or(in_label).map(|p| p.trim().to_string())
+}
+
+/// Whether an enforced rule is in scope for a project load. A rule that names
+/// no project applies everywhere; one that names another project does not.
+pub(in crate::engine::mcp) fn rule_applies_to(
+    content: &str,
+    labels: &[String],
+    project: &str,
+) -> bool {
+    match declared_project(content, labels) {
+        None => true,
+        Some(declared) => declared.eq_ignore_ascii_case(project),
+    }
+}
+
+/// The scope rule every project load uses: a memory belongs to a project when
+/// its text mentions the project or it carries the project as a label, either
+/// way spelled in any case.
+fn in_project(p: &MemoryPayload, project: &str) -> bool {
+    let project = project.to_lowercase();
+    p.content.to_lowercase().contains(&project)
+        || p.labels.iter().any(|l| l.to_lowercase() == project)
+}
+
+/// Whether a state record falls in the scope a save or load names: with a
+/// project, the records that mention it; without one, only unscoped records.
+fn same_state_scope(p: &MemoryPayload, project: &str) -> bool {
+    if project.is_empty() {
+        !p.content.contains(" | project: ")
+    } else {
+        in_project(p, project)
+    }
+}
+
+/// Labels the context save tool files an entry under: the `ctx-` label that
+/// marks it as saved knowledge plus the plain category the loaders look up.
+pub(in crate::engine::mcp) fn ctx_save_labels(category: &str) -> Vec<String> {
+    if category.starts_with("custom:") {
+        vec![format!("ctx-{category}")]
+    } else {
+        vec![format!("ctx-{category}"), category.to_string()]
+    }
+}
+
+/// The `current_state` field of a context load: what the project looks like
+/// right now, and how old that picture is.
+fn state_json(state: Option<&(u64, MemoryPayload)>) -> serde_json::Value {
+    let Some((id, p)) = state else {
+        return serde_json::Value::Null;
+    };
+    let now = chrono::Utc::now().timestamp();
+    let age_days = (now - p.timestamp) / 86400;
+    serde_json::json!({
+        "id": id,
+        "age_days": age_days,
+        "stale": age_days >= crate::engine::assembler::STATE_STALE_DAYS,
+        "content": truncate_str(&p.content, 4000),
+    })
+}
+
+/// Keeps only the memories that still count, newest first.
+fn keep_current(items: &mut Vec<(u64, MemoryPayload)>) {
+    items.retain(|(_, p)| !is_retired(p));
+}
 
 pub(in crate::engine::mcp) struct ExtractedMemory {
     category: String,
@@ -228,13 +302,15 @@ impl McpHandler {
         let stats = sched.api_stats();
 
         let task = if task_arg.is_empty() {
-            let sessions = sched.api_list_by_labels(&["session-summary"], 5);
+            let sessions = sched
+                .api_list_by_labels(&["session-summary", "ctx-session-summary"], 5)
+                .into_iter()
+                .filter(|(_, p)| !is_retired(p))
+                .collect::<Vec<_>>();
             let filtered: Vec<_> = if !project.is_empty() {
                 sessions
                     .into_iter()
-                    .filter(|(_, p)| {
-                        p.content.contains(project) || p.labels.iter().any(|l| l == project)
-                    })
+                    .filter(|(_, p)| in_project(p, project))
                     .collect()
             } else {
                 sessions
@@ -281,7 +357,10 @@ impl McpHandler {
             task_arg.to_string()
         };
 
-        let enforced = sched.api_get_enforced_rules();
+        let mut enforced = sched.api_get_enforced_rules();
+        if !project.is_empty() && !global_scope {
+            enforced.retain(|(_, content, labels)| rule_applies_to(content, labels, project));
+        }
 
         let health = {
             let feedback_mems = sched.api_list_by_labels(&["feedback"], 50);
@@ -334,24 +413,27 @@ impl McpHandler {
             let mut search_results = sched.api_search(&query, 20).unwrap_or_default();
 
             if !project.is_empty() && !global_scope {
-                search_results.retain(|(_, _, _, p)| {
-                    p.content.contains(project) || p.labels.iter().any(|l| l == project)
-                });
+                search_results.retain(|(_, _, _, p)| in_project(p, project));
             }
 
             let mut label_results: Vec<(u64, MemoryPayload)> = Vec::new();
-            for lbl in &["session-summary", "decision", "pattern"] {
-                let items = sched.api_list_by_labels(&[*lbl], 5);
+            for lbl in &["state", "session-summary", "decision", "pattern"] {
+                let ctx_lbl = format!("ctx-{lbl}");
+                let items = sched.api_list_by_labels(&[*lbl, ctx_lbl.as_str()], 5);
                 for (id, p) in items {
-                    if global_scope
-                        || project.is_empty()
-                        || p.content.contains(project)
-                        || p.labels.iter().any(|l| l == project)
-                    {
+                    if is_retired(&p) {
+                        continue;
+                    }
+                    if global_scope || project.is_empty() || in_project(&p, project) {
                         label_results.push((id, p));
                     }
                 }
             }
+
+            let current_state = label_results
+                .iter()
+                .find(|(_, p)| has_category(p, "state"))
+                .cloned();
 
             let mut all_memories: Vec<(u64, MemoryPayload)> = Vec::new();
             for (id, _, _, p) in &search_results {
@@ -387,6 +469,7 @@ impl McpHandler {
                 "task": task,
                 "intent_detected": intent.primary_intent,
                 "task_context": task_context,
+                "current_state": state_json(current_state.as_ref()),
                 "assembled_context": narrative,
                 "enforced_constraints": enforced.iter().map(|(_, c, l)| serde_json::json!({"content": c, "labels": l})).take(10).collect::<Vec<_>>(),
                 "total_memories": stats.tetra_count,
@@ -398,25 +481,41 @@ impl McpHandler {
             }));
         }
 
-        let mut decisions = sched.api_list_by_labels(&["decision", "architecture"], 15);
-        let mut patterns = sched.api_list_by_labels(&["pattern", "convention"], 15);
-        let mut bugs = sched.api_list_by_labels(&["bug", "fix"], 15);
-        let mut sessions = sched.api_list_by_labels(&["session-summary"], 15);
-        let mut preferences = sched.api_list_by_labels(&["preference", "ctx-preference"], 15);
+        let mut states = sched.api_list_by_labels(&["state", "ctx-state"], 15);
+        let mut decisions =
+            sched.api_list_by_labels(&["decision", "architecture", "ctx-decision"], 40);
+        let mut patterns = sched.api_list_by_labels(&["pattern", "convention", "ctx-pattern"], 40);
+        let mut bugs = sched.api_list_by_labels(&["bug", "fix"], 40);
+        let mut sessions =
+            sched.api_list_by_labels(&["session-summary", "ctx-session-summary"], 40);
+        let mut preferences = sched.api_list_by_labels(&["preference", "ctx-preference"], 40);
+
+        for list in [
+            &mut states,
+            &mut decisions,
+            &mut patterns,
+            &mut bugs,
+            &mut sessions,
+            &mut preferences,
+        ] {
+            keep_current(list);
+        }
 
         let filter_project = |items: &mut Vec<(u64, MemoryPayload)>| {
             if project.is_empty() {
                 return;
             }
-            items.retain(|(_, p)| {
-                p.content.contains(project) || p.labels.iter().any(|l| l == project)
-            });
+            items.retain(|(_, p)| in_project(p, project));
         };
+        filter_project(&mut states);
         filter_project(&mut decisions);
         filter_project(&mut patterns);
         filter_project(&mut bugs);
         filter_project(&mut sessions);
         filter_project(&mut preferences);
+
+        // newest first is how the label index returns them
+        let current_state = states.first().cloned();
 
         let to_json = |items: Vec<(u64, MemoryPayload)>| -> Vec<serde_json::Value> {
             items.into_iter().take(10).map(|(id, p)| {
@@ -431,6 +530,9 @@ impl McpHandler {
             }
             Some(serde_json::json!({"category": name, "items": items}))
         };
+        if let Some(s) = add_section("state", to_json(states)) {
+            sections.push(s);
+        }
         if let Some(s) = add_section("decisions", to_json(decisions)) {
             sections.push(s);
         }
@@ -460,6 +562,7 @@ impl McpHandler {
             serde_json::json!({
                 "context_loaded": true,
                 "mode": "general",
+                "current_state": state_json(current_state.as_ref()),
                 "sections": sections,
                 "high_priority_memories": high_priority,
                 "total_memories": stats.tetra_count,
@@ -491,6 +594,7 @@ impl McpHandler {
             // 验证用户提供的 category，规范化到已知集合
             let c = category_raw.trim().to_lowercase();
             const VALID: &[&str] = &[
+                "state",
                 "decision",
                 "pattern",
                 "finding",
@@ -517,17 +621,77 @@ impl McpHandler {
         }
         let content = content_parts.join(" | ");
 
-        let mut labels = vec![format!("ctx-{}", category)];
+        let mut labels = ctx_save_labels(&category);
         if !project.is_empty() {
             labels.push(sanitize_label(project));
         }
 
-        self.create_echo(
+        let echo = self.create_echo_as(
             "ctx_save",
             &content,
             labels,
             serde_json::json!({"category": category, "auto_classified": category_raw.is_empty()}),
-        )
+            category == "state",
+        );
+        if category == "state" {
+            self.retire_previous_states(echo, project)
+        } else {
+            echo
+        }
+    }
+
+    /// After a state record is stored, every other current state of the same
+    /// scope gives way to it. Reports the retired ids alongside the echo.
+    fn retire_previous_states(
+        &self,
+        mut echo: serde_json::Value,
+        project: &str,
+    ) -> serde_json::Value {
+        let Some(new_id) = echo["data"]["id"].as_u64() else {
+            return echo;
+        };
+        let mut retired = Vec::new();
+        for (id, p) in self
+            .engine
+            .scheduler()
+            .api_list_by_labels(&["state", "ctx-state"], 100)
+        {
+            if id == new_id || is_retired(&p) || !same_state_scope(&p, project) {
+                continue;
+            }
+            let mut labels = p.labels.clone();
+            labels.push("superseded".to_string());
+            match self.replace_labels(id, labels) {
+                Ok(()) => retired.push(id),
+                Err(e) => tracing::warn!("[ctx_save] previous state #{} left current: {}", id, e),
+            }
+        }
+        echo["data"]["superseded_states"] = serde_json::json!(retired);
+        echo
+    }
+
+    /// Swap a memory's label set everywhere it is kept: space, storage, label index.
+    fn replace_labels(&self, id: u64, new_labels: Vec<String>) -> Result<(), String> {
+        let space = self.engine.space();
+        let old_labels = space
+            .get_tetrahedron(id)
+            .map(|t| t.data.labels.clone())
+            .unwrap_or_default();
+        space.update_labels(id, new_labels.clone())?;
+        if let Err(e) = self
+            .engine
+            .scheduler
+            .storage_handle()
+            .update_labels(id, &new_labels)
+        {
+            let _ = space.update_labels(id, old_labels);
+            return Err(e);
+        }
+        self.engine
+            .scheduler
+            .gateway_handle()
+            .update_label_index(id, &old_labels, &new_labels);
+        Ok(())
     }
 
     /// 从 summary 内容推断类别（无需 LLM 的轻量启发式）
@@ -753,5 +917,73 @@ impl McpHandler {
                 "items": session_data,
             }),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem(content: &str, labels: &[&str]) -> MemoryPayload {
+        MemoryPayload {
+            content: content.to_string(),
+            labels: labels.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_rule_that_names_a_project_is_that_projects_alone() {
+        let own = "[pattern] | project: Epicode | rule: one writer";
+        let other = "[pattern] | project: 智税云 | rule: heartbeat";
+        let free = "[pattern] | rule: commit small";
+        assert!(rule_applies_to(own, &[], "Epicode"));
+        assert!(rule_applies_to(own, &[], "epicode"));
+        assert!(!rule_applies_to(other, &[], "Epicode"));
+        assert!(rule_applies_to(free, &[], "Epicode"));
+        assert!(!rule_applies_to(
+            "anything",
+            &["enforced".to_string(), "project:Other".to_string()],
+            "Epicode"
+        ));
+        assert!(rule_applies_to(
+            "anything",
+            &["enforced".to_string(), "project:Epicode".to_string()],
+            "Epicode"
+        ));
+    }
+
+    #[test]
+    fn saved_entries_carry_the_label_the_loaders_look_up() {
+        assert_eq!(
+            ctx_save_labels("decision"),
+            vec!["ctx-decision", "decision"]
+        );
+        assert_eq!(ctx_save_labels("state"), vec!["ctx-state", "state"]);
+        assert_eq!(ctx_save_labels("custom:foo"), vec!["ctx-custom:foo"]);
+    }
+
+    #[test]
+    fn a_state_belongs_to_the_scope_it_names() {
+        let scoped = mem(
+            "[state] | project: Epicode | v3 is live",
+            &["ctx-state", "state", "Epicode"],
+        );
+        let unscoped = mem("[state] | v3 is live", &["ctx-state", "state"]);
+        assert!(same_state_scope(&scoped, "Epicode"));
+        assert!(same_state_scope(&scoped, "epicode"));
+        assert!(!same_state_scope(&scoped, "Other"));
+        assert!(!same_state_scope(&scoped, ""));
+        assert!(same_state_scope(&unscoped, ""));
+        assert!(!same_state_scope(&unscoped, "Epicode"));
+    }
+
+    #[test]
+    fn a_project_is_recognized_however_it_is_spelled() {
+        let by_text = mem("[decision] | project: epicode | one writer", &["decision"]);
+        let by_label = mem("one writer", &["decision", "Epicode"]);
+        assert!(in_project(&by_text, "Epicode"));
+        assert!(in_project(&by_label, "epicode"));
+        assert!(!in_project(&by_text, "Other"));
     }
 }

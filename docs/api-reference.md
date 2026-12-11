@@ -107,8 +107,8 @@ The sections below list the 30 operations by the tool that owns them.
 
 | Operation | Description |
 |------|-------------|
-| `load` (`ctx_load`) | Load project context for the current coding session. |
-| `save` (`ctx_save`) | Save a finding or decision from the current session. |
+| `load` (`ctx_load`) | Load project context for the current coding session. Saved knowledge that has expired or been replaced is left out; enforced rules that name another project are not injected. |
+| `save` (`ctx_save`) | Save a finding or decision from the current session as durable knowledge. `category=state` stores the project's current situation (what it is, what is next, what must not be touched) and replaces the previous state; `ctx_load` returns it first as `current_state`. |
 | `observe` (`context_observe`) | Send recent dialogue; the system extracts and stores memories, deduplicating against existing ones. |
 
 ### `pattern` — Enforced Patterns

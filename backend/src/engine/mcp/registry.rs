@@ -326,7 +326,7 @@ pub const TOOLS: &[Tool] = &[
         name: "ctx_load",
         family: "context",
         op: "load",
-        description: "Load project context for the current coding session. If a task is provided, uses intent-aware retrieval for precision. Call this at the START of every new session before writing any code.",
+        description: "Load project context for the current coding session. If a task is provided, uses intent-aware retrieval for precision. Call this at the START of every new session before writing any code. The project's current state, when one has been saved with ctx_save, comes back first as `current_state`.",
         permission: Permission::MemoryRead,
         class: ToolClass::ReadOnly,
         input_schema: || {
@@ -345,15 +345,15 @@ pub const TOOLS: &[Tool] = &[
         name: "ctx_save",
         family: "context",
         op: "save",
-        description: "Save key findings or decisions from the current session. Use when you complete a significant task: architecture choice, bug fix, new pattern discovered, or user preference noted.",
+        description: "Save key findings or decisions from the current session. Use when you complete a significant task: architecture choice, bug fix, new pattern discovered, or user preference noted. category=state keeps the project's current picture (what it is, what is next, what must not be touched): save it whenever that picture changes — it replaces the previous state and is what ctx_load shows first.",
         permission: Permission::MemoryWrite,
         class: ToolClass::Write,
         input_schema: || {
             serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "summary": { "type": "string", "description": "What was done or decided" },
-                    "category": { "type": "string", "description": "One of: decision, pattern, preference, finding, session-summary", "enum": ["decision", "pattern", "preference", "finding", "session-summary"] },
+                    "summary": { "type": "string", "description": "For state: the project's current situation. Otherwise: what was done or decided" },
+                    "category": { "type": "string", "description": "One of: state (the project's current situation, replaces the previous state), decision, pattern, preference, finding, session-summary", "enum": ["state", "decision", "pattern", "preference", "finding", "session-summary"] },
                     "project": { "type": "string", "description": "Project name or path (optional)" },
                     "details": { "type": "string", "description": "Optional additional context or reasoning" }
                 },

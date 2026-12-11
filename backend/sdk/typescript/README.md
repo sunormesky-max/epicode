@@ -68,7 +68,7 @@ Three operations have no REST route; the client calls them over MCP JSON-RPC
 `<base without /v1>/mcp`):
 
 ```ts
-// Save a session finding (category: decision, pattern, preference, finding, session-summary)
+// Save a session finding (category: state, decision, pattern, preference, finding, session-summary)
 await client.contextSave("Chose SQLite over PostgreSQL", "decision", { project: "my-service" });
 
 // Feed back on a search: relevance and outcome adjust memory importance

@@ -643,6 +643,115 @@ async fn mcp_ctx_save_and_load() {
     assert!(load_output.contains("context_loaded"));
 }
 
+/// A state saved with ctx_save is a record of its own even when it is nearly
+/// identical to the one before it; the previous state gives way and ctx_load
+/// answers with the new one.
+#[tokio::test]
+async fn mcp_ctx_save_state_replaces_previous() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let h = McpHandler::new(Arc::new(eng));
+
+    let save = |summary: &str| {
+        call_tool(
+            &h,
+            "ctx_save",
+            serde_json::json!({"summary": summary, "category": "state", "project": "Epicode"}),
+        )
+    };
+    let first = save("v2 is live; next: ship v3");
+    let first_id = created_id(&first);
+    // a state is durable knowledge, not a session-scoped note
+    assert_eq!(
+        first["data"]["memory_class"],
+        serde_json::Value::Null,
+        "{first}"
+    );
+
+    let second = save("v3 is live; next: ship v4");
+    let second_id = created_id(&second);
+    assert_eq!(second["data"]["status"], "created", "{second}");
+    assert_ne!(second_id, first_id, "{second}");
+    assert_eq!(
+        second["data"]["superseded_states"],
+        serde_json::json!([first_id]),
+        "{second}"
+    );
+
+    let load = call_tool(&h, "ctx_load", serde_json::json!({"project": "Epicode"}));
+    assert_eq!(load["data"]["mode"], "general", "{load}");
+    assert_eq!(load["data"]["current_state"]["id"], second_id, "{load}");
+    let current = load["data"]["current_state"]["content"].as_str().unwrap();
+    assert!(current.contains("v3 is live"), "{current}");
+    let offered: Vec<u64> = load["data"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["category"] == "state")
+        .flat_map(|s| s["items"].as_array().unwrap().iter())
+        .filter_map(|item| item["id"].as_u64())
+        .collect();
+    assert_eq!(offered, vec![second_id], "{load}");
+}
+
+/// ctx_load for a project injects only the enforced rules that apply to it and
+/// no longer offers entries that were replaced.
+#[tokio::test]
+async fn mcp_ctx_load_scopes_rules_and_skips_replaced_entries() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    let own_rule = remember(
+        "[pattern] | project: Epicode | rule: the scheduler is the only writer",
+        &["pattern", "enforced"],
+    );
+    let foreign_rule = remember(
+        "[pattern] | project: Other | rule: applies somewhere else entirely",
+        &["pattern", "enforced"],
+    );
+    for id in [own_rule, foreign_rule] {
+        engine.space().update_enforced(id, true).unwrap();
+    }
+    remember(
+        "[decision] | project: Epicode | replaced decision about the old layout",
+        &["decision", "superseded"],
+    );
+    remember(
+        "[decision] | project: Epicode | live decision keep one writer",
+        &["decision"],
+    );
+
+    let load = call_tool(
+        &h,
+        "ctx_load",
+        serde_json::json!({"project": "Epicode", "task": "who writes the space"}),
+    );
+    assert_eq!(load["data"]["mode"], "task-aware", "{load}");
+    let rules: Vec<&str> = load["data"]["enforced_constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["content"].as_str())
+        .collect();
+    assert!(rules.iter().any(|r| r.contains("only writer")), "{rules:?}");
+    assert!(
+        !rules.iter().any(|r| r.contains("somewhere else")),
+        "{rules:?}"
+    );
+    let narrative = load["data"]["assembled_context"].as_str().unwrap();
+    assert!(narrative.contains("live decision"), "{narrative}");
+    assert!(!narrative.contains("replaced decision"), "{narrative}");
+}
+
 #[tokio::test]
 #[ignore = "flaky: Engine::start()初始化竞态(CI单核必败, 生产路径日验)"]
 async fn mcp_decision_record() {

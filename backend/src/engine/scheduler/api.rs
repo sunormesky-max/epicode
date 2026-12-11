@@ -305,6 +305,57 @@ impl SchedulerCenter {
         Ok((g.id, pre_labels))
     }
 
+    /// 状态记录入库。与 api_create_memory_full 的区别只有一处：不做语义去重——
+    /// 新状态与它要取代的旧状态总是很像，去重会把它并进旧记录，新状态就存不下来。
+    pub fn api_create_snapshot(
+        &self,
+        content: &str,
+        mut labels: Vec<String>,
+    ) -> Result<CreateReport, String> {
+        self.security
+            .validate_content(content)
+            .map_err(|_| "content validation failed".to_string())?;
+        self.security
+            .validate_labels(&labels)
+            .map_err(|_| "labels validation failed".to_string())?;
+
+        let intake = crate::engine::intake::MemoryIntake::process(content, &mut labels);
+        if intake.is_noise {
+            return Err("content rejected as noise (too short or meaningless)".to_string());
+        }
+
+        let importance = intake.importance;
+        let memory_type = intake.memory_type.clone();
+        let rationale = intake.rationale.clone();
+
+        let g = self.gateway.create_memory(content, intake.labels)?;
+        if g.is_new {
+            if let Some(tetra) = self.space.get_tetrahedron(g.id) {
+                let mut data = tetra.data.clone();
+                data.importance = importance;
+                data.memory_type = memory_type;
+                data.rationale = rationale;
+                if let Err(e) = self.space.patch_payload(g.id, &tetra.data, data) {
+                    tracing::warn!("[Scheduler] update_payload {} failed: {}", g.id, e);
+                }
+            }
+        }
+
+        self.persist_tetra(g.id);
+        Ok(CreateReport {
+            id: g.id,
+            is_new: g.is_new,
+            placement: g.placement,
+            relations_formed: g.relations_formed,
+            auto_labels: Vec::new(),
+            importance,
+            memory_type: intake.memory_type,
+            rationale: intake.rationale,
+            dedup_matched: None,
+            conflicts_marked: Vec::new(),
+        })
+    }
+
     /// 记忆forget操作（Cognee启发）—— 显式标记一条记忆为"遗忘"。
     /// 与governor的隐式衰减不同，这是用户/Agent主动决定忘记某条记忆。
     pub fn api_set_memory_class(&self, id: TetraId, class: &str) -> Result<(), String> {
@@ -1016,6 +1067,9 @@ impl SchedulerCenter {
         let enforced = self.gateway.get_enforced_patterns();
 
         let mut all_memories: Vec<(u64, MemoryPayload)> = Vec::new();
+        for (id, p) in &self.gateway.list_by_labels(&["state", "ctx-state"], 3) {
+            all_memories.push((*id, p.clone()));
+        }
         for (id, p) in &session {
             all_memories.push((*id, p.clone()));
         }

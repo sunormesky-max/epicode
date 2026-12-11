@@ -61,7 +61,7 @@ Three operations have no REST route; the client calls them over MCP JSON-RPC
 (pass `mcp_url=` if the endpoint is not `<base without /v1>/mcp`):
 
 ```python
-# Save a session finding (category: decision, pattern, preference, finding, session-summary)
+# Save a session finding (category: state, decision, pattern, preference, finding, session-summary)
 client.context_save("Chose SQLite over PostgreSQL", "decision", project="my-service")
 
 # Feed back on a search: relevance and outcome adjust memory importance
