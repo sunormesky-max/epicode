@@ -31,7 +31,7 @@ from epicode.models import (
     TieredMemoryResult,
 )
 
-__version__ = "3.1.1"  # x-release-please-version
+__version__ = "3.1.2"  # x-release-please-version
 __all__ = [
     "EpicodeClient",
     "EpicodeAdmin",
