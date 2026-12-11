@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.1](https://github.com/sunormesky-max/epicode/compare/v3.1.0...v3.1.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **context:** give a load the current picture, not stale noise ([#471](https://github.com/sunormesky-max/epicode/issues/471)) ([2989c0d](https://github.com/sunormesky-max/epicode/commit/2989c0d9d927f2a6d6cc2207d723b33bffe1e81b))
+
 ## [3.1.0](https://github.com/sunormesky-max/epicode/compare/v3.0.1...v3.1.0) (2026-12-11)
 
 
