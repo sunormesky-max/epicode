@@ -752,6 +752,96 @@ async fn mcp_ctx_load_scopes_rules_and_skips_replaced_entries() {
     assert!(!narrative.contains("replaced decision"), "{narrative}");
 }
 
+/// The session list leaves out summaries that gave way — without them using up
+/// the limit — and says which of the rest are too old to say where the work
+/// stands.
+#[tokio::test]
+async fn mcp_session_list_leaves_out_replaced_summaries_and_flags_stale() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    let old = remember(
+        "[session] accomplished: shipped the old thing | next_steps: long done",
+        &["session-summary"],
+    );
+    remember(
+        "[session] accomplished: a note that gave way | next_steps: nothing left",
+        &["session-summary", "superseded"],
+    );
+    let fresh = remember(
+        "[session] accomplished: wrote the fix | next_steps: release it",
+        &["session-summary"],
+    );
+    // a week is how long a summary speaks for where the work stands
+    let mut aged = engine.space().get_tetrahedron(old).unwrap().data;
+    aged.timestamp -= 10 * 86400;
+    engine.space().update_payload(old, aged).unwrap();
+
+    let listed = call_tool(&h, "session_list", serde_json::json!({"limit": 2}));
+    let items = listed["data"]["items"].as_array().unwrap();
+    let listed: Vec<(u64, bool)> = items
+        .iter()
+        .map(|item| {
+            (
+                item["id"].as_u64().unwrap(),
+                item["stale"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(listed, vec![(fresh, false), (old, true)]);
+}
+
+/// The project list counts the live memories in each project's scope, however
+/// the tools that wrote them filed the project name.
+#[tokio::test]
+async fn mcp_project_list_counts_each_projects_scope() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    remember("[decision] | project: Zorb | one writer", &["decision"]);
+    remember("a note about zorb filed under a plain label", &["zorb"]);
+    remember(
+        "[decision] | project: Zorb | a layout that gave way",
+        &["decision", "superseded"],
+    );
+    remember("[pattern] | project: Quux | rule: heartbeat", &["pattern"]);
+
+    let listed = call_tool(&h, "project_list", serde_json::json!({}));
+    let projects: Vec<(String, u64)> = listed["data"]["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["project"].as_str().unwrap().to_string(),
+                p["memory_count"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        projects,
+        vec![("Zorb".to_string(), 2), ("Quux".to_string(), 1)]
+    );
+}
+
 #[tokio::test]
 #[ignore = "flaky: Engine::start()初始化竞态(CI单核必败, 生产路径日验)"]
 async fn mcp_decision_record() {

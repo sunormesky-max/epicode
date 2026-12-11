@@ -107,7 +107,7 @@ The sections below list the 30 operations by the tool that owns them.
 
 | Operation | Description |
 |------|-------------|
-| `load` (`ctx_load`) | Load project context for the current coding session. Saved knowledge that has expired or been replaced is left out; enforced rules that name another project are not injected. |
+| `load` (`ctx_load`) | Load project context for the current coding session. Saved knowledge that has expired or been replaced is left out; enforced rules that name another project are not injected. Entries too old to speak for the project any more — session summaries, and decisions or patterns that were not saved as knowledge — come back flagged `stale` and cut to a short head. |
 | `save` (`ctx_save`) | Save a finding or decision from the current session as durable knowledge. `category=state` stores the project's current situation (what it is, what is next, what must not be touched) and replaces the previous state; `ctx_load` returns it first as `current_state`. |
 | `observe` (`context_observe`) | Send recent dialogue; the system extracts and stores memories, deduplicating against existing ones. |
 
@@ -122,8 +122,8 @@ The sections below list the 30 operations by the tool that owns them.
 
 | Operation | Description |
 |------|-------------|
-| `projects` (`project_list`) | List the projects that have memories, with counts. |
-| `sessions` (`session_list`) | List recent session summaries. |
+| `projects` (`project_list`) | List the projects that have memories, largest first, each with the number of live memories in its scope. |
+| `sessions` (`session_list`) | List recent session summaries. Summaries that gave way are left out; ones a week old or more are flagged `stale` and cut to a short head. |
 | `session_summary` (`session_summary`) | Record what a session accomplished and what to do next. |
 
 ### `space` — Read-only Views of the Space

@@ -1,6 +1,18 @@
 use super::super::*;
 use crate::domain::tetra::MemoryPayload;
-use crate::engine::assembler::{has_category, is_retired};
+use crate::engine::assembler::{age_days, has_category, is_retired, is_stale};
+
+/// The most the structured lists of a general load may take up in a reply;
+/// past that an agent's client starts cutting the reply off.
+const SECTION_BUDGET_BYTES: usize = 20_000;
+/// How much of a memory's text one entry of those lists carries.
+const ENTRY_CHARS: usize = 800;
+/// A state record is the one thing worth reading in full.
+const STATE_CHARS: usize = 4000;
+/// How much of a summary one entry of the session list carries.
+const SESSION_LIST_CHARS: usize = 600;
+/// How much of an entry that no longer speaks for the project is shown.
+const STALE_CHARS: usize = 200;
 
 /// The project an enforced rule is filed under, if it names one: a
 /// `project: X` clause in its text or a `project:X` label.
@@ -28,10 +40,110 @@ pub(in crate::engine::mcp) fn rule_applies_to(
 /// The scope rule every project load uses: a memory belongs to a project when
 /// its text mentions the project or it carries the project as a label, either
 /// way spelled in any case.
-fn in_project(p: &MemoryPayload, project: &str) -> bool {
+pub(in crate::engine::mcp) fn in_project(p: &MemoryPayload, project: &str) -> bool {
     let project = project.to_lowercase();
     p.content.to_lowercase().contains(&project)
         || p.labels.iter().any(|l| l.to_lowercase() == project)
+}
+
+/// For the label lookups of a load: only memories that still count.
+fn is_current(_: u64, p: &MemoryPayload) -> bool {
+    !is_retired(p)
+}
+
+/// What sits where a project name would but names none.
+fn is_project_name(name: &str) -> bool {
+    !matches!(
+        name.to_lowercase().as_str(),
+        "" | "-" | "none" | "null" | "unknown" | "global" | "n/a"
+    ) && name.chars().count() <= 64
+}
+
+/// The projects memories were filed under, each with the number of live
+/// memories in its scope, largest first. A project is known by the `project:`
+/// labels and the `project: X` clause the write tools put in a memory's text;
+/// its scope is every live memory that names it — the rule a project load
+/// uses — so a project is not undercounted because its memories carry the
+/// name as a plain label. Names are matched without regard to case and shown
+/// in their most common spelling.
+pub(in crate::engine::mcp) fn project_scope_counts(
+    memories: impl IntoIterator<Item = (u64, MemoryPayload)>,
+) -> Vec<(String, usize)> {
+    type Spellings = std::collections::HashMap<String, std::collections::HashMap<String, usize>>;
+    let mut spellings: Spellings = std::collections::HashMap::new();
+    let mut rows: Vec<(bool, String, Vec<String>)> = Vec::new();
+    for (_, p) in memories {
+        let mut names: Vec<String> = p
+            .labels
+            .iter()
+            .filter_map(|l| l.strip_prefix("project:"))
+            .map(str::to_string)
+            .collect();
+        names.extend(
+            p.content
+                .split(" | ")
+                .filter_map(|part| part.strip_prefix("project: "))
+                .map(str::to_string),
+        );
+        for name in names {
+            let name = name.trim();
+            if is_project_name(name) {
+                *spellings
+                    .entry(name.to_lowercase())
+                    .or_default()
+                    .entry(name.to_string())
+                    .or_default() += 1;
+            }
+        }
+        rows.push((
+            is_retired(&p),
+            p.content.to_lowercase(),
+            p.labels.iter().map(|l| l.to_lowercase()).collect(),
+        ));
+    }
+    let mut projects: Vec<(String, usize)> = spellings
+        .into_iter()
+        .map(|(key, seen)| {
+            let (shown, _) = seen
+                .into_iter()
+                .reduce(|best, next| {
+                    if (next.1, &next.0) > (best.1, &best.0) {
+                        next
+                    } else {
+                        best
+                    }
+                })
+                .unwrap_or_default();
+            let count = rows
+                .iter()
+                .filter(|(retired, text, labels)| {
+                    !retired && (text.contains(&key) || labels.iter().any(|l| l == &key))
+                })
+                .count();
+            (shown, count)
+        })
+        .collect();
+    projects.sort_by_key(|(name, count)| (std::cmp::Reverse(*count), name.clone()));
+    projects
+}
+
+/// The head of a text, counted in characters, with a mark when there is more.
+fn head(text: &str, max_chars: usize) -> String {
+    match text.char_indices().nth(max_chars) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
+/// How much of an entry's text a list shows. What no longer speaks for the
+/// project keeps just enough of a head to be recognised — otherwise a few old
+/// long entries squeeze the current ones down to nothing.
+fn shown_chars(p: &MemoryPayload, max_chars: usize, trim_stale: bool) -> usize {
+    if trim_stale && is_stale(p) {
+        max_chars.min(STALE_CHARS)
+    } else {
+        max_chars
+    }
 }
 
 /// Whether a state record falls in the scope a save or load names: with a
@@ -60,19 +172,13 @@ fn state_json(state: Option<&(u64, MemoryPayload)>) -> serde_json::Value {
     let Some((id, p)) = state else {
         return serde_json::Value::Null;
     };
-    let now = chrono::Utc::now().timestamp();
-    let age_days = (now - p.timestamp) / 86400;
+    let age = age_days(p);
     serde_json::json!({
         "id": id,
-        "age_days": age_days,
-        "stale": age_days >= crate::engine::assembler::STATE_STALE_DAYS,
+        "age_days": age,
+        "stale": age >= crate::engine::assembler::STATE_STALE_DAYS,
         "content": truncate_str(&p.content, 4000),
     })
-}
-
-/// Keeps only the memories that still count, newest first.
-fn keep_current(items: &mut Vec<(u64, MemoryPayload)>) {
-    items.retain(|(_, p)| !is_retired(p));
 }
 
 pub(in crate::engine::mcp) struct ExtractedMemory {
@@ -301,12 +407,14 @@ impl McpHandler {
         let sched = self.engine.scheduler();
         let stats = sched.api_stats();
 
+        // Only a summary that still says where the work stands may stand in
+        // for the task.
         let task = if task_arg.is_empty() {
-            let sessions = sched
-                .api_list_by_labels(&["session-summary", "ctx-session-summary"], 5)
-                .into_iter()
-                .filter(|(_, p)| !is_retired(p))
-                .collect::<Vec<_>>();
+            let sessions = sched.api_list_by_labels_where(
+                &["session-summary", "ctx-session-summary"],
+                5,
+                |id, p| is_current(id, p) && !is_stale(p),
+            );
             let filtered: Vec<_> = if !project.is_empty() {
                 sessions
                     .into_iter()
@@ -419,11 +527,9 @@ impl McpHandler {
             let mut label_results: Vec<(u64, MemoryPayload)> = Vec::new();
             for lbl in &["state", "session-summary", "decision", "pattern"] {
                 let ctx_lbl = format!("ctx-{lbl}");
-                let items = sched.api_list_by_labels(&[*lbl, ctx_lbl.as_str()], 5);
+                let items =
+                    sched.api_list_by_labels_where(&[*lbl, ctx_lbl.as_str()], 5, is_current);
                 for (id, p) in items {
-                    if is_retired(&p) {
-                        continue;
-                    }
                     if global_scope || project.is_empty() || in_project(&p, project) {
                         label_results.push((id, p));
                     }
@@ -481,25 +587,25 @@ impl McpHandler {
             }));
         }
 
-        let mut states = sched.api_list_by_labels(&["state", "ctx-state"], 15);
-        let mut decisions =
-            sched.api_list_by_labels(&["decision", "architecture", "ctx-decision"], 40);
-        let mut patterns = sched.api_list_by_labels(&["pattern", "convention", "ctx-pattern"], 40);
-        let mut bugs = sched.api_list_by_labels(&["bug", "fix"], 40);
-        let mut sessions =
-            sched.api_list_by_labels(&["session-summary", "ctx-session-summary"], 40);
-        let mut preferences = sched.api_list_by_labels(&["preference", "ctx-preference"], 40);
-
-        for list in [
-            &mut states,
-            &mut decisions,
-            &mut patterns,
-            &mut bugs,
-            &mut sessions,
-            &mut preferences,
-        ] {
-            keep_current(list);
-        }
+        let mut states = sched.api_list_by_labels_where(&["state", "ctx-state"], 15, is_current);
+        let mut decisions = sched.api_list_by_labels_where(
+            &["decision", "architecture", "ctx-decision"],
+            40,
+            is_current,
+        );
+        let mut patterns = sched.api_list_by_labels_where(
+            &["pattern", "convention", "ctx-pattern"],
+            40,
+            is_current,
+        );
+        let mut bugs = sched.api_list_by_labels_where(&["bug", "fix"], 40, is_current);
+        let mut sessions = sched.api_list_by_labels_where(
+            &["session-summary", "ctx-session-summary"],
+            40,
+            is_current,
+        );
+        let mut preferences =
+            sched.api_list_by_labels_where(&["preference", "ctx-preference"], 40, is_current);
 
         let filter_project = |items: &mut Vec<(u64, MemoryPayload)>| {
             if project.is_empty() {
@@ -517,36 +623,61 @@ impl McpHandler {
         // newest first is how the label index returns them
         let current_state = states.first().cloned();
 
-        let to_json = |items: Vec<(u64, MemoryPayload)>| -> Vec<serde_json::Value> {
-            items.into_iter().take(10).map(|(id, p)| {
-                serde_json::json!({"id": id, "content": p.content, "labels": p.labels, "timestamp": p.timestamp})
-            }).collect()
+        // One entry of the structured lists: the head of the text (the whole
+        // of it is one lookup away), the entry's age, and whether it is too
+        // old to speak for the project any more.
+        fn entry(
+            id: u64,
+            p: &MemoryPayload,
+            max_chars: usize,
+            trim_stale: bool,
+        ) -> serde_json::Value {
+            let stale = is_stale(p);
+            serde_json::json!({
+                "id": id,
+                "content": head(&p.content, shown_chars(p, max_chars, trim_stale)),
+                "labels": &p.labels,
+                "timestamp": p.timestamp,
+                "age_days": age_days(p),
+                "stale": stale,
+            })
+        }
+        let list = |items: &[(u64, MemoryPayload)], max_chars: usize| -> Vec<serde_json::Value> {
+            items
+                .iter()
+                .take(10)
+                .map(|(id, p)| entry(*id, p, max_chars, true))
+                .collect()
         };
-
-        let mut sections: Vec<serde_json::Value> = Vec::new();
-        let add_section = |name, items: Vec<serde_json::Value>| -> Option<serde_json::Value> {
-            if items.is_empty() {
-                return None;
+        let build = |max_chars: usize| -> Vec<serde_json::Value> {
+            let mut sections: Vec<serde_json::Value> = Vec::new();
+            let mut add = |name: &'static str, items: Vec<serde_json::Value>| {
+                if !items.is_empty() {
+                    sections.push(serde_json::json!({"category": name, "items": items}));
+                }
+            };
+            // a state record is read in full, stale or not
+            let states: Vec<serde_json::Value> = states
+                .iter()
+                .take(10)
+                .map(|(id, p)| entry(*id, p, STATE_CHARS, false))
+                .collect();
+            add("state", states);
+            add("decisions", list(&decisions, max_chars));
+            add("patterns", list(&patterns, max_chars));
+            add("bugs", list(&bugs, max_chars));
+            add("sessions", list(&sessions, max_chars));
+            add("preferences", list(&preferences, max_chars));
+            sections
+        };
+        // The lists are cut shorter until all of them fit a reply an agent can
+        // read to the end: one long report must not push the rest off the page.
+        let mut sections = build(ENTRY_CHARS);
+        for max_chars in [ENTRY_CHARS / 2, ENTRY_CHARS / 4, ENTRY_CHARS / 8] {
+            if serde_json::to_vec(&sections).is_ok_and(|v| v.len() <= SECTION_BUDGET_BYTES) {
+                break;
             }
-            Some(serde_json::json!({"category": name, "items": items}))
-        };
-        if let Some(s) = add_section("state", to_json(states)) {
-            sections.push(s);
-        }
-        if let Some(s) = add_section("decisions", to_json(decisions)) {
-            sections.push(s);
-        }
-        if let Some(s) = add_section("patterns", to_json(patterns)) {
-            sections.push(s);
-        }
-        if let Some(s) = add_section("bugs", to_json(bugs)) {
-            sections.push(s);
-        }
-        if let Some(s) = add_section("sessions", to_json(sessions)) {
-            sections.push(s);
-        }
-        if let Some(s) = add_section("preferences", to_json(preferences)) {
-            sections.push(s);
+            sections = build(max_chars);
         }
 
         let high_priority: Vec<serde_json::Value> = sched
@@ -893,20 +1024,22 @@ impl McpHandler {
         &self,
         args: &serde_json::Value,
     ) -> serde_json::Value {
-        let limit = args["limit"].as_u64().unwrap_or(10) as usize;
-        let sessions = self
-            .engine
-            .scheduler()
-            .api_list_by_labels(&["session-summary"], limit);
+        let limit = args["limit"].as_u64().unwrap_or(10).min(200) as usize;
+        let sessions = self.engine.scheduler().api_list_by_labels_where(
+            &["session-summary", "ctx-session-summary"],
+            limit,
+            is_current,
+        );
         let session_data: Vec<serde_json::Value> = sessions
             .iter()
             .map(|(id, p)| {
                 serde_json::json!({
                     "id": id,
-                    "content": &p.content,
+                    "content": head(&p.content, shown_chars(p, SESSION_LIST_CHARS, true)),
                     "labels": &p.labels,
                     "timestamp": p.timestamp,
-                    "age_days": (chrono::Utc::now().timestamp() - p.timestamp) / 86400,
+                    "age_days": age_days(p),
+                    "stale": is_stale(p),
                 })
             })
             .collect();
@@ -985,5 +1118,68 @@ mod tests {
         assert!(in_project(&by_text, "Epicode"));
         assert!(in_project(&by_label, "epicode"));
         assert!(!in_project(&by_text, "Other"));
+    }
+
+    #[test]
+    fn the_head_of_a_text_is_counted_in_characters() {
+        assert_eq!(head("short", 10), "short");
+        assert_eq!(head("abcdef", 3), "abc…");
+        assert_eq!(head("记忆操作系统", 4), "记忆操作…");
+    }
+
+    #[test]
+    fn what_no_longer_speaks_for_the_project_keeps_only_a_head() {
+        let old = MemoryPayload {
+            timestamp: chrono::Utc::now().timestamp() - 40 * 86400,
+            ..mem("we chose x", &["decision"])
+        };
+        assert_eq!(shown_chars(&old, 800, true), 200);
+        assert_eq!(shown_chars(&old, 120, true), 120);
+        assert_eq!(shown_chars(&old, 800, false), 800);
+        let mut current = mem("[decision] | project: Epicode | one writer", &["decision"]);
+        current.timestamp = chrono::Utc::now().timestamp();
+        assert_eq!(shown_chars(&current, 800, true), 800);
+    }
+
+    #[test]
+    fn projects_are_counted_over_their_whole_scope() {
+        let memories = vec![
+            (
+                1,
+                mem("[decision] | project: Epicode | one writer", &["decision"]),
+            ),
+            (
+                2,
+                mem(
+                    "a note about epicode filed under a plain label",
+                    &["epicode"],
+                ),
+            ),
+            (
+                3,
+                mem(
+                    "[pattern] | project: Epicode | a rule that gave way",
+                    &["pattern", "superseded"],
+                ),
+            ),
+            (
+                4,
+                mem(
+                    "[pattern] | project: Other | rule: heartbeat",
+                    &["pattern", "project:Other"],
+                ),
+            ),
+            (
+                5,
+                mem(
+                    "[decision] | project: none | no project here",
+                    &["decision"],
+                ),
+            ),
+        ];
+        assert_eq!(
+            project_scope_counts(memories),
+            vec![("Epicode".to_string(), 2), ("Other".to_string(), 1)]
+        );
     }
 }
