@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.2](https://github.com/sunormesky-max/epicode/compare/v3.1.1...v3.1.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **context:** leave stale sessions and tagged memories out of the narrative ([#473](https://github.com/sunormesky-max/epicode/issues/473)) ([83cdf74](https://github.com/sunormesky-max/epicode/commit/83cdf747cce2b2789ef3306ff03b458704c5867a))
+
 ## [3.1.1](https://github.com/sunormesky-max/epicode/compare/v3.1.0...v3.1.1) (2026-12-11)
 
 
