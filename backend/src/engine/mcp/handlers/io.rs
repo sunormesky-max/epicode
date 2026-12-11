@@ -589,11 +589,11 @@ impl McpHandler {
         }
 
         let mut states = sched.api_list_by_labels_where(&["state", "ctx-state"], 15, is_current);
-        let mut decisions = sched.api_list_by_labels_where(
-            &["decision", "architecture", "ctx-decision"],
-            40,
-            is_current,
-        );
+        // a memory is a decision by its own marks (the stamp or the label);
+        // a note merely filed under `architecture` is not one, and an old
+        // architecture note is the last thing a cold start should be offered
+        let mut decisions =
+            sched.api_list_by_labels_where(&["decision", "ctx-decision"], 40, is_current);
         let mut patterns = sched.api_list_by_labels_where(
             &["pattern", "convention", "ctx-pattern"],
             40,

@@ -841,6 +841,41 @@ async fn mcp_ctx_load_cuts_old_states_to_a_head() {
     assert_eq!(decisions, vec![decision.chars().count()], "{decisions:?}");
 }
 
+/// The decisions list of a load holds decisions. A note that merely carries
+/// the `architecture` label is not one, and an old architecture note is the
+/// last thing a cold start should be offered as a decision in force.
+#[tokio::test]
+async fn mcp_ctx_load_offers_decisions_not_architecture_notes() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    let decision = remember("[decision] | project: Epicode | one writer", &["decision"]);
+    remember(
+        "the architecture of last summer: skills, a library and a dream loop",
+        &["architecture"],
+    );
+
+    let load = call_tool(&h, "ctx_load", serde_json::json!({"project": "Epicode"}));
+    let offered: Vec<u64> = load["data"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["category"] == "decisions")
+        .flat_map(|s| s["items"].as_array().unwrap().iter())
+        .filter_map(|item| item["id"].as_u64())
+        .collect();
+    assert_eq!(offered, vec![decision], "{load}");
+}
+
 /// The session list leaves out summaries that gave way — without them using up
 /// the limit — and says which of the rest are too old to say where the work
 /// stands.
