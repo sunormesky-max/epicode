@@ -11,6 +11,8 @@ const ENTRY_CHARS: usize = 800;
 const STATE_CHARS: usize = 4000;
 /// How much of a summary one entry of the session list carries.
 const SESSION_LIST_CHARS: usize = 600;
+/// How much of an entry that no longer speaks for the project is shown.
+const STALE_CHARS: usize = 200;
 
 /// The project an enforced rule is filed under, if it names one: a
 /// `project: X` clause in its text or a `project:X` label.
@@ -130,6 +132,17 @@ fn head(text: &str, max_chars: usize) -> String {
     match text.char_indices().nth(max_chars) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),
+    }
+}
+
+/// How much of an entry's text a list shows. What no longer speaks for the
+/// project keeps just enough of a head to be recognised — otherwise a few old
+/// long entries squeeze the current ones down to nothing.
+fn shown_chars(p: &MemoryPayload, max_chars: usize, trim_stale: bool) -> usize {
+    if trim_stale && is_stale(p) {
+        max_chars.min(STALE_CHARS)
+    } else {
+        max_chars
     }
 }
 
@@ -613,21 +626,27 @@ impl McpHandler {
         // One entry of the structured lists: the head of the text (the whole
         // of it is one lookup away), the entry's age, and whether it is too
         // old to speak for the project any more.
-        let entry = |id: u64, p: &MemoryPayload, max_chars: usize| -> serde_json::Value {
+        fn entry(
+            id: u64,
+            p: &MemoryPayload,
+            max_chars: usize,
+            trim_stale: bool,
+        ) -> serde_json::Value {
+            let stale = is_stale(p);
             serde_json::json!({
                 "id": id,
-                "content": head(&p.content, max_chars),
+                "content": head(&p.content, shown_chars(p, max_chars, trim_stale)),
                 "labels": &p.labels,
                 "timestamp": p.timestamp,
                 "age_days": age_days(p),
-                "stale": is_stale(p),
+                "stale": stale,
             })
-        };
+        }
         let list = |items: &[(u64, MemoryPayload)], max_chars: usize| -> Vec<serde_json::Value> {
             items
                 .iter()
                 .take(10)
-                .map(|(id, p)| entry(*id, p, max_chars))
+                .map(|(id, p)| entry(*id, p, max_chars, true))
                 .collect()
         };
         let build = |max_chars: usize| -> Vec<serde_json::Value> {
@@ -637,7 +656,13 @@ impl McpHandler {
                     sections.push(serde_json::json!({"category": name, "items": items}));
                 }
             };
-            add("state", list(&states, STATE_CHARS));
+            // a state record is read in full, stale or not
+            let states: Vec<serde_json::Value> = states
+                .iter()
+                .take(10)
+                .map(|(id, p)| entry(*id, p, STATE_CHARS, false))
+                .collect();
+            add("state", states);
             add("decisions", list(&decisions, max_chars));
             add("patterns", list(&patterns, max_chars));
             add("bugs", list(&bugs, max_chars));
@@ -1010,7 +1035,7 @@ impl McpHandler {
             .map(|(id, p)| {
                 serde_json::json!({
                     "id": id,
-                    "content": head(&p.content, SESSION_LIST_CHARS),
+                    "content": head(&p.content, shown_chars(p, SESSION_LIST_CHARS, true)),
                     "labels": &p.labels,
                     "timestamp": p.timestamp,
                     "age_days": age_days(p),
@@ -1100,6 +1125,19 @@ mod tests {
         assert_eq!(head("short", 10), "short");
         assert_eq!(head("abcdef", 3), "abc…");
         assert_eq!(head("记忆操作系统", 4), "记忆操作…");
+    }
+
+    #[test]
+    fn what_no_longer_speaks_for_the_project_keeps_only_a_head() {
+        let old = MemoryPayload {
+            timestamp: chrono::Utc::now().timestamp() - 40 * 86400,
+            ..mem("we chose x", &["decision"])
+        };
+        assert_eq!(shown_chars(&old, 800, true), 200);
+        assert_eq!(shown_chars(&old, 120, true), 120);
+        assert_eq!(shown_chars(&old, 800, false), 800);
+        let current = mem("[decision] | project: Epicode | one writer", &["decision"]);
+        assert_eq!(shown_chars(&current, 800, true), 800);
     }
 
     #[test]
