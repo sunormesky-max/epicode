@@ -326,7 +326,7 @@ pub const TOOLS: &[Tool] = &[
         name: "ctx_load",
         family: "context",
         op: "load",
-        description: "Load project context for the current coding session. If a task is provided, uses intent-aware retrieval for precision. Call this at the START of every new session before writing any code. The project's current state, when one has been saved with ctx_save, comes back first as `current_state`.",
+        description: "Load project context for the current coding session. If a task is provided, uses intent-aware retrieval for precision. Call this at the START of every new session before writing any code. The project's current state, when one has been saved with ctx_save, comes back first as `current_state`. Entries too old to speak for the project any more (old session summaries, decisions and patterns that were not saved as knowledge) come back flagged `stale`.",
         permission: Permission::MemoryRead,
         class: ToolClass::ReadOnly,
         input_schema: || {
@@ -433,7 +433,7 @@ pub const TOOLS: &[Tool] = &[
         name: "project_list",
         family: "workspace",
         op: "projects",
-        description: "List all projects that have memories stored, with memory counts. Use to discover available project contexts.",
+        description: "List the projects that have memories, largest first, each with the number of live memories in its scope (a memory is in a project's scope when its text or its labels name the project). Use to discover available project contexts.",
         permission: Permission::MemoryRead,
         class: ToolClass::ReadOnly,
         input_schema: || {
@@ -445,7 +445,7 @@ pub const TOOLS: &[Tool] = &[
         name: "session_list",
         family: "workspace",
         op: "sessions",
-        description: "List recent session summaries with timestamps. Shows what was accomplished and next steps from past sessions.",
+        description: "List recent session summaries with timestamps and age in days. Shows what was accomplished and next steps from past sessions. Summaries that gave way are left out; ones a week old or more are flagged `stale`; every entry carries only the head of its text.",
         permission: Permission::MemoryRead,
         class: ToolClass::ReadOnly,
         input_schema: || {

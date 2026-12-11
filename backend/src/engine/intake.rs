@@ -513,9 +513,56 @@ impl MemoryIntake {
     }
 }
 
+/// Labels that say what a memory is — its category, whether it is a rule,
+/// whether it has given way. The write path copies a new memory's labels onto
+/// similar older ones (Mem0 reconciliation in the gateway, A-MEM evolution in
+/// the knowledge graph); these must not go along, or a state record comes back
+/// labelled as a decision and an ordinary decision as an enforced rule.
+const INTRINSIC_LABELS: &[&str] = &[
+    "state",
+    "decision",
+    "pattern",
+    "convention",
+    "preference",
+    "finding",
+    "session-summary",
+    "session",
+    "bug",
+    "fix",
+    "bugfix",
+    "enforced",
+    "superseded",
+    "outdated",
+    "quarantine",
+    "identity",
+    "system",
+    "l0-exempt",
+];
+
+pub fn is_intrinsic_label(label: &str) -> bool {
+    label.starts_with("ctx-") || INTRINSIC_LABELS.contains(&label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_that_say_what_a_memory_is_stay_its_own() {
+        for own in [
+            "state",
+            "decision",
+            "enforced",
+            "superseded",
+            "ctx-decision",
+            "identity",
+        ] {
+            assert!(is_intrinsic_label(own));
+        }
+        for shared in ["rust", "deployment", "Epicode", "architecture", "github"] {
+            assert!(!is_intrinsic_label(shared));
+        }
+    }
 
     #[test]
     fn noise_rejection() {

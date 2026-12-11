@@ -962,6 +962,17 @@ impl SchedulerCenter {
         self.gateway.list_by_labels(labels, limit)
     }
 
+    /// The newest `limit` memories carrying any of the labels for which
+    /// `include` holds — so that giving-way memories do not use up the limit.
+    pub fn api_list_by_labels_where(
+        &self,
+        labels: &[&str],
+        limit: usize,
+        include: impl FnMut(TetraId, &MemoryPayload) -> bool,
+    ) -> Vec<(TetraId, MemoryPayload)> {
+        self.gateway.list_by_labels_matching(labels, limit, include)
+    }
+
     pub fn api_list_recent(&self, offset: usize, limit: usize) -> Vec<(TetraId, MemoryPayload)> {
         self.gateway.list_recent(offset, limit)
     }
@@ -1102,10 +1113,6 @@ impl SchedulerCenter {
 
     pub fn api_get_enforced_rules(&self) -> Vec<(TetraId, String, Vec<String>)> {
         self.gateway.get_enforced_patterns()
-    }
-
-    pub fn api_list_projects(&self) -> Vec<(String, usize)> {
-        self.gateway.list_projects()
     }
 
     pub fn api_get_relations(&self, id: TetraId) -> Vec<(TetraId, String, f64)> {

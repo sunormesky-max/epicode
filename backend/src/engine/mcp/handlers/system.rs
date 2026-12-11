@@ -317,13 +317,16 @@ impl McpHandler {
     }
 
     pub(in crate::engine::mcp) fn tool_project_list(&self) -> serde_json::Value {
-        let projects = self.engine.scheduler().api_list_projects();
+        let projects = super::io::project_scope_counts(
+            self.engine
+                .space()
+                .all_tetrahedrons()
+                .into_iter()
+                .map(|t| (t.id, t.data)),
+        );
         let items: Vec<serde_json::Value> = projects
             .into_iter()
-            .map(|(name, count)| {
-                let display_name = name.trim_start_matches("project:").to_string();
-                serde_json::json!({"project": display_name, "memory_count": count})
-            })
+            .map(|(name, count)| serde_json::json!({"project": name, "memory_count": count}))
             .collect();
         self.smrp_ok(
             "project_list",

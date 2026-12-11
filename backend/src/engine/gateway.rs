@@ -392,8 +392,11 @@ impl GatewayCenter {
                         let base_old_tetra = old_tetra.data.clone();
                         let mut added = Vec::new();
                         for l in &labels {
+                            // a topic label enriches the neighbour; a category
+                            // or a status is the memory's own and stays with it
                             if !old_tetra.data.labels.contains(l)
                                 && !l.starts_with("meta-")
+                                && !crate::engine::intake::is_intrinsic_label(l)
                                 && old_tetra.data.labels.len() < 15
                             {
                                 old_tetra.data.labels.push(l.clone());
@@ -1228,17 +1231,6 @@ impl GatewayCenter {
             .collect();
         all.sort_by_key(|b| std::cmp::Reverse(b.1.timestamp));
         all.into_iter().skip(offset).take(limit).collect()
-    }
-
-    pub fn list_projects(&self) -> Vec<(String, usize)> {
-        let label_idx = self.index.label_index.lock();
-        let mut projects: Vec<(String, usize)> = label_idx
-            .iter()
-            .filter(|(label, _)| label.starts_with("project:"))
-            .map(|(label, ids)| (label.clone(), ids.len()))
-            .collect();
-        projects.sort_by_key(|b| std::cmp::Reverse(b.1));
-        projects
     }
 
     pub fn access_counts_snapshot(&self) -> Vec<(TetraId, u32)> {

@@ -714,12 +714,14 @@ impl KnowledgeGraph {
                 // 能力A：A-MEM 记忆进化 — 高相似度时，新记忆的独有标签回流到历史记忆。
                 // 这让历史记忆随着系统积累变得更丰富（A-MEM 论文的核心机制）。
                 // 只对高相似度(>0.7)且新记忆更"新"的情况触发，避免标签膨胀。
+                // 类别与状态标签除外: 它们说的是这条记忆是什么, 不随相似度外借。
                 if sim > 0.7 && new_tetra.data.timestamp > t.data.timestamp {
                     let mut new_labels_to_add: Vec<String> = Vec::new();
                     for label in &new_tetra.data.labels {
                         if !t.data.labels.contains(label)
                             && !label.starts_with("meta-")
                             && !label.starts_with("entity:")
+                            && !crate::engine::intake::is_intrinsic_label(label)
                         {
                             new_labels_to_add.push(label.clone());
                         }

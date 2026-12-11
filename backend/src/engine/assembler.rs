@@ -6,7 +6,24 @@ pub struct ContextAssembler;
 /// A state record older than this is flagged as stale when it is loaded.
 pub const STATE_STALE_DAYS: i64 = 7;
 /// A session summary older than this no longer says where the work stands.
-const SESSION_STALE_DAYS: i64 = 7;
+pub const SESSION_STALE_DAYS: i64 = 7;
+/// A decision, or a pattern, that was merely observed along the way and not
+/// saved as knowledge speaks for the project this long.
+const DECISION_DAYS: i64 = 14;
+const PATTERN_DAYS: i64 = 30;
+
+/// The categories the write tools stamp at the head of what they store.
+const CATEGORY_STAMPS: &[&str] = &[
+    "state",
+    "decision",
+    "pattern",
+    "preference",
+    "finding",
+    "session-summary",
+    "session",
+    "bug",
+    "fix",
+];
 
 #[derive(PartialEq, Eq, Hash, Clone, Copy)]
 enum SectionKind {
@@ -74,7 +91,6 @@ impl ContextAssembler {
         intent: &str,
     ) -> String {
         let now = chrono::Utc::now().timestamp();
-        let day_secs: i64 = 86400;
         let token_budget = limit * 180;
 
         let mut current_state: Option<&(u64, MemoryPayload)> = None;
@@ -103,14 +119,10 @@ impl ContextAssembler {
             {
                 latest_session = Some(m);
             }
-            if has_category(&m.1, "decision")
-                && (is_saved_knowledge(&m.1) || (now - m.1.timestamp) < day_secs * 14)
-            {
+            if has_category(&m.1, "decision") && !is_stale(&m.1) {
                 recent_decisions.push(m);
             }
-            if has_category(&m.1, "pattern")
-                && (is_saved_knowledge(&m.1) || (now - m.1.timestamp) < day_secs * 30)
-            {
+            if has_category(&m.1, "pattern") && !is_stale(&m.1) {
                 patterns.push(m);
             }
             if labels.contains("identity") || labels.contains("system") {
@@ -146,6 +158,11 @@ impl ContextAssembler {
         patterns.sort_by_key(|b| std::cmp::Reverse(b.1.timestamp));
 
         let mut used_ids: HashSet<u64> = HashSet::new();
+        // The enforced rules get a section of their own; they are not repeated
+        // as patterns.
+        for (id, _, _) in enforced {
+            used_ids.insert(*id);
+        }
         let mut sections: Vec<Section> = Vec::new();
 
         // Build sections with dedup tracking
@@ -182,7 +199,10 @@ impl ContextAssembler {
             });
         }
 
-        if !project_ctx.is_empty() {
+        // A current state already says what the project looks like. Without
+        // one, fall back to the first architecture-tagged memory — which is
+        // only as current as the last time someone wrote one.
+        if !project_ctx.is_empty() && current_state.is_none() {
             let ctx = project_ctx[0];
             if !used_ids.contains(&ctx.0) {
                 used_ids.insert(ctx.0);
@@ -340,14 +360,28 @@ impl ContextAssembler {
     }
 }
 
-/// Whether a memory belongs to a category: by its label, by the `ctx-` variant
-/// of that label (how the context save tool files entries), or by the
-/// `[category]` prefix the structured write tools stamp on the content.
+/// The category a write tool stamped at the head of a memory, if it did.
+fn stamped_category(p: &MemoryPayload) -> Option<&'static str> {
+    let rest = p.content.strip_prefix('[')?;
+    let end = rest.find(']')?;
+    let name = &rest[..end];
+    CATEGORY_STAMPS.iter().copied().find(|c| *c == name)
+}
+
+/// Whether a memory belongs to a category. The stamp settles it: it is written
+/// once, with the memory. Labels are not so firm — the write path used to copy
+/// a new memory's labels onto similar older ones, and older memories still
+/// carry what they got — so they are consulted only for a memory that carries
+/// no stamp: by its label, or by the `ctx-` variant of that label (how the
+/// context save tool files entries).
 pub fn has_category(p: &MemoryPayload, name: &str) -> bool {
-    p.labels
-        .iter()
-        .any(|l| l == name || l.strip_prefix("ctx-") == Some(name))
-        || p.content.starts_with(&format!("[{name}]"))
+    match stamped_category(p) {
+        Some(stamped) => stamped == name || (name == "session-summary" && stamped == "session"),
+        None => p
+            .labels
+            .iter()
+            .any(|l| l == name || l.strip_prefix("ctx-") == Some(name)),
+    }
 }
 
 /// A memory that no longer counts: expired, tombstoned, quarantined or marked
@@ -360,9 +394,36 @@ pub fn is_retired(p: &MemoryPayload) -> bool {
 }
 
 /// Knowledge saved through the context tools is durable by design; unlike
-/// decisions and patterns picked up along the way, it never ages out.
+/// decisions and patterns picked up along the way, it never ages out. The
+/// `ctx-` label is the first label of an entry the save tool wrote; a copy of
+/// it that arrived from a neighbour comes after the memory's own labels.
 fn is_saved_knowledge(p: &MemoryPayload) -> bool {
-    p.labels.iter().any(|l| l.starts_with("ctx-"))
+    p.labels.first().is_some_and(|l| l.starts_with("ctx-"))
+}
+
+/// How many days old a memory is.
+pub fn age_days(p: &MemoryPayload) -> i64 {
+    (chrono::Utc::now().timestamp() - p.timestamp) / 86400
+}
+
+/// Whether a memory is too old to speak for the project: a state record, a
+/// session summary, or a decision or a pattern that was not saved as
+/// knowledge. What was saved to keep never goes stale this way.
+pub fn is_stale(p: &MemoryPayload) -> bool {
+    let limit = if has_category(p, "state") {
+        STATE_STALE_DAYS
+    } else if has_category(p, "session-summary") {
+        SESSION_STALE_DAYS
+    } else if is_saved_knowledge(p) {
+        return false;
+    } else if has_category(p, "decision") {
+        DECISION_DAYS
+    } else if has_category(p, "pattern") {
+        PATTERN_DAYS
+    } else {
+        return false;
+    };
+    age_days(p) >= limit
 }
 
 fn format_time_ago(age_hours: i64) -> String {
@@ -639,5 +700,115 @@ mod tests {
         let mut expired = plain.clone();
         expired.valid_to = Some(1);
         assert!(is_retired(&expired));
+    }
+
+    #[test]
+    fn the_stamp_decides_the_category_not_a_label_copied_from_a_neighbour() {
+        // the write path copies a new memory's labels onto similar older ones
+        let state = make_mem(
+            1,
+            "[state] | project: Epicode | v3 is live",
+            vec!["ctx-state", "state", "ctx-decision", "decision"],
+        );
+        let ruling = make_mem(
+            2,
+            "[decision] | project: Epicode | prune the outliers",
+            vec!["ctx-decision", "decision", "pattern", "enforced"],
+        );
+        assert!(has_category(&state.1, "state"));
+        assert!(!has_category(&state.1, "decision"));
+        assert!(has_category(&ruling.1, "decision"));
+        assert!(!has_category(&ruling.1, "pattern"));
+
+        let summary = make_mem(
+            3,
+            "[session] accomplished: x | next_steps: y",
+            vec!["session-summary"],
+        );
+        assert!(has_category(&summary.1, "session-summary"));
+
+        // a bracketed word that is no category leaves the labels in charge
+        let chat = make_mem(4, "[user] we decided on sqlite", vec!["decision"]);
+        assert!(has_category(&chat.1, "decision"));
+    }
+
+    #[test]
+    fn only_the_save_tools_first_label_makes_knowledge_durable() {
+        let written = make_mem(
+            1,
+            "[decision] | project: Epicode | one writer",
+            vec!["ctx-decision", "decision"],
+        );
+        let copied = make_mem(1, "we chose x", vec!["decision", "ctx-decision"]);
+        assert!(is_saved_knowledge(&written.1));
+        assert!(!is_saved_knowledge(&copied.1));
+    }
+
+    #[test]
+    fn a_current_state_replaces_the_project_blurb() {
+        let state = make_mem(
+            1,
+            "[state] | project: Epicode | v3 is live",
+            vec!["ctx-state", "state"],
+        );
+        let blurb = make_mem_at(
+            2,
+            "the project runs on the old architecture",
+            vec!["architecture"],
+            200 * 86400,
+        );
+        let with_state = ContextAssembler::assemble(&[state, blurb.clone()], &[], 15, "general");
+        assert!(with_state.contains("## Current State"));
+        assert!(!with_state.contains("Project Context"));
+        assert!(!with_state.contains("old architecture"));
+
+        let without = ContextAssembler::assemble(&[blurb], &[], 15, "general");
+        assert!(without.contains("## Project Context"));
+    }
+
+    #[test]
+    fn staleness_follows_the_category_and_saved_knowledge_is_exempt() {
+        let state = make_mem_at(
+            1,
+            "[state] | project: Epicode | v3 is live",
+            vec!["ctx-state", "state"],
+            8 * 86400,
+        );
+        let session = make_mem_at(
+            2,
+            "[session] accomplished: x | next_steps: y",
+            vec!["session-summary"],
+            8 * 86400,
+        );
+        let ruling = make_mem_at(
+            3,
+            "[decision] | project: Epicode | one writer",
+            vec!["ctx-decision", "decision"],
+            300 * 86400,
+        );
+        let observed = make_mem_at(4, "we chose x", vec!["decision"], 20 * 86400);
+        let habit = make_mem_at(5, "always run the tests", vec!["pattern"], 40 * 86400);
+        let note = make_mem_at(6, "a note", vec!["general"], 900 * 86400);
+        assert!(is_stale(&state.1));
+        assert!(is_stale(&session.1));
+        assert!(!is_stale(&ruling.1));
+        assert!(is_stale(&observed.1));
+        assert!(is_stale(&habit.1));
+        assert!(!is_stale(&note.1));
+    }
+
+    #[test]
+    fn enforced_rules_are_listed_once() {
+        let text = "[pattern] | project: Epicode | rule: one writer";
+        let rule = make_mem(1, text, vec!["pattern", "convention", "enforced"]);
+        let enforced = vec![(
+            1,
+            text.to_string(),
+            vec!["pattern".to_string(), "enforced".to_string()],
+        )];
+        let result = ContextAssembler::assemble(&[rule], &enforced, 15, "general");
+        assert_eq!(result.matches("one writer").count(), 1);
+        assert!(result.contains("## Hard Constraints (enforced)"));
+        assert!(!result.contains("## Known Patterns"));
     }
 }
