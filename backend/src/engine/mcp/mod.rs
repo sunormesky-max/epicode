@@ -318,15 +318,28 @@ impl McpHandler {
         tool: &str,
         content: &str,
         labels: Vec<String>,
+        echo: serde_json::Value,
+    ) -> serde_json::Value {
+        self.create_echo_as(tool, content, labels, echo, false)
+    }
+
+    /// `snapshot` 按状态记录入库：新状态与它要取代的旧状态总是很像，
+    /// 不能被并进旧记录里（见 SchedulerCenter::api_create_snapshot）。
+    fn create_echo_as(
+        &self,
+        tool: &str,
+        content: &str,
+        labels: Vec<String>,
         mut echo: serde_json::Value,
+        snapshot: bool,
     ) -> serde_json::Value {
         // 配额检查(与 REST check_and_increment_memory 对等)
         if let Err(err_resp) = self.check_quota(tool) {
             return err_resp;
         }
-        // P1记忆分层：根据 tool 名和 labels 自动设置 memory_class
+        // P1记忆分层：根据 tool 名和 labels 自动设置 memory_class。
+        // 只有会话小结是会话级；ctx_save 存的决定、发现、模式、偏好、状态是长期知识。
         let auto_class = if tool == "session_summary"
-            || tool == "ctx_save"
             || tool == "context_observe"
             || labels.iter().any(|l| {
                 l == "session-summary" || l == "ctx-session-summary" || l == "system-observation"
@@ -336,11 +349,14 @@ impl McpHandler {
             None
         };
 
-        match self
-            .engine
-            .scheduler
-            .api_create_memory_full(content, labels)
-        {
+        let created = if snapshot {
+            self.engine.scheduler.api_create_snapshot(content, labels)
+        } else {
+            self.engine
+                .scheduler
+                .api_create_memory_full(content, labels)
+        };
+        match created {
             Ok(r) => {
                 self.rollback_quota(r.is_new); // dedup 回滚配额
                                                // P1：创建后更新 memory_class

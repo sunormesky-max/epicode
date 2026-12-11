@@ -153,6 +153,11 @@ impl MemoryIntake {
         if label_set.contains("research") {
             return MemoryClass::Research;
         }
+        // A state record says what is true today; its wording may well mention a
+        // decision or a rule, which must not re-file it as one.
+        if label_set.contains("state") {
+            return MemoryClass::General;
+        }
 
         if lower.contains("[decision]")
             || lower.contains("决策")

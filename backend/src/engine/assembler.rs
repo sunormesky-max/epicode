@@ -3,8 +3,14 @@ use std::collections::HashSet;
 
 pub struct ContextAssembler;
 
+/// A state record older than this is flagged as stale when it is loaded.
+pub const STATE_STALE_DAYS: i64 = 7;
+/// A session summary older than this no longer says where the work stands.
+const SESSION_STALE_DAYS: i64 = 7;
+
 #[derive(PartialEq, Eq, Hash, Clone, Copy)]
 enum SectionKind {
+    CurrentState,
     LatestSession,
     ProjectContext,
     ActiveDecisions,
@@ -18,6 +24,7 @@ enum SectionKind {
 impl SectionKind {
     fn priority(&self, intent: &str) -> u32 {
         match self {
+            Self::CurrentState => 200,
             Self::LatestSession => match intent {
                 "temporal" => 100,
                 _ => 90,
@@ -70,6 +77,7 @@ impl ContextAssembler {
         let day_secs: i64 = 86400;
         let token_budget = limit * 180;
 
+        let mut current_state: Option<&(u64, MemoryPayload)> = None;
         let mut latest_session: Option<&(u64, MemoryPayload)> = None;
         let mut recent_decisions: Vec<&(u64, MemoryPayload)> = Vec::new();
         let mut patterns: Vec<&(u64, MemoryPayload)> = Vec::new();
@@ -80,17 +88,29 @@ impl ContextAssembler {
         let mut preferences: Vec<&(u64, MemoryPayload)> = Vec::new();
 
         for m in memories {
+            if is_retired(&m.1) {
+                continue;
+            }
             let labels: HashSet<&str> = m.1.labels.iter().map(|s| s.as_str()).collect();
 
-            if (labels.contains("session-summary") || labels.contains("session"))
+            if has_category(&m.1, "state")
+                && (current_state.is_none() || m.1.timestamp > current_state.unwrap().1.timestamp)
+            {
+                current_state = Some(m);
+            }
+            if (has_category(&m.1, "session-summary") || labels.contains("session"))
                 && (latest_session.is_none() || m.1.timestamp > latest_session.unwrap().1.timestamp)
             {
                 latest_session = Some(m);
             }
-            if labels.contains("decision") && (now - m.1.timestamp) < day_secs * 14 {
+            if has_category(&m.1, "decision")
+                && (is_saved_knowledge(&m.1) || (now - m.1.timestamp) < day_secs * 14)
+            {
                 recent_decisions.push(m);
             }
-            if labels.contains("pattern") && (now - m.1.timestamp) < day_secs * 30 {
+            if has_category(&m.1, "pattern")
+                && (is_saved_knowledge(&m.1) || (now - m.1.timestamp) < day_secs * 30)
+            {
                 patterns.push(m);
             }
             if labels.contains("identity") || labels.contains("system") {
@@ -113,7 +133,7 @@ impl ContextAssembler {
                     blockers.push(m);
                 }
             }
-            if labels.contains("preference") {
+            if has_category(&m.1, "preference") {
                 preferences.push(m);
             }
         }
@@ -129,13 +149,34 @@ impl ContextAssembler {
         let mut sections: Vec<Section> = Vec::new();
 
         // Build sections with dedup tracking
+        if let Some(state) = current_state {
+            used_ids.insert(state.0);
+            let age_hours = (now - state.1.timestamp) / 3600;
+            let mut title = format!("## Current State ({}", format_time_ago(age_hours));
+            if age_hours >= 24 * STATE_STALE_DAYS {
+                title.push_str(" — stale, refresh it with ctx_save category=state");
+            }
+            title.push(')');
+            sections.push(Section {
+                kind: SectionKind::CurrentState,
+                title,
+                body: truncate(&state.1.content, 1600),
+                token_estimate: estimate_tokens(&state.1.content, 1600),
+            });
+        }
+
         if let Some(session) = latest_session {
             used_ids.insert(session.0);
             let age_hours = (now - session.1.timestamp) / 3600;
             let time_desc = format_time_ago(age_hours);
+            let mut title = format!("## Latest Session ({time_desc}");
+            if age_hours >= 24 * SESSION_STALE_DAYS {
+                title.push_str(" — may be stale");
+            }
+            title.push(')');
             sections.push(Section {
                 kind: SectionKind::LatestSession,
-                title: format!("## Latest Session ({})", time_desc),
+                title,
                 body: truncate(&session.1.content, 800),
                 token_estimate: estimate_tokens(&session.1.content, 800),
             });
@@ -299,6 +340,31 @@ impl ContextAssembler {
     }
 }
 
+/// Whether a memory belongs to a category: by its label, by the `ctx-` variant
+/// of that label (how the context save tool files entries), or by the
+/// `[category]` prefix the structured write tools stamp on the content.
+pub fn has_category(p: &MemoryPayload, name: &str) -> bool {
+    p.labels
+        .iter()
+        .any(|l| l == name || l.strip_prefix("ctx-") == Some(name))
+        || p.content.starts_with(&format!("[{name}]"))
+}
+
+/// A memory that no longer counts: expired, tombstoned, quarantined or marked
+/// as replaced or outdated.
+pub fn is_retired(p: &MemoryPayload) -> bool {
+    p.valid_to.is_some()
+        || p.labels
+            .iter()
+            .any(|l| l == "superseded" || l == "quarantine" || l == "outdated")
+}
+
+/// Knowledge saved through the context tools is durable by design; unlike
+/// decisions and patterns picked up along the way, it never ages out.
+fn is_saved_knowledge(p: &MemoryPayload) -> bool {
+    p.labels.iter().any(|l| l.starts_with("ctx-"))
+}
+
 fn format_time_ago(age_hours: i64) -> String {
     if age_hours < 1 {
         "just now".to_string()
@@ -431,5 +497,147 @@ mod tests {
         for ch in truncated.chars() {
             assert_ne!(ch, '\u{fffd}', "should not contain replacement characters");
         }
+    }
+
+    fn make_mem_at(
+        id: u64,
+        content: &str,
+        labels: Vec<&str>,
+        age_secs: i64,
+    ) -> (u64, MemoryPayload) {
+        let (id, mut p) = make_mem(id, content, labels);
+        p.timestamp -= age_secs;
+        (id, p)
+    }
+
+    #[test]
+    fn current_state_comes_first_and_replaces_the_old_one() {
+        let old = make_mem_at(
+            1,
+            "[state] | project: Epicode | v2 is live",
+            vec!["ctx-state", "state"],
+            3 * 86400,
+        );
+        let new = make_mem(
+            2,
+            "[state] | project: Epicode | v3 is live",
+            vec!["ctx-state", "state"],
+        );
+        let session = make_mem(
+            3,
+            "[session] accomplished: x | next_steps: y",
+            vec!["session-summary"],
+        );
+        let result = ContextAssembler::assemble(&[old, session, new], &[], 15, "general");
+        assert!(result.starts_with("## Current State"));
+        assert!(result.contains("v3 is live"));
+        assert!(!result.contains("v2 is live"));
+        assert!(result.contains("## Latest Session"));
+    }
+
+    #[test]
+    fn retired_memories_are_left_out() {
+        let (_, expired) = make_mem(1, "expired decision", vec!["decision"]);
+        let expired = (
+            1,
+            MemoryPayload {
+                valid_to: Some(1),
+                ..expired
+            },
+        );
+        let flagged = make_mem(2, "superseded decision", vec!["decision", "superseded"]);
+        let live = make_mem(3, "live decision", vec!["decision"]);
+        let result = ContextAssembler::assemble(&[expired, flagged, live], &[], 15, "general");
+        assert!(result.contains("live decision"));
+        assert!(!result.contains("expired decision"));
+        assert!(!result.contains("superseded decision"));
+    }
+
+    #[test]
+    fn saved_entries_count_by_their_own_labels_and_by_the_content_prefix() {
+        // the way ctx_save filed entries before it also wrote the plain label
+        let legacy = make_mem(
+            1,
+            "[decision] | project: Epicode | chose sqlite",
+            vec!["ctx-decision", "Epicode"],
+        );
+        let result = ContextAssembler::assemble(&[legacy], &[], 15, "general");
+        assert!(result.contains("Active Decisions"));
+        assert!(result.contains("chose sqlite"));
+    }
+
+    #[test]
+    fn saved_knowledge_does_not_age_out() {
+        let saved = make_mem_at(
+            1,
+            "[decision] | project: Epicode | the scheduler is the only writer",
+            vec!["ctx-decision", "decision"],
+            40 * 86400,
+        );
+        let observed = make_mem_at(
+            2,
+            "we chose x",
+            vec!["decision", "auto-extracted"],
+            40 * 86400,
+        );
+        let result = ContextAssembler::assemble(&[saved, observed], &[], 15, "general");
+        assert!(result.contains("the scheduler is the only writer"));
+        assert!(!result.contains("we chose x"));
+    }
+
+    #[test]
+    fn stale_state_and_session_say_so() {
+        let state = make_mem_at(
+            1,
+            "[state] | project: Epicode | v3 is live",
+            vec!["state"],
+            10 * 86400,
+        );
+        let session = make_mem_at(
+            2,
+            "[session] accomplished: x | next_steps: y",
+            vec!["session-summary"],
+            10 * 86400,
+        );
+        let result = ContextAssembler::assemble(&[state, session], &[], 15, "general");
+        assert!(result.contains("## Current State (10d ago — stale"));
+        assert!(result.contains("## Latest Session (10d ago — may be stale)"));
+
+        let fresh = ContextAssembler::assemble(
+            &[make_mem_at(
+                1,
+                "[state] | project: Epicode | v3 is live",
+                vec!["state"],
+                3600,
+            )],
+            &[],
+            15,
+            "general",
+        );
+        assert!(fresh.contains("## Current State (1h ago)"));
+    }
+
+    #[test]
+    fn category_and_retirement_helpers() {
+        let plain = make_mem(1, "x", vec!["decision"]).1;
+        let prefixed = make_mem(2, "x", vec!["ctx-decision"]).1;
+        let stamped = make_mem(3, "[decision] chose sqlite", vec!["Epicode"]).1;
+        let other = make_mem(4, "[decision-extra] x", vec!["ctx-decision-extra"]).1;
+        assert!(has_category(&plain, "decision"));
+        assert!(has_category(&prefixed, "decision"));
+        assert!(has_category(&stamped, "decision"));
+        assert!(!has_category(&other, "decision"));
+        assert!(!has_category(&plain, "state"));
+
+        assert!(!is_retired(&plain));
+        assert!(is_retired(
+            &make_mem(5, "x", vec!["decision", "superseded"]).1
+        ));
+        assert!(is_retired(
+            &make_mem(6, "x", vec!["decision", "outdated"]).1
+        ));
+        let mut expired = plain.clone();
+        expired.valid_to = Some(1);
+        assert!(is_retired(&expired));
     }
 }
