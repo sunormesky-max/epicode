@@ -1136,7 +1136,8 @@ mod tests {
         assert_eq!(shown_chars(&old, 800, true), 200);
         assert_eq!(shown_chars(&old, 120, true), 120);
         assert_eq!(shown_chars(&old, 800, false), 800);
-        let current = mem("[decision] | project: Epicode | one writer", &["decision"]);
+        let mut current = mem("[decision] | project: Epicode | one writer", &["decision"]);
+        current.timestamp = chrono::Utc::now().timestamp();
         assert_eq!(shown_chars(&current, 800, true), 800);
     }
 
