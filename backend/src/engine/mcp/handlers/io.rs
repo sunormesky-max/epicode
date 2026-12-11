@@ -7,7 +7,8 @@ use crate::engine::assembler::{age_days, has_category, is_retired, is_stale};
 const SECTION_BUDGET_BYTES: usize = 20_000;
 /// How much of a memory's text one entry of those lists carries.
 const ENTRY_CHARS: usize = 800;
-/// A state record is the one thing worth reading in full.
+/// The state that speaks for the project now is the one thing worth reading
+/// in full.
 const STATE_CHARS: usize = 4000;
 /// How much of a summary one entry of the session list carries.
 const SESSION_LIST_CHARS: usize = 600;
@@ -588,11 +589,11 @@ impl McpHandler {
         }
 
         let mut states = sched.api_list_by_labels_where(&["state", "ctx-state"], 15, is_current);
-        let mut decisions = sched.api_list_by_labels_where(
-            &["decision", "architecture", "ctx-decision"],
-            40,
-            is_current,
-        );
+        // a memory is a decision by its own marks (the stamp or the label);
+        // a note merely filed under `architecture` is not one, and an old
+        // architecture note is the last thing a cold start should be offered
+        let mut decisions =
+            sched.api_list_by_labels_where(&["decision", "ctx-decision"], 40, is_current);
         let mut patterns = sched.api_list_by_labels_where(
             &["pattern", "convention", "ctx-pattern"],
             40,
@@ -656,11 +657,12 @@ impl McpHandler {
                     sections.push(serde_json::json!({"category": name, "items": items}));
                 }
             };
-            // a state record is read in full, stale or not
+            // the state that speaks for the project now is read in full; an
+            // older one keeps a head like everything else that no longer does
             let states: Vec<serde_json::Value> = states
                 .iter()
                 .take(10)
-                .map(|(id, p)| entry(*id, p, STATE_CHARS, false))
+                .map(|(id, p)| entry(*id, p, STATE_CHARS, true))
                 .collect();
             add("state", states);
             add("decisions", list(&decisions, max_chars));
@@ -1139,6 +1141,22 @@ mod tests {
         let mut current = mem("[decision] | project: Epicode | one writer", &["decision"]);
         current.timestamp = chrono::Utc::now().timestamp();
         assert_eq!(shown_chars(&current, 800, true), 800);
+    }
+
+    #[test]
+    fn an_old_state_keeps_a_head_the_current_one_is_read_in_full() {
+        let mut old = mem(
+            "[state] | project: Epicode | v2 is live",
+            &["ctx-state", "state"],
+        );
+        old.timestamp = chrono::Utc::now().timestamp() - 10 * 86400;
+        let mut current = mem(
+            "[state] | project: Epicode | v3 is live",
+            &["ctx-state", "state"],
+        );
+        current.timestamp = chrono::Utc::now().timestamp();
+        assert_eq!(shown_chars(&old, STATE_CHARS, true), STALE_CHARS);
+        assert_eq!(shown_chars(&current, STATE_CHARS, true), STATE_CHARS);
     }
 
     #[test]

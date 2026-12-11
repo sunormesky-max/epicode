@@ -752,6 +752,130 @@ async fn mcp_ctx_load_scopes_rules_and_skips_replaced_entries() {
     assert!(!narrative.contains("replaced decision"), "{narrative}");
 }
 
+/// Old states are offered as heads, like every other entry that no longer
+/// speaks for the project: a run of long ones must not squeeze the current
+/// entries down to nothing.
+#[tokio::test]
+async fn mcp_ctx_load_cuts_old_states_to_a_head() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    let fillers = [
+        "alpha bravo charlie delta echo foxtrot golf hotel india juliet. ",
+        "kilo lima mike november oscar papa quebec romeo sierra tango. ",
+        "uniform victor whiskey xray yankee zulu one two three four. ",
+        "red orange yellow green blue indigo violet purple pink brown. ",
+        "spring summer autumn winter monsoon harvest frost thaw solstice. ",
+        "north south east west up down left right forward backward. ",
+        "copper iron silver gold platinum tin zinc nickel lead chrome. ",
+        "river mountain valley forest desert island canyon glacier meadow. ",
+        "piano violin cello flute trumpet drum harp oboe viola banjo. ",
+        "circle square triangle hexagon ellipse rhombus spiral crescent star. ",
+    ];
+    for (i, filler) in fillers.iter().enumerate() {
+        let old = remember(
+            &format!(
+                "[state] | project: Epicode | an old state | {}",
+                filler.repeat(40)
+            ),
+            &["ctx-state", "state"],
+        );
+        let mut aged = engine.space().get_tetrahedron(old).unwrap().data;
+        aged.timestamp -= (10 + i as i64) * 86400;
+        engine.space().update_payload(old, aged).unwrap();
+    }
+    let decision = format!(
+        "[decision] | project: Epicode | one writer | {}",
+        "the scheduler alone writes; ".repeat(20)
+    );
+    remember(&decision, &["ctx-decision", "decision"]);
+    let current_text = "[state] | project: Epicode | v3 is live";
+    let current = remember(current_text, &["ctx-state", "state"]);
+
+    let load = call_tool(&h, "ctx_load", serde_json::json!({"project": "Epicode"}));
+    assert_eq!(load["data"]["current_state"]["id"], current, "{load}");
+    let items = |name: &str| -> Vec<serde_json::Value> {
+        load["data"]["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["category"] == name)
+            .flat_map(|s| s["items"].as_array().unwrap().iter().cloned())
+            .collect()
+    };
+    let states: Vec<(u64, bool, usize)> = items("state")
+        .iter()
+        .map(|item| {
+            (
+                item["id"].as_u64().unwrap(),
+                item["stale"].as_bool().unwrap(),
+                item["content"].as_str().unwrap().chars().count(),
+            )
+        })
+        .collect();
+    assert_eq!(states.len(), 10, "{states:?}");
+    assert_eq!(
+        states[0],
+        (current, false, current_text.chars().count()),
+        "{states:?}"
+    );
+    assert!(
+        states[1..]
+            .iter()
+            .all(|(_, stale, chars)| *stale && *chars == 201),
+        "{states:?}"
+    );
+    let decisions: Vec<usize> = items("decisions")
+        .iter()
+        .map(|item| item["content"].as_str().unwrap().chars().count())
+        .collect();
+    assert_eq!(decisions, vec![decision.chars().count()], "{decisions:?}");
+}
+
+/// The decisions list of a load holds decisions. A note that merely carries
+/// the `architecture` label is not one, and an old architecture note is the
+/// last thing a cold start should be offered as a decision in force.
+#[tokio::test]
+async fn mcp_ctx_load_offers_decisions_not_architecture_notes() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    let decision = remember("[decision] | project: Epicode | one writer", &["decision"]);
+    remember(
+        "the architecture of last summer: skills, a library and a dream loop",
+        &["architecture"],
+    );
+
+    let load = call_tool(&h, "ctx_load", serde_json::json!({"project": "Epicode"}));
+    let offered: Vec<u64> = load["data"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["category"] == "decisions")
+        .flat_map(|s| s["items"].as_array().unwrap().iter())
+        .filter_map(|item| item["id"].as_u64())
+        .collect();
+    assert_eq!(offered, vec![decision], "{load}");
+}
+
 /// The session list leaves out summaries that gave way — without them using up
 /// the limit — and says which of the rest are too old to say where the work
 /// stands.
