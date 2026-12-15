@@ -1198,12 +1198,20 @@ impl GatewayCenter {
         scored
     }
 
+    /// The rules in force: flagged `enforced` and not retired (expired,
+    /// superseded, quarantined or marked outdated). A rule marked outdated
+    /// used to keep coming back as a hard constraint — the label changed
+    /// nothing until the flag was cleared. Listed by id, so the order of the
+    /// constraints survives a restart.
     pub fn get_enforced_patterns(&self) -> Vec<(TetraId, String, Vec<String>)> {
         let label_idx = self.index.label_index.lock();
-        let ids = label_idx.get("enforced").cloned().unwrap_or_default();
+        let mut ids = label_idx.get("enforced").cloned().unwrap_or_default();
         drop(label_idx);
+        ids.sort_unstable();
+        ids.dedup();
         ids.into_iter()
-            .filter_map(|id| self.space.get_tetrahedron(id).filter(|t| t.data.enforced))
+            .filter_map(|id| self.space.get_tetrahedron(id))
+            .filter(|t| t.data.enforced && !super::assembler::is_retired(&t.data))
             .map(|t| (t.id, t.data.content, t.data.labels))
             .collect()
     }
@@ -1667,6 +1675,81 @@ mod retrieval_order_tests {
         assert!(
             a.windows(2).all(|w| w[0].0 < w[1].0),
             "results are listed by id: {a:?}"
+        );
+    }
+}
+
+/// A rule marked outdated, superseded, quarantined or expired is no longer a
+/// hard constraint; taking the label back restores it.
+#[cfg(test)]
+mod enforced_rules_tests {
+    use super::*;
+    use crate::domain::tetra::Tetrahedron;
+
+    fn enforced_rule(gateway: &GatewayCenter, space: &Arc<Space>) -> TetraId {
+        let core = Point3::new(1.0, 2.0, 3.0);
+        let labels = vec!["pattern".to_string(), "enforced".to_string()];
+        let data = MemoryPayload {
+            content: "rule: keep the dial at its default".to_string(),
+            labels: labels.clone(),
+            importance: 1.0,
+            ..Default::default()
+        };
+        let id = space
+            .add_tetrahedron(
+                &Tetrahedron {
+                    id: 0,
+                    vertex_ids: [0; 4],
+                    core,
+                    data,
+                    mass: 1.0,
+                },
+                &Tetrahedron::compute_vertices(core),
+            )
+            .unwrap();
+        gateway.update_label_index(id, &[], &labels);
+        space.update_enforced(id, true).unwrap();
+        id
+    }
+
+    fn relabel(gateway: &GatewayCenter, space: &Arc<Space>, id: TetraId, labels: &[&str]) {
+        let old = space.get_tetrahedron(id).unwrap().data.labels;
+        let new: Vec<String> = labels.iter().map(|s| s.to_string()).collect();
+        space.update_labels(id, new.clone()).unwrap();
+        gateway.update_label_index(id, &old, &new);
+    }
+
+    #[test]
+    fn a_retired_rule_is_not_served_as_a_constraint() {
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let rule = enforced_rule(&gateway, &space);
+        let in_force = |gateway: &GatewayCenter| {
+            gateway
+                .get_enforced_patterns()
+                .iter()
+                .map(|(id, _, _)| *id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(in_force(&gateway), vec![rule]);
+
+        for label in ["outdated", "superseded", "quarantine"] {
+            relabel(&gateway, &space, rule, &["pattern", "enforced", label]);
+            assert!(
+                in_force(&gateway).is_empty(),
+                "a rule marked {label} is still in force"
+            );
+        }
+        // taking the label back restores the rule: the flag was never touched
+        relabel(&gateway, &space, rule, &["pattern", "enforced"]);
+        assert_eq!(in_force(&gateway), vec![rule]);
+
+        // a closed validity retires it as well
+        let mut payload = space.get_tetrahedron(rule).unwrap().data;
+        payload.valid_to = Some(chrono::Utc::now().timestamp());
+        space.update_payload(rule, payload).unwrap();
+        assert!(
+            in_force(&gateway).is_empty(),
+            "an expired rule is still in force"
         );
     }
 }
