@@ -270,8 +270,12 @@ mod tests {
 
     #[test]
     fn the_dial_trades_seed_order_for_diffusion_order() {
-        // a lone cell from the era nearest the query has the top seed; a star
-        // of same-label cells from an earlier era carries far more diffusion rank
+        // a lone cell from the era nearest the query has the top seed; five
+        // same-label cells from an earlier era, docked so that every pair of
+        // them shares a vertex, carry far more diffusion rank. The five are a
+        // clique, not a star: their diffusion ranks are equal, so the test
+        // asks for the set, not for one cell of it — which of equal sums
+        // rounds highest depends on the order they are added in.
         let s = Space4::new(1.0, T0);
         assert_eq!(
             s.fusion_ppr(),
@@ -281,33 +285,57 @@ mod tests {
         let lone = s.insert_penta(core(0.0, 11), cell(&["kg"], 11)).unwrap().0;
         let o = canonical_offsets();
         let hub = core(50.0, 10);
-        let mut star = vec![s.insert_penta(hub, cell(&["kg"], 10)).unwrap().0];
+        let mut ring = vec![s.insert_penta(hub, cell(&["kg"], 10)).unwrap().0];
         for i in 1..5 {
-            star.push(
+            ring.push(
                 s.insert_penta(hub + (o[i] - o[0]), cell(&["kg"], 10))
                     .unwrap()
                     .0,
             );
         }
+        let adjacency = s.sharing_adjacency_cached();
+        for id in &ring {
+            assert_eq!(
+                adjacency[id].len(),
+                4,
+                "every cell of the ring shares a vertex with each of the others"
+            );
+        }
+        let mut ring_sorted = ring.clone();
+        ring_sorted.sort_unstable();
         let q = ["kg".to_string()];
         let as_of = T0 + 12 * DAY;
+
+        let top_five = |hits: &[Hit]| {
+            let mut top: Vec<PentaId> = ids(hits)[..5].to_vec();
+            top.sort_unstable();
+            top
+        };
 
         s.set_fusion_ppr(0.0);
         let hits = search(&s, &q, as_of, 10);
         let lone_hit = hits.iter().find(|h| h.id == lone).unwrap();
-        let star_hit = hits.iter().find(|h| h.id == star[0]).unwrap();
-        assert!(lone_hit.seed > star_hit.seed, "{hits:?}");
-        assert!(star_hit.ppr > lone_hit.ppr, "{hits:?}");
+        let ring_hit = hits.iter().find(|h| h.id == ring[0]).unwrap();
+        assert!(lone_hit.seed > ring_hit.seed, "{hits:?}");
+        assert!(ring_hit.ppr > lone_hit.ppr, "{hits:?}");
         assert_eq!(ids(&hits)[0], lone, "weight 0 ranks by seed alone");
 
         s.set_fusion_ppr(1.0);
         let hits = search(&s, &q, as_of, 10);
-        assert_eq!(ids(&hits)[0], star[0], "weight 1 ranks by diffusion alone");
+        assert_eq!(
+            top_five(&hits),
+            ring_sorted,
+            "weight 1 ranks by diffusion alone: {hits:?}"
+        );
         assert_eq!(ids(&hits)[5], lone, "{hits:?}");
 
         s.set_fusion_ppr(FUSION_PPR);
         let hits = search(&s, &q, as_of, 10);
-        assert_eq!(ids(&hits)[0], star[0], "the default lets diffusion lead");
+        assert_eq!(
+            top_five(&hits),
+            ring_sorted,
+            "the default lets diffusion lead: {hits:?}"
+        );
     }
 
     #[test]
