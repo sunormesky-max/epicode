@@ -33,6 +33,16 @@ fn has_healthy_embedding(embedding: &[f64]) -> bool {
     norm.is_finite() && norm > 1e-10
 }
 
+/// Knowledge saved through the context tools, except a session summary: that
+/// belongs to one session and ages out with it. Saved knowledge was kept on
+/// purpose, so no cycle weighs it down or retires it for being old and
+/// unretrieved. The read side puts it past every clock as well
+/// (assembler::is_stale).
+fn is_kept_knowledge(p: &crate::domain::tetra::MemoryPayload) -> bool {
+    crate::engine::assembler::is_saved_knowledge(p)
+        && !crate::engine::assembler::has_category(p, "session-summary")
+}
+
 impl DreamEngine {
     /// 一个巩固周期: 质量衰减 → 隔离低质量 → 合并重复(取代, 不删除) → 给相似对建边。
     pub fn cycle(
@@ -90,9 +100,13 @@ impl DreamEngine {
         // Phase 0: 质量衰减(闭合探索回路)——本窗口内 Active 非神殿记忆 ×MASS_DECAY_PER_CYCLE。
         // 此前 mass 只涨不掉: update_mass 的 clamp 下限(0.1)使 is_low_mass(<0.1) 永不触发,
         // 低质量判定实际全靠 junk 标签, 探索回路断开(见七维研究-调度器维度)。
+        // 神殿记忆与存入的知识不参与失重: 它们是有意留下的, 不靠检索滋养保重。
         for t in &tetras {
             let lifecycle = crate::domain::ops::Lifecycle::of(&t.data);
-            if lifecycle != crate::domain::ops::Lifecycle::Active || t.data.enforced {
+            if lifecycle != crate::domain::ops::Lifecycle::Active
+                || t.data.enforced
+                || is_kept_knowledge(&t.data)
+            {
                 continue;
             }
             if t.mass > crate::domain::ops::MASS_MIN {
@@ -123,7 +137,10 @@ impl DreamEngine {
             // 通道被隔离(只剩 mass 通道)。宪法语义不变: 这是生命周期判定(允许低于
             // 地板), 检索读侧另行 clamp。
             let is_old_low_importance = age_days > 30.0 && t.data.derived_importance() < 0.3;
-            if (is_junk || is_low_mass || is_old_low_importance) && !t.data.enforced {
+            // 存入的知识不因老化被隔离(又冷又轻也不隔离); 标成垃圾的照旧
+            let ages_out = !is_kept_knowledge(&t.data);
+            if (is_junk || (ages_out && (is_low_mass || is_old_low_importance))) && !t.data.enforced
+            {
                 // op-log: 字段级原子操作,守卫在锁内对当前状态求值;已隔离/enforced 为 no-op 不计数
                 let op = MemoryOp::Quarantine {
                     importance_cap: super::governor::IMPORTANCE_FLOOR, // O-A: 隔离是降籍不是除名
@@ -648,6 +665,83 @@ mod idempotency_tests {
         assert_eq!(protected_after.data.labels, ["junk"]);
         assert_eq!(protected_after.data.importance, 0.05);
         assert_eq!(protected_after.mass, 0.05);
+    }
+
+    /// 存入的知识: `ctx-` 标签打头, 正文带类别戳记与项目子句。
+    fn saved(category: &str, age_days: i64) -> MemoryPayload {
+        let ts = chrono::Utc::now().timestamp() - 86400 * age_days;
+        MemoryPayload {
+            content: format!("[{category}] | project: Epicode | kept on purpose"),
+            labels: vec![format!("ctx-{category}"), category.into(), "Epicode".into()],
+            importance: 1.0,
+            timestamp: ts,
+            last_reviewed_ts: Some(ts),
+            embedding: vec![0.0; EMBEDDING_DIM],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn saved_knowledge_is_not_quarantined_for_being_old_and_unretrieved() {
+        // 三条记忆同样 200 天没人检索: 存入的那条和一条质量也落了底的存入发现留下,
+        // 一条同样又老又冷的普通记忆照旧隔离
+        let space = Space::new();
+        let kept = add(&space, 0.0, saved("decision", 200), 1.0);
+        let _grounded = add(&space, 2.0, saved("finding", 200), 0.1);
+        let mut cold = normal(9);
+        let old_ts = chrono::Utc::now().timestamp() - 86400 * 200;
+        cold.timestamp = old_ts;
+        cold.last_reviewed_ts = Some(old_ts);
+        let cold = add(&space, 1.0, cold, 1.0);
+
+        let result = DreamEngine::cycle(&space, &KnowledgeGraph::new(), 1.1, 0);
+
+        assert_eq!(result.evicted_ids, vec![cold]);
+        let after = space.get_tetrahedron(kept).unwrap();
+        assert_eq!(after.data.labels, ["ctx-decision", "decision", "Epicode"]);
+    }
+
+    #[test]
+    fn saved_knowledge_keeps_its_mass_across_cycles() {
+        let space = Space::new();
+        let kept = add(&space, 0.0, saved("decision", 200), 1.0);
+        let ordinary = add(&space, 1.0, normal(1), 1.0);
+
+        DreamEngine::cycle(&space, &KnowledgeGraph::new(), 1.1, 0);
+
+        let after = space.get_tetrahedron(kept).unwrap();
+        assert!(
+            (after.mass - 1.0).abs() < 1e-9,
+            "saved knowledge lost mass: {}",
+            after.mass
+        );
+        let ordinary_after = space.get_tetrahedron(ordinary).unwrap();
+        assert!((ordinary_after.mass - MASS_DECAY_PER_CYCLE).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_saved_session_summary_is_not_kept_knowledge() {
+        // 会话小结只对那一次会话有效: 存入也不延长它的寿命
+        let space = Space::new();
+        let summary = add(&space, 0.0, saved("session-summary", 200), 0.1);
+        let _decision = add(&space, 1.0, saved("decision", 200), 0.1);
+
+        let result = DreamEngine::cycle(&space, &KnowledgeGraph::new(), 1.1, 0);
+
+        assert_eq!(result.evicted_ids, vec![summary]);
+    }
+
+    #[test]
+    fn saved_knowledge_marked_as_junk_is_still_quarantined() {
+        let space = Space::new();
+        let mut marked = saved("decision", 1);
+        marked.labels.push("junk".into());
+        let marked = add(&space, 0.0, marked, 1.0);
+        let _fine = add(&space, 1.0, saved("decision", 1), 1.0);
+
+        let result = DreamEngine::cycle(&space, &KnowledgeGraph::new(), 1.1, 0);
+
+        assert_eq!(result.evicted_ids, vec![marked]);
     }
 
     #[test]

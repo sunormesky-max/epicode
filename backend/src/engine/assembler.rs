@@ -369,10 +369,12 @@ pub fn is_retired(p: &MemoryPayload) -> bool {
 }
 
 /// Knowledge saved through the context tools is durable by design; unlike
-/// decisions and patterns picked up along the way, it never ages out. The
-/// `ctx-` label is the first label of an entry the save tool wrote; a copy of
-/// it that arrived from a neighbour comes after the memory's own labels.
-fn is_saved_knowledge(p: &MemoryPayload) -> bool {
+/// decisions and patterns picked up along the way, it never ages out — here
+/// on the read side, and in the consolidation cycle, which does not weigh it
+/// down or quarantine it for being old (dream.rs). The `ctx-` label is the
+/// first label of an entry the save tool wrote; a copy of it that arrived
+/// from a neighbour comes after the memory's own labels.
+pub fn is_saved_knowledge(p: &MemoryPayload) -> bool {
     p.labels.first().is_some_and(|l| l.starts_with("ctx-"))
 }
 
