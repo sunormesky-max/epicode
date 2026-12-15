@@ -29,6 +29,9 @@ All items from the seven-dimension deep research roadmap landed in production (v
 - [x] Fix `context_observe` duplicate-memory extraction caused by overlapping decision/bug/pattern rules.
 - [x] Add memory aging / eviction based on quality score or LRU to prevent low-quality auto-extracted memories from diluting search.
 - [x] Improve CI with dependency caching and frontend/backend matrix coverage.
+- [x] Retrieval answers keep one order across restarts: equal scores order by id and relation walks have a fixed order (#480).
+- [x] The diffusion weight of the 4D channel is an account dial (the shipped 0.6 stays the default), so it can be weighed without a rebuild.
+- [x] A rule marked outdated, superseded or quarantined is no longer served as a hard constraint (#483).
 - [ ] Add dashboard screenshot and demo GIF to README.
 
 ## Medium term (3–6 months)
@@ -37,6 +40,7 @@ All items from the seven-dimension deep research roadmap landed in production (v
 - [x] Support additional embedding providers (OpenAI, local Ollama) beyond ONNX and HTTP fallback.
 - [x] Investigate and fix the single-cluster / fission trigger issue observed in benchmarks.
 - [x] Add concept prototype generation in the knowledge graph.
+- [ ] A ruler for ranking changes: a quality regression set, a switch per ranking signal, one public benchmark and a corpus of real usage.
 
 ## Long term (6+ months)
 
@@ -44,15 +48,25 @@ All items from the seven-dimension deep research roadmap landed in production (v
 - [ ] Web-based model management and embedding fine-tuning UI.
 - [ ] Migration path from v1 to future storage formats.
 
-## Memory OS — next
+## Memory OS — where it goes next
 
 Epicode ships SMRP tiers with provenance, hybrid BM25/HNSW retrieval with 4D ranking as the account default, a knowledge graph, bi-temporal fields on memories, and a maintenance loop that demotes instead of hard-deleting. The next work is correctness and agent context economics—not another vector stack.
 
 Tracking issue: [#170 Memory roadmap (Mem0 / Zep / Letta / HippoRAG)](https://github.com/sunormesky-max/epicode/issues/170).
 
-Suggested next kernel PRs (see #170 for full P0/P1/P2):
+The direction stays on the two parts that are hard to copy: the spatial memory core (store, recall, decay, promote) and the central scheduler. Ranking changes wait for the ruler above, so that each one is measured before it ships:
 
-- [ ] Consolidation: exclude `enforced` memories from Phase 2 merges and Phase 3 links; Phase 2 supersedes require healthy 1024-dim vectors and never fall back to Jaccard when vectors are absent, stale, or degraded
+- [ ] Decide with measurements whether diffusion (the PageRank term of the 4D channel) earns its share, now that its weight is a dial.
+- [ ] One decay rule for retrieval and consolidation alike.
+- [ ] Deterministic placement: the same records give the same space. (Persisting placement is not on the list.)
+- [ ] A deeper time axis.
+- [ ] Cluster growth and spatial locality.
+
+Done on the way:
+
+- [x] Knowledge saved through the context tools is durable: the maintenance cycle neither decays it nor retires it for being old and unretrieved
+- [x] Saving an entry no longer copies the project name it declares onto neighbouring memories
+- [x] Consolidation: exclude `enforced` memories from Phase 2 merges and Phase 3 links; Phase 2 supersedes require healthy 1024-dim vectors and never fall back to Jaccard when vectors are absent, stale, or degraded
 - [x] Knowledge: make concept membership / `member_count` idempotent — persist unique member IDs, reconcile full snapshots, and rebuild legacy SQLite prototypes from tetra labels ([PR #228](https://github.com/sunormesky-max/epicode/pull/228)).
 - [x] Memory: `memory_improve` preserves complete validated content and refreshes embeddings, hashes, and HNSW indexes while protecting enforced memories.
 
