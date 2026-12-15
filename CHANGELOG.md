@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0](https://github.com/sunormesky-max/epicode/compare/v3.1.4...v3.2.0) (2026-12-15)
+
+
+### Features
+
+* **engine:** the diffusion weight of the 4D channel is an account dial ([#482](https://github.com/sunormesky-max/epicode/issues/482)) ([f5bb286](https://github.com/sunormesky-max/epicode/commit/f5bb2862c4e3a4fbfe498818c00e8011cf14e742))
+
+
+### Bug Fixes
+
+* **engine:** a retired rule is no longer served as a hard constraint ([#483](https://github.com/sunormesky-max/epicode/issues/483)) ([7bfc036](https://github.com/sunormesky-max/epicode/commit/7bfc0364d33bf3a285b624efab91066938d91c4b))
+* **engine:** retrieval answers keep one order across restarts ([#480](https://github.com/sunormesky-max/epicode/issues/480)) ([2e3af85](https://github.com/sunormesky-max/epicode/commit/2e3af854088c733e801145ef87db71639b39c7bb)), closes [#468](https://github.com/sunormesky-max/epicode/issues/468)
+
 ## [3.1.4](https://github.com/sunormesky-max/epicode/compare/v3.1.3...v3.1.4) (2026-12-15)
 
 
