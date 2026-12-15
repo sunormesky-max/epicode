@@ -1,6 +1,7 @@
 use super::super::*;
 use crate::domain::tetra::MemoryPayload;
 use crate::engine::assembler::{age_days, has_category, is_retired, is_stale};
+use crate::engine::intake::declared_project;
 
 /// The most the structured lists of a general load may take up in a reply;
 /// past that an agent's client starts cutting the reply off.
@@ -14,16 +15,6 @@ const STATE_CHARS: usize = 4000;
 const SESSION_LIST_CHARS: usize = 600;
 /// How much of an entry that no longer speaks for the project is shown.
 const STALE_CHARS: usize = 200;
-
-/// The project an enforced rule is filed under, if it names one: a
-/// `project: X` clause in its text or a `project:X` label.
-fn declared_project(content: &str, labels: &[String]) -> Option<String> {
-    let in_text = content
-        .split(" | ")
-        .find_map(|part| part.strip_prefix("project: "));
-    let in_label = labels.iter().find_map(|l| l.strip_prefix("project:"));
-    in_text.or(in_label).map(|p| p.trim().to_string())
-}
 
 /// Whether an enforced rule is in scope for a project load. A rule that names
 /// no project applies everywhere; one that names another project does not.

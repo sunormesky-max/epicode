@@ -392,11 +392,11 @@ impl GatewayCenter {
                         let base_old_tetra = old_tetra.data.clone();
                         let mut added = Vec::new();
                         for l in &labels {
-                            // a topic label enriches the neighbour; a category
-                            // or a status is the memory's own and stays with it
+                            // a topic label enriches the neighbour; a category,
+                            // a status or the project it was filed under is the
+                            // memory's own and stays with it
                             if !old_tetra.data.labels.contains(l)
-                                && !l.starts_with("meta-")
-                                && !crate::engine::intake::is_intrinsic_label(l)
+                                && crate::engine::intake::is_shared_label(content, &labels, l)
                                 && old_tetra.data.labels.len() < 15
                             {
                                 old_tetra.data.labels.push(l.clone());

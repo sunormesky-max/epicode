@@ -543,6 +543,26 @@ pub fn is_intrinsic_label(label: &str) -> bool {
     label.starts_with("ctx-") || INTRINSIC_LABELS.contains(&label)
 }
 
+/// The project a memory names as its own, if it does: a `project: X` clause
+/// in its text (how the write tools file it) or a `project:X` label.
+pub fn declared_project(content: &str, labels: &[String]) -> Option<String> {
+    let in_text = content
+        .split(" | ")
+        .find_map(|part| part.strip_prefix("project: "));
+    let in_label = labels.iter().find_map(|l| l.strip_prefix("project:"));
+    in_text.or(in_label).map(|p| p.trim().to_string())
+}
+
+/// Whether a label of a new memory also describes a similar older one, so
+/// that it may be lent to it. A topic does. A category or a status says what
+/// the new memory is, and the name of the project it declares says where it
+/// was filed — neither says anything about the neighbour.
+pub fn is_shared_label(content: &str, labels: &[String], label: &str) -> bool {
+    !label.starts_with("meta-")
+        && !is_intrinsic_label(label)
+        && declared_project(content, labels).is_none_or(|p| !p.eq_ignore_ascii_case(label))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,6 +582,46 @@ mod tests {
         for shared in ["rust", "deployment", "Epicode", "architecture", "github"] {
             assert!(!is_intrinsic_label(shared));
         }
+    }
+
+    #[test]
+    fn the_project_a_memory_declares_is_not_lent_to_its_neighbours() {
+        let labels = vec![
+            "ctx-decision".to_string(),
+            "decision".to_string(),
+            "Epicode".to_string(),
+            "deployment".to_string(),
+        ];
+        let content = "[decision] | project: Epicode | the boundary of the project layer";
+        assert!(!is_shared_label(content, &labels, "Epicode"));
+        assert!(is_shared_label(content, &labels, "deployment"));
+        // a project name is matched without regard to case
+        assert!(!is_shared_label(
+            "[decision] | project: epicode | the boundary",
+            &labels,
+            "Epicode"
+        ));
+        // a project declared by label is not lent either
+        assert!(!is_shared_label(
+            "a rule",
+            &["project:Epicode".to_string(), "deployment".to_string()],
+            "Epicode"
+        ));
+        // with no project declared, or another one, the name is an ordinary label
+        assert!(is_shared_label(
+            "[decision] chose one writer",
+            &labels,
+            "Epicode"
+        ));
+        assert!(is_shared_label(
+            "[decision] | project: 智税云 | heartbeat",
+            &labels,
+            "Epicode"
+        ));
+        // what says what the memory is stays its own, as before
+        assert!(!is_shared_label(content, &labels, "ctx-decision"));
+        assert!(!is_shared_label(content, &labels, "decision"));
+        assert!(!is_shared_label(content, &labels, "meta-x"));
     }
 
     #[test]

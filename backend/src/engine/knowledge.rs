@@ -714,14 +714,18 @@ impl KnowledgeGraph {
                 // 能力A：A-MEM 记忆进化 — 高相似度时，新记忆的独有标签回流到历史记忆。
                 // 这让历史记忆随着系统积累变得更丰富（A-MEM 论文的核心机制）。
                 // 只对高相似度(>0.7)且新记忆更"新"的情况触发，避免标签膨胀。
-                // 类别与状态标签除外: 它们说的是这条记忆是什么, 不随相似度外借。
+                // 类别、状态标签与新记忆声明的项目除外: 它们说的是这条记忆是什么、归在哪个
+                // 项目, 不随相似度外借。
                 if sim > 0.7 && new_tetra.data.timestamp > t.data.timestamp {
                     let mut new_labels_to_add: Vec<String> = Vec::new();
                     for label in &new_tetra.data.labels {
                         if !t.data.labels.contains(label)
-                            && !label.starts_with("meta-")
                             && !label.starts_with("entity:")
-                            && !crate::engine::intake::is_intrinsic_label(label)
+                            && crate::engine::intake::is_shared_label(
+                                &new_tetra.data.content,
+                                &new_tetra.data.labels,
+                                label,
+                            )
                         {
                             new_labels_to_add.push(label.clone());
                         }
@@ -2252,6 +2256,64 @@ mod kg_research_tests {
                 .any(|(id, rel, _)| *id == a && *rel == RelationType::SimilarTo),
             "向量候选应建 SimilarTo 边"
         );
+    }
+
+    #[test]
+    fn evolution_lends_topics_but_not_the_declared_project() {
+        // A-MEM 进化把新记忆的标签抄给相似的老记忆: 主题标签照抄, 新记忆正文里声明的
+        // 项目名不抄——它说的是新记忆归在哪个项目, 不是老记忆的主题
+        use crate::domain::tetra::{MemoryPayload, Tetrahedron};
+        use crate::domain::vertex::Point3;
+
+        let space = Space::new();
+        let kg = KnowledgeGraph::new();
+        let mk = |i: usize, content: &str, labels: &[&str], timestamp: i64| {
+            let core = Point3::new(i as f64 * 3.0, 0.0, 0.0);
+            let mut emb = vec![0.0; crate::engine::vector::EMBEDDING_DIM];
+            emb[5] = 1.0;
+            let t = Tetrahedron {
+                id: 0,
+                vertex_ids: [0; 4],
+                core,
+                data: MemoryPayload {
+                    content: content.to_string(),
+                    content_hash: 0,
+                    labels: labels.iter().map(|l| l.to_string()).collect(),
+                    timestamp,
+                    aliases: vec![],
+                    embedding: emb,
+                    importance: 1.0,
+                    enforced: false,
+                    rationale: None,
+                    access_count: 0,
+                    memory_type: None,
+                    identity_stamp: None,
+                    source_agent: None,
+                    ..Default::default()
+                },
+                mass: 1.0,
+            };
+            let pos = Tetrahedron::compute_vertices(core);
+            space.add_tetrahedron(&t, &pos).unwrap()
+        };
+        let older = mk(
+            0,
+            "the layout of the memory core",
+            &["architecture"],
+            1_000_000,
+        );
+        let newer = mk(
+            1,
+            "[decision] | project: Epicode | the layout of the memory core",
+            &["ctx-decision", "decision", "Epicode", "deployment"],
+            1_000_100,
+        );
+
+        let empty_index = std::collections::HashMap::new();
+        kg.auto_link_one(newer, &space, &empty_index, &[older]);
+
+        let after = space.get_tetrahedron(older).unwrap();
+        assert_eq!(after.data.labels, ["architecture", "deployment"]);
     }
 
     #[test]
