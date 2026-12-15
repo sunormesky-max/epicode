@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.1](https://github.com/sunormesky-max/epicode/compare/v3.2.0...v3.2.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **engine:** the relation walks keep the stored order ([#485](https://github.com/sunormesky-max/epicode/issues/485)) ([6687aae](https://github.com/sunormesky-max/epicode/commit/6687aae51363b05606de38d9981ca26871d91831))
+
 ## [3.2.0](https://github.com/sunormesky-max/epicode/compare/v3.1.4...v3.2.0) (2026-12-15)
 
 
