@@ -150,8 +150,13 @@ jobs:
       - name: Install system dependencies (Ubuntu)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev pkg-config libssl-dev
+          # 与上面 aarch64 那步同一套: 第三方 apt 源偶发 403 / 超时(2026-12-15 v3.2.1 出包因此失败一次)
+          for i in 1 2 3; do
+            sudo apt-get update -o Acquire::Retries=5 && break
+            [ "$i" = "3" ] && { sudo rm -rf /var/lib/apt/lists/*; sudo apt-get update; }
+            sleep 10
+          done
+          sudo apt-get install -y -o Acquire::Retries=5 libsqlite3-dev pkg-config libssl-dev
 
       - name: Cache cargo
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
