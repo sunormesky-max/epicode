@@ -1,4 +1,5 @@
 use crate::domain::tetra::MemoryPayload;
+use crate::engine::search_engine::by_score_then_id;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -381,7 +382,8 @@ impl RetrievalEngine {
             *vec_sim = old_sim + bonus;
         }
 
-        results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        // 同分按编号: 并列的条目落在截断线上时留下谁, 不能取决于启动后的哈希顺序
+        results.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
         results.truncate(max_results);
     }
 
@@ -415,7 +417,7 @@ impl RetrievalEngine {
             }
         }
         // 重排一次(exclude 惩罚可能改变顺序), 但不加任何 boost
-        results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        results.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
         // 过滤掉被 exclude 压到 0 以下的结果
         results.retain(|(_, score, _, _)| *score > 0.0);
     }
@@ -455,6 +457,29 @@ mod tests {
         let intent = RetrievalEngine::parse_intent("最近做了什么");
         assert_eq!(intent.primary_intent, "temporal");
         assert!(intent.temporal_boost > 1.5);
+    }
+
+    #[test]
+    fn rerank_keeps_the_lowest_ids_among_equal_scores() {
+        let candidate = |id: u64, score: f64| {
+            (
+                id,
+                score,
+                0.0,
+                make_payload("equal candidate", vec![], None),
+            )
+        };
+        let mut results = vec![
+            candidate(9, 0.5),
+            candidate(3, 0.5),
+            candidate(1, 0.5),
+            candidate(7, 0.9),
+        ];
+        RetrievalEngine::rerank(&mut results, &SearchIntent::default(), 3);
+        assert_eq!(
+            results.iter().map(|r| r.0).collect::<Vec<_>>(),
+            vec![7, 1, 3]
+        );
     }
 
     #[test]

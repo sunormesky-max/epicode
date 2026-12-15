@@ -761,6 +761,17 @@ fn expand_camel_query_tokens(tokens: &[String]) -> Vec<String> {
 /// Phase 1: 搜索结果带命中来源(5-tuple), exact 模式专用返回类型
 pub type ScoredWithMatch = (TetraId, f64, f64, MemoryPayload, MatchedBy);
 
+/// Orders results the same way after every start: by score, an equal score
+/// by id. Sorting by score alone left equals in whatever order the hash
+/// collections happened to yield, and that order differs from one process to
+/// the next — the same memory came back 20th in one start and not at all in
+/// the next.
+pub fn by_score_then_id(a: (TetraId, f64), b: (TetraId, f64)) -> std::cmp::Ordering {
+    b.1.partial_cmp(&a.1)
+        .unwrap_or(std::cmp::Ordering::Equal)
+        .then_with(|| a.0.cmp(&b.0))
+}
+
 /// Phase 1 检索可信度重建: 带模式的搜索入口
 ///
 /// 路由:
@@ -906,7 +917,7 @@ fn search_semantic(
             out.push((id, sim, t.mass, t.data, vec!["vector"]));
         }
     }
-    out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    out.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
     out.truncate(k);
     Ok(out)
 }
@@ -1057,9 +1068,9 @@ fn search_exact(
         })
         .collect();
 
-    // 排序: 分数降序
+    // 排序: 分数降序, 同分按编号(每次启动都一样)
     let mut sorted = scored;
-    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
 
     // 过滤掉 0 分结果(无精确命中的)
     sorted.retain(|(_, score, _, _, _)| *score > 0.0);
@@ -1219,7 +1230,7 @@ pub fn search(
         })
         .collect();
 
-    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    scored.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
 
     // ── Spatial cluster boost: 强匹配的同簇邻居获得加分 ──
     // 四面体因标签相似被放置到同一簇（共享顶点），簇内记忆天然语义相关。
@@ -1267,7 +1278,7 @@ pub fn search(
                     }
                 }
                 // 重新排序（boost 可能改变排序）
-                scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                scored.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
             }
         }
     }
@@ -2075,5 +2086,12 @@ mod search_mode_tests {
         assert_eq!(refreshed[0].data.content, "updated");
         assert_eq!(stale_data.search_revision, space.search_revision());
         assert_eq!(stale_data.df_map.get("updated"), Some(&1));
+    }
+
+    #[test]
+    fn equal_scores_are_ordered_by_id() {
+        let mut rows = [(9u64, 0.5), (3, 0.5), (7, 0.9), (1, 0.5)];
+        rows.sort_by(|a, b| super::by_score_then_id(*a, *b));
+        assert_eq!(rows, [(7, 0.9), (1, 0.5), (3, 0.5), (9, 0.5)]);
     }
 }

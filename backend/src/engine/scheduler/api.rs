@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::search_engine::by_score_then_id;
 
 impl SchedulerCenter {
     /// D4: 时间感知创建(故事时间) — valid_from=timestamp, 系统时间由gateway内部记录
@@ -433,10 +434,13 @@ impl SchedulerCenter {
                 .expand_from_seeds_with_clusters(&seed_results, depth, &clusters);
 
         let mut sorted_items = all_items;
+        // 同分按编号: 并列的条目落在第 60 名的边上时留下谁, 不能取决于启动后的
+        // 哈希顺序——召回每次启动答案都不同(#468)的主要来源之一。
         sorted_items.sort_by(|a, b| {
             b.1.max(b.2)
                 .partial_cmp(&a.1.max(a.2))
                 .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
         });
         sorted_items.truncate(60);
 
@@ -466,7 +470,11 @@ impl SchedulerCenter {
 
         let mut section_order: Vec<(f64, String)> =
             section_best.into_iter().map(|(k, v)| (v, k)).collect();
-        section_order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        section_order.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+        });
         let mut ordered_sections = serde_json::Map::new();
         for (_, label) in section_order {
             if let Some(items) = memory_sections.remove(&label) {
@@ -681,7 +689,7 @@ impl SchedulerCenter {
                     notes.cluster_boosted.push(*id);
                 }
             }
-            results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            results.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
         }
 
         for (id, sim, _, payload) in &mut results {
@@ -702,7 +710,7 @@ impl SchedulerCenter {
                 notes.penalized.push(*id);
             }
         }
-        results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        results.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
 
         results.retain(|(id, sim, _bm25, payload)| {
             // P4 治理: 排除 quarantine 记忆（默认不可见）
@@ -755,7 +763,7 @@ impl SchedulerCenter {
                     seed_ids.len()
                 );
                 results.extend(kg_results);
-                results.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                results.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
             }
         }
 
