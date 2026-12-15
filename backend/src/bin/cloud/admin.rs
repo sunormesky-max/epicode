@@ -413,6 +413,62 @@ pub async fn admin_heal_memory(
     )
 }
 
+#[derive(Deserialize)]
+pub struct Space4PprRequest {
+    pub ppr: f64,
+}
+
+/// POST /admin/users/:user_id/space4-ppr — 4D 通道里扩散排名的分量(0..1, 其余归
+/// “标签重合 × 时代远近”; 0 = 扩散不参与排序)。
+/// Body: {"ppr": 0.6}; 写进该账号的设置, 引擎已加载则立刻生效(`applied_now`),
+/// 否则下次加载引擎时读到。只动指定的这一个账号。
+pub async fn admin_space4_ppr(
+    State(st): State<CloudState>,
+    Path(user_id): Path<String>,
+    Json(req): Json<Space4PprRequest>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    if let Err(e) = validate_user_id(&user_id) {
+        return error_response(StatusCode::BAD_REQUEST, &e);
+    }
+    match st.user_mgr.get_engine(&user_id) {
+        Ok(engine) => match engine.scheduler.set_space4_ppr(req.ppr) {
+            Ok(applied_now) => (
+                StatusCode::OK,
+                Json(epicode::engine::smrp::envelope_ok(
+                    &engine,
+                    "admin_space4_ppr",
+                    serde_json::json!({
+                        "user_id": user_id,
+                        "ppr": req.ppr.clamp(0.0, 1.0),
+                        "applied_now": applied_now,
+                    }),
+                )),
+            ),
+            Err(e) => (
+                StatusCode::BAD_REQUEST,
+                Json(epicode::engine::smrp::envelope_err(
+                    &engine,
+                    "admin_space4_ppr",
+                    400,
+                    &e,
+                )),
+            ),
+        },
+        Err(e) => match first_engine(&st) {
+            Some(fe) => (
+                StatusCode::NOT_FOUND,
+                Json(epicode::engine::smrp::envelope_err(
+                    &fe,
+                    "admin_space4_ppr",
+                    404,
+                    &e,
+                )),
+            ),
+            None => error_response(StatusCode::NOT_FOUND, &e),
+        },
+    }
+}
+
 pub async fn admin_backup_all(
     State(st): State<CloudState>,
 ) -> (StatusCode, Json<serde_json::Value>) {

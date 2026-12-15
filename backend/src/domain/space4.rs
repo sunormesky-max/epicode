@@ -20,6 +20,7 @@
 //! production router `CylinderLayer::from_labels`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use super::cylinder::CylinderLayer;
@@ -248,7 +249,8 @@ impl Rng {
 pub type Adjacency = HashMap<PentaId, Vec<(PentaId, f64)>>;
 
 /// The 4D space. `w_coupling` (κ) and `t0_secs` come from the storage meta
-/// dials installed by S4 M3 (`space4_kappa`, `space_t0_secs`).
+/// dials installed by S4 M3 (`space4_kappa`, `space_t0_secs`); the fusion
+/// weight comes from the account dial `space4_ppr`.
 pub struct Space4 {
     inner: RwLock<SpaceInner>,
     /// PPR adjacency cache, invalidated by `structure_version`
@@ -258,6 +260,9 @@ pub struct Space4 {
     pub w_coupling: f64,
     /// Birth of the memory space — the w = 0 anchor.
     pub t0_secs: i64,
+    /// Share of the diffusion rank in the fused score; the seed term takes the
+    /// rest. f64 bits, so a dial change needs no lock on the search path.
+    fusion_ppr: AtomicU64,
 }
 
 impl Space4 {
@@ -276,7 +281,28 @@ impl Space4 {
             adj_cache: Mutex::new(None),
             w_coupling: w_coupling.clamp(0.0, 1.0),
             t0_secs,
+            fusion_ppr: AtomicU64::new(super::space4_search::FUSION_PPR.to_bits()),
         }
+    }
+
+    /// Share of the diffusion rank in the fused search score
+    /// ([`super::space4_search::FUSION_PPR`] unless the account dial says
+    /// otherwise); the seed term takes `1 −` this.
+    pub fn fusion_ppr(&self) -> f64 {
+        f64::from_bits(self.fusion_ppr.load(AtomicOrdering::Relaxed))
+    }
+
+    /// Set the diffusion share, clamped to [0, 1]: 0 ranks the seeds by label
+    /// overlap × era proximity alone, 1 by diffusion alone. A NaN weight
+    /// restores the shipped default instead of poisoning every score.
+    pub fn set_fusion_ppr(&self, weight: f64) {
+        let weight = if weight.is_nan() {
+            super::space4_search::FUSION_PPR
+        } else {
+            weight.clamp(0.0, 1.0)
+        };
+        self.fusion_ppr
+            .store(weight.to_bits(), AtomicOrdering::Relaxed);
     }
 
     // ---- spatial hash ------------------------------------------------

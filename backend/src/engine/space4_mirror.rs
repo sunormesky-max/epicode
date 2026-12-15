@@ -198,7 +198,9 @@ impl Space4Mirror {
     /// `space4_enabled` `"mirror"` (opt-in channel) or `"live"` (account
     /// default channel) → Some (replayed, `live` flag set accordingly),
     /// anything else → None. κ comes from `space4_kappa`; the graduated
-    /// default is 1.0 (the S1-validated coupling).
+    /// default is 1.0 (the S1-validated coupling). The fusion weight of the
+    /// diffusion rank comes from `space4_ppr` (unset or unparsable → the
+    /// shipped [`FUSION_PPR`](crate::domain::space4_search::FUSION_PPR)).
     pub fn from_storage_dials(
         storage: &crate::engine::storage::StorageManager,
         space: &Space,
@@ -211,6 +213,10 @@ impl Space4Mirror {
             .get_meta("space4_kappa")
             .and_then(|s| s.parse().ok())
             .unwrap_or(1.0);
+        let fusion_ppr = storage
+            .get_meta("space4_ppr")
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or(crate::domain::space4_search::FUSION_PPR);
         let t0: i64 = storage
             .get_meta("space_t0_secs")
             .and_then(|s| s.parse().ok())
@@ -220,11 +226,13 @@ impl Space4Mirror {
                 chrono::Utc::now().timestamp()
             });
         let mirror = Self::build(space, kappa, t0);
+        mirror.set_fusion_ppr(fusion_ppr);
         mirror.set_live(enabled == "live");
         tracing::info!(
-            "[S4-mirror] dial={} ({} channel)",
+            "[S4-mirror] dial={} ({} channel, ppr={})",
             enabled,
-            if mirror.live() { "default" } else { "opt-in" }
+            if mirror.live() { "default" } else { "opt-in" },
+            mirror.fusion_ppr()
         );
         Some(Arc::new(mirror))
     }
@@ -236,6 +244,17 @@ impl Space4Mirror {
 
     pub fn set_live(&self, on: bool) {
         self.live.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The fusion weight of the diffusion rank in this mirror's searches
+    /// (the rest goes to label overlap × era proximity).
+    pub fn fusion_ppr(&self) -> f64 {
+        self.space.fusion_ppr()
+    }
+
+    /// Set it on the running mirror — the next search is ranked with it.
+    pub fn set_fusion_ppr(&self, weight: f64) {
+        self.space.set_fusion_ppr(weight);
     }
 }
 
@@ -490,6 +509,24 @@ mod tests {
         let live = Space4Mirror::from_storage_dials(&storage, &space).expect("live dial");
         assert!(live.live(), "live is the account default channel");
         assert_eq!(live.stats().pentas, 6);
+        assert_eq!(
+            live.fusion_ppr(),
+            crate::domain::space4_search::FUSION_PPR,
+            "no dial installed: the shipped weight"
+        );
+
+        // the diffusion dial is read on build, and an unparsable one falls back
+        storage.set_meta("space4_ppr", "0.25").unwrap();
+        let dialled = Space4Mirror::from_storage_dials(&storage, &space).expect("live dial");
+        assert_eq!(dialled.fusion_ppr(), 0.25);
+        dialled.set_fusion_ppr(0.0);
+        assert_eq!(dialled.fusion_ppr(), 0.0, "the running mirror takes it");
+        storage.set_meta("space4_ppr", "off").unwrap();
+        let fallback = Space4Mirror::from_storage_dials(&storage, &space).expect("live dial");
+        assert_eq!(
+            fallback.fusion_ppr(),
+            crate::domain::space4_search::FUSION_PPR
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

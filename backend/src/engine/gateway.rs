@@ -101,6 +101,11 @@ impl GatewayCenter {
         self.space4_mirror.read().as_ref().is_some_and(|m| m.live())
     }
 
+    /// The attached 4D mirror, when the account's dial installed one.
+    pub fn space4_mirror(&self) -> Option<Arc<crate::engine::space4_mirror::Space4Mirror>> {
+        self.space4_mirror.read().clone()
+    }
+
     pub fn invalidate_placement_cache(&self) {
         self.index.invalidate_placement_cache();
     }

@@ -10,12 +10,13 @@
 //!   [expired, invalidated) band).
 //! * **Space-PPR** — Personalized PageRank over the vertex-sharing graph,
 //!   seeded by label match × era proximity, damped 0.15/0.85 and fused
-//!   `0.6·ppr_norm + 0.4·seed_norm` (the KG graph mode's convention). Only
-//!   seed cells come back: diffusion re-ranks what the labels picked out, it
-//!   never promotes an off-label cell. Because sharing is era-quantized
-//!   (T1′), diffusion is naturally band-local: rank flows within a
-//!   (topic, era) stratum and leaks across eras only through genuine
-//!   cross-era dockings.
+//!   `w·ppr_norm + (1−w)·seed_norm` (the KG graph mode's convention;
+//!   `w` = [`FUSION_PPR`] unless the account dial `space4_ppr` sets it).
+//!   Only seed cells come back: diffusion re-ranks what the labels picked
+//!   out, it never promotes an off-label cell. Because sharing is
+//!   era-quantized (T1′), diffusion is naturally band-local: rank flows
+//!   within a (topic, era) stratum and leaks across eras only through
+//!   genuine cross-era dockings.
 //!
 //! All signals are geometric — no embeddings involved. A pure read over
 //! `Space4` and the time axis (law layer); the only write is the recall
@@ -68,9 +69,9 @@ fn seed_score(s: &SnapshotCell, q_labels_len: usize, w_q: f64) -> f64 {
     overlap * era
 }
 
-/// Final fusion over the frontier maxima: `FUSION_PPR·ppr_norm + rest·seed_norm`.
-fn fuse(ppr: f64, ppr_max: f64, seed: f64, seed_max: f64) -> f64 {
-    FUSION_PPR * (ppr / ppr_max) + (1.0 - FUSION_PPR) * (seed / seed_max)
+/// Final fusion over the frontier maxima: `w_ppr·ppr_norm + rest·seed_norm`.
+fn fuse(w_ppr: f64, ppr: f64, ppr_max: f64, seed: f64, seed_max: f64) -> f64 {
+    w_ppr * (ppr / ppr_max) + (1.0 - w_ppr) * (seed / seed_max)
 }
 
 /// The 4D search: slice → seed → Space-PPR → fusion, ranked by score
@@ -80,6 +81,7 @@ fn fuse(ppr: f64, ppr_max: f64, seed: f64, seed_max: f64) -> f64 {
 /// pure 4D, and backfilling is the caller's policy.
 pub fn search(space: &Space4, q_labels: &[String], as_of_secs: i64, k: usize) -> Vec<Hit> {
     let w_q = w_of_unix_secs(as_of_secs, space.t0_secs);
+    let w_ppr = space.fusion_ppr();
 
     // 1) one-lock snapshot slice → seeds (label overlap × era proximity)
     let snap = space.snapshot_valid(q_labels, as_of_secs);
@@ -178,7 +180,7 @@ pub fn search(space: &Space4, q_labels: &[String], as_of_secs: i64, k: usize) ->
             let s = seeds[id];
             Hit {
                 id: *id,
-                score: fuse(pr, ppr_max, s, seed_max),
+                score: fuse(w_ppr, pr, ppr_max, s, seed_max),
                 ppr: pr,
                 seed: s,
                 validity: validity.get(id).copied().unwrap_or(Validity::True),
@@ -257,8 +259,66 @@ mod tests {
 
     #[test]
     fn fusion_weights_ppr_over_seed() {
-        assert!((fuse(1.0, 1.0, 0.0, 1.0) - FUSION_PPR).abs() < 1e-12);
-        assert!((fuse(0.0, 1.0, 1.0, 1.0) - (1.0 - FUSION_PPR)).abs() < 1e-12);
+        assert!((fuse(FUSION_PPR, 1.0, 1.0, 0.0, 1.0) - FUSION_PPR).abs() < 1e-12);
+        assert!((fuse(FUSION_PPR, 0.0, 1.0, 1.0, 1.0) - (1.0 - FUSION_PPR)).abs() < 1e-12);
+        // the dial's two ends: seed alone, diffusion alone
+        assert_eq!(fuse(0.0, 1.0, 1.0, 0.0, 1.0), 0.0);
+        assert_eq!(fuse(0.0, 0.0, 1.0, 1.0, 1.0), 1.0);
+        assert_eq!(fuse(1.0, 1.0, 1.0, 0.0, 1.0), 1.0);
+        assert_eq!(fuse(1.0, 0.0, 1.0, 1.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn the_dial_trades_seed_order_for_diffusion_order() {
+        // a lone cell from the era nearest the query has the top seed; a star
+        // of same-label cells from an earlier era carries far more diffusion rank
+        let s = Space4::new(1.0, T0);
+        assert_eq!(
+            s.fusion_ppr(),
+            FUSION_PPR,
+            "the shipped weight is the default"
+        );
+        let lone = s.insert_penta(core(0.0, 11), cell(&["kg"], 11)).unwrap().0;
+        let o = canonical_offsets();
+        let hub = core(50.0, 10);
+        let mut star = vec![s.insert_penta(hub, cell(&["kg"], 10)).unwrap().0];
+        for i in 1..5 {
+            star.push(
+                s.insert_penta(hub + (o[i] - o[0]), cell(&["kg"], 10))
+                    .unwrap()
+                    .0,
+            );
+        }
+        let q = ["kg".to_string()];
+        let as_of = T0 + 12 * DAY;
+
+        s.set_fusion_ppr(0.0);
+        let hits = search(&s, &q, as_of, 10);
+        let lone_hit = hits.iter().find(|h| h.id == lone).unwrap();
+        let star_hit = hits.iter().find(|h| h.id == star[0]).unwrap();
+        assert!(lone_hit.seed > star_hit.seed, "{hits:?}");
+        assert!(star_hit.ppr > lone_hit.ppr, "{hits:?}");
+        assert_eq!(ids(&hits)[0], lone, "weight 0 ranks by seed alone");
+
+        s.set_fusion_ppr(1.0);
+        let hits = search(&s, &q, as_of, 10);
+        assert_eq!(ids(&hits)[0], star[0], "weight 1 ranks by diffusion alone");
+        assert_eq!(ids(&hits)[5], lone, "{hits:?}");
+
+        s.set_fusion_ppr(FUSION_PPR);
+        let hits = search(&s, &q, as_of, 10);
+        assert_eq!(ids(&hits)[0], star[0], "the default lets diffusion lead");
+    }
+
+    #[test]
+    fn the_dial_is_clamped() {
+        let s = Space4::new(1.0, T0);
+        s.set_fusion_ppr(7.0);
+        assert_eq!(s.fusion_ppr(), 1.0);
+        s.set_fusion_ppr(-1.0);
+        assert_eq!(s.fusion_ppr(), 0.0);
+        s.set_fusion_ppr(f64::NAN);
+        assert_eq!(s.fusion_ppr(), FUSION_PPR, "NaN restores the default");
     }
 
     #[test]

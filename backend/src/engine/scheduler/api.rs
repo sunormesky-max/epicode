@@ -1072,6 +1072,27 @@ impl SchedulerCenter {
         self.space.find_clusters()
     }
 
+    /// The account's diffusion weight for the 4D channel: the share of the
+    /// diffusion rank in the fused score (label overlap × era proximity takes
+    /// the rest), clamped to [0, 1] — 0 switches diffusion off without
+    /// touching the channel itself. Persisted as the `space4_ppr` dial; a
+    /// loaded mirror takes it at once, and the return value says whether it
+    /// did (otherwise the next engine load reads it).
+    pub fn set_space4_ppr(&self, weight: f64) -> Result<bool, String> {
+        if !weight.is_finite() {
+            return Err("diffusion weight must be a finite number".to_string());
+        }
+        let weight = weight.clamp(0.0, 1.0);
+        self.storage.set_meta("space4_ppr", &format!("{weight}"))?;
+        match self.gateway.space4_mirror() {
+            Some(mirror) => {
+                mirror.set_fusion_ppr(weight);
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
     pub fn api_load_context(&self, limit: usize) -> Vec<(TetraId, f64, String, Vec<String>)> {
         let session = self
             .gateway
