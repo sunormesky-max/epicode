@@ -363,33 +363,38 @@ impl GatewayCenter {
                     // O-B 矛盾感知器官(推演v2病灶B: Contradicts仅0.2%且最弱0.236):
                     // 相似但含更新/否定信号词 → 旧记忆双时序失效 + 延迟建Contradicts边。
                     // 规则版先行(女娲换心后升级LLM判定)。
-                    let contradicts = content.contains("不再")
-                        || content.contains("已改")
-                        || content.contains("obsolete")
-                        || content.contains("deprecated")
-                        || content.contains("no longer")
-                        || content.contains("replaced by")
-                        || content.contains("instead of")
-                        || content.contains("switched to");
-                    if contradicts {
-                        if let Some(mut old_tetra) = self.space.get_tetrahedron(*dup_id) {
-                            let base_old_tetra = old_tetra.data.clone();
-                            old_tetra.data.expired_at = Some(ts);
-                            if old_tetra.data.valid_to.is_none() {
-                                old_tetra.data.valid_to = Some(ts);
+                    if reads_as_a_replacement(content) {
+                        match self.space.get_tetrahedron(*dup_id) {
+                            // 存入的知识和强制规则只被人有意挪开(assembler::is_deliberate_knowledge)
+                            Some(old) if super::assembler::is_deliberate_knowledge(&old.data) => {
+                                tracing::info!(
+                                    "[Gateway] word match against kept knowledge: tetra {} left current (sim={:.3})",
+                                    dup_id,
+                                    sim
+                                );
                             }
-                            let _ =
-                                self.space
-                                    .patch_payload(*dup_id, &base_old_tetra, old_tetra.data);
-                            self.mark_dirty(*dup_id);
-                            self.pending_contradictions
-                                .lock()
-                                .push((*dup_id, sim as f32));
-                            tracing::info!(
-                                "[Gateway] O-B contradiction detected: new memory contradicts tetra {} (sim={:.3})",
-                                dup_id,
-                                sim
-                            );
+                            Some(mut old_tetra) => {
+                                let base_old_tetra = old_tetra.data.clone();
+                                old_tetra.data.expired_at = Some(ts);
+                                if old_tetra.data.valid_to.is_none() {
+                                    old_tetra.data.valid_to = Some(ts);
+                                }
+                                let _ = self.space.patch_payload(
+                                    *dup_id,
+                                    &base_old_tetra,
+                                    old_tetra.data,
+                                );
+                                self.mark_dirty(*dup_id);
+                                self.pending_contradictions
+                                    .lock()
+                                    .push((*dup_id, sim as f32));
+                                tracing::info!(
+                                    "[Gateway] O-B contradiction detected: new memory contradicts tetra {} (sim={:.3})",
+                                    dup_id,
+                                    sim
+                                );
+                            }
+                            None => {}
                         }
                     }
                     // UPDATE 操作：中等相似度 → 旧记忆补充新标签（Mem0 调和）
@@ -1420,6 +1425,48 @@ pub struct SearchMetrics {
     pub miss_queries: Vec<String>,
     pub top_labels: Vec<(String, u32)>,
     pub hot_memories: Vec<(TetraId, u32)>,
+}
+
+/// Whether a new text reads as replacing an older one it resembles: it
+/// carries one of the update signals. A word match alone retires nothing that
+/// was kept on purpose (`assembler::is_deliberate_knowledge`).
+fn reads_as_a_replacement(content: &str) -> bool {
+    const SIGNALS: &[&str] = &[
+        "不再",
+        "已改",
+        "obsolete",
+        "deprecated",
+        "no longer",
+        "replaced by",
+        "instead of",
+        "switched to",
+    ];
+    SIGNALS.iter().any(|s| content.contains(s))
+}
+
+#[cfg(test)]
+mod replacement_word_tests {
+    use super::*;
+
+    #[test]
+    fn update_signals_read_as_a_replacement() {
+        for text in [
+            "端口不再用 redis",
+            "已改为 nft",
+            "obsolete config",
+            "deprecated option",
+            "no longer used",
+            "replaced by nft",
+            "nft instead of iptables",
+            "switched to nft",
+        ] {
+            assert!(reads_as_a_replacement(text), "{text}");
+        }
+        // an ordinary negation is not an update signal here
+        for text in ["端口不能改", "这是错误的做法", "use nft"] {
+            assert!(!reads_as_a_replacement(text), "{text}");
+        }
+    }
 }
 
 #[cfg(test)]

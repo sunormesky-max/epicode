@@ -378,6 +378,18 @@ pub fn is_saved_knowledge(p: &MemoryPayload) -> bool {
     p.labels.first().is_some_and(|l| l.starts_with("ctx-"))
 }
 
+/// Knowledge that stays until someone takes it out of the way on purpose: a
+/// rule in force, or an entry the context tools saved — a session summary
+/// excepted, since it belongs to one session and ages out with it. The write
+/// path's word-based contradiction checks (intake.rs, gateway.rs) used to
+/// expire any of these as soon as a newer memory that read like a negation
+/// resembled it: a rule learned two minutes after a decision retired the
+/// decision (2026-12-11), and no tool could bring it back. A label still
+/// retires it at once (`is_retired`).
+pub fn is_deliberate_knowledge(p: &MemoryPayload) -> bool {
+    p.enforced || (is_saved_knowledge(p) && !has_category(p, "session-summary"))
+}
+
 /// How many days old a memory is.
 pub fn age_days(p: &MemoryPayload) -> i64 {
     (chrono::Utc::now().timestamp() - p.timestamp) / 86400
@@ -738,6 +750,33 @@ mod tests {
         let copied = make_mem(1, "we chose x", vec!["decision", "ctx-decision"]);
         assert!(is_saved_knowledge(&written.1));
         assert!(!is_saved_knowledge(&copied.1));
+    }
+
+    #[test]
+    fn kept_knowledge_goes_out_of_the_way_only_on_purpose() {
+        let (_, written) = make_mem(
+            1,
+            "[decision] | project: Epicode | one writer",
+            vec!["ctx-decision", "decision"],
+        );
+        let (_, mut rule) = make_mem(
+            2,
+            "[pattern] | project: Epicode | rule: one writer",
+            vec!["pattern", "convention", "enforced"],
+        );
+        rule.enforced = true;
+        let (_, summary) = make_mem(
+            3,
+            "[session-summary] | project: Epicode | one writer",
+            vec!["ctx-session-summary", "session-summary"],
+        );
+        let (_, picked_up) = make_mem(4, "we chose one writer", vec!["decision"]);
+        assert!(is_deliberate_knowledge(&written));
+        assert!(is_deliberate_knowledge(&rule));
+        // a summary belongs to one session; an ordinary decision was picked up
+        // along the way
+        assert!(!is_deliberate_knowledge(&summary));
+        assert!(!is_deliberate_knowledge(&picked_up));
     }
 
     #[test]

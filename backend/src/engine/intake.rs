@@ -441,6 +441,9 @@ impl MemoryIntake {
         }
     }
 
+    /// Memories a new text reads as contradicting: it carries a negation word
+    /// and resembles them. Kept knowledge is left out of it — it goes out of
+    /// the way only on purpose (`assembler::is_deliberate_knowledge`).
     pub fn check_conflict(content: &str, similar: &[(u64, f64, f64, MemoryPayload)]) -> Vec<u64> {
         let negation_words = [
             "不是",
@@ -474,18 +477,19 @@ impl MemoryIntake {
 
         let mut conflicts = vec![];
         for (id, sim, _bm25, payload) in similar {
-            if *sim > 0.75 {
-                let payload_lower = payload.content.to_lowercase();
-                let topic_overlap = Self::topic_overlap(&content_lower, &payload_lower);
-                if topic_overlap > 0.4 {
-                    tracing::info!(
-                        "[Intake] conflict detected: new memory vs id={} (sim={:.2} overlap={:.2})",
-                        id,
-                        sim,
-                        topic_overlap
-                    );
-                    conflicts.push(*id);
-                }
+            if *sim <= 0.75 || crate::engine::assembler::is_deliberate_knowledge(payload) {
+                continue;
+            }
+            let payload_lower = payload.content.to_lowercase();
+            let topic_overlap = Self::topic_overlap(&content_lower, &payload_lower);
+            if topic_overlap > 0.4 {
+                tracing::info!(
+                    "[Intake] conflict detected: new memory vs id={} (sim={:.2} overlap={:.2})",
+                    id,
+                    sim,
+                    topic_overlap
+                );
+                conflicts.push(*id);
             }
         }
         conflicts
@@ -774,5 +778,28 @@ mod tests {
             !conflicts.is_empty(),
             "should detect conflict with negation + topic overlap"
         );
+    }
+
+    #[test]
+    fn kept_knowledge_is_not_a_conflict() {
+        let text = "Fix: removed firewalld,改为 use nft instead of iptables for port blocking";
+        let alike = |id: u64, labels: Vec<&str>, enforced: bool| {
+            let payload = MemoryPayload {
+                content: "Use firewalld for port blocking on the server".to_string(),
+                labels: labels.into_iter().map(String::from).collect(),
+                enforced,
+                ..Default::default()
+            };
+            (id, 0.85f64, 0.5f64, payload)
+        };
+        let similar = vec![
+            alike(1, vec!["ctx-decision", "decision"], false),
+            alike(2, vec!["pattern", "convention", "enforced"], true),
+            alike(3, vec!["ctx-session-summary", "session-summary"], false),
+            alike(4, vec!["decision"], false),
+        ];
+        // a saved decision and a rule in force stay; the summary and the
+        // decision picked up along the way are contradicted as before
+        assert_eq!(MemoryIntake::check_conflict(text, &similar), vec![3, 4]);
     }
 }
