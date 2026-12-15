@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.4](https://github.com/sunormesky-max/epicode/compare/v3.1.3...v3.1.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **engine:** a declared project's name is not lent to neighbouring memories ([#478](https://github.com/sunormesky-max/epicode/issues/478)) ([cfe4691](https://github.com/sunormesky-max/epicode/commit/cfe469133f379c08802ad508bc5adb378f185620))
+* **engine:** keep saved knowledge out of the consolidation cycle's retirement ([#477](https://github.com/sunormesky-max/epicode/issues/477)) ([3aa1022](https://github.com/sunormesky-max/epicode/commit/3aa102293fa22c5504fbda094b10d1aa35bbfe5c))
+
 ## [3.1.3](https://github.com/sunormesky-max/epicode/compare/v3.1.2...v3.1.3) (2026-12-11)
 
 
