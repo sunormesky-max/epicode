@@ -526,7 +526,16 @@ impl Space {
         if inner.search_revision != search_revision {
             return None;
         }
-        Some(inner.tetrahedrons.values().take(limit).cloned().collect())
+        // “前 limit 条” = 编号最小的 limit 条。tetrahedrons 是哈希表, 直接取遇到的
+        // 前 limit 个, 每次启动拿到的是不同的一批。
+        let mut ids: Vec<TetraId> = inner.tetrahedrons.keys().copied().collect();
+        ids.sort_unstable();
+        Some(
+            ids.into_iter()
+                .take(limit)
+                .filter_map(|id| inner.tetrahedrons.get(&id).cloned())
+                .collect(),
+        )
     }
 
     pub fn update_mass(&self, id: TetraId, delta: f64) -> Result<(), String> {
@@ -1211,14 +1220,15 @@ impl Space {
         self.inner.write().cylinder.set_identity_name(name);
     }
 
-    /// Return the IDs of all tetrahedra sharing at least one vertex with the given tetra.
+    /// Return the IDs of all tetrahedra sharing at least one vertex with the given
+    /// tetra, lowest ID first (the search path keeps only the first few of them).
     pub fn neighbors_of(&self, id: TetraId) -> Vec<TetraId> {
         let inner = self.inner.read();
         let tetra = match inner.tetrahedrons.get(&id) {
             Some(t) => t,
             None => return vec![],
         };
-        let mut neighbors = HashSet::new();
+        let mut neighbors: HashSet<TetraId> = HashSet::new();
         for &vid in &tetra.vertex_ids {
             if let Some(ids) = inner.vertex_to_tetras.get(&vid) {
                 for &nid in ids {
@@ -1228,7 +1238,9 @@ impl Space {
                 }
             }
         }
-        neighbors.into_iter().collect()
+        let mut neighbors: Vec<TetraId> = neighbors.into_iter().collect();
+        neighbors.sort_unstable();
+        neighbors
     }
 
     /// Return all tetra IDs that share a vertex with the given vertex.
@@ -1529,6 +1541,28 @@ mod tests {
                 id
             );
         }
+    }
+
+    #[test]
+    fn neighbors_come_back_lowest_id_first() {
+        let space = Space::new();
+        // 一个中心四面体(编号 9)的两个顶点上各挂三个朝向不同的邻居; 建立顺序故意打乱
+        let hub_vertex = Point3::new(30.0, 30.0, 30.0);
+        let hub_center = center_with_vertex_at_slot(hub_vertex, 1);
+        let other_vertex = Tetrahedron::compute_vertices(hub_center)[0];
+        let (hub, positions) = make_tetra(9, hub_center);
+        let hub = space.add_tetrahedron_with_id(&hub, &positions).unwrap();
+        for (slot, id) in [(0u64, 7u64), (2, 3), (3, 12)] {
+            let (tetra, positions) =
+                make_tetra(id, center_with_vertex_at_slot(hub_vertex, slot as usize));
+            space.add_tetrahedron_with_id(&tetra, &positions).unwrap();
+        }
+        for (slot, id) in [(1u64, 20u64), (2, 1), (3, 5)] {
+            let (tetra, positions) =
+                make_tetra(id, center_with_vertex_at_slot(other_vertex, slot as usize));
+            space.add_tetrahedron_with_id(&tetra, &positions).unwrap();
+        }
+        assert_eq!(space.neighbors_of(hub), vec![1, 3, 5, 7, 12, 20]);
     }
 
     #[test]

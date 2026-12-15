@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::Ordering as AtomicOrdering;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -1030,7 +1030,9 @@ impl GatewayCenter {
         depth: usize,
         clusters: &[crate::domain::space::Cluster],
     ) -> Vec<(TetraId, f64, f64, Vec<String>, String, i64)> {
-        let mut collected: HashMap<u64, (f64, Vec<String>, String, i64, f64)> = HashMap::new();
+        // 按编号有序: 结果里并列的条目落在截断线上时留下谁, 不能取决于哈希表的
+        // 遍历顺序(每次启动都不一样)。每一步先走哪条关系见 get_relations。
+        let mut collected: BTreeMap<u64, (f64, Vec<String>, String, i64, f64)> = BTreeMap::new();
         for (id, sim, _mass, payload) in seed_results {
             collected.insert(
                 *id,
@@ -1115,12 +1117,23 @@ impl GatewayCenter {
             .collect()
     }
 
+    /// 一个节点的全部关系, 按强度降序、同强度按对端编号排好。
+    /// 关系表的存储顺序每次启动都不一样(落盘时是按哈希顺序写的), 而扩展
+    /// 名额有限、先走到谁谁占住——所以这里给出一个每次启动都一样的顺序。
     pub fn get_relations(&self, id: TetraId) -> Vec<(TetraId, String, f64)> {
-        self.knowledge
+        let mut relations: Vec<(TetraId, String, f64)> = self
+            .knowledge
             .query_relations(id)
             .into_iter()
             .map(|(tid, rt, s)| (tid, format!("{}", rt), s))
-            .collect()
+            .collect();
+        relations.sort_by(|a, b| {
+            b.2.partial_cmp(&a.2)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        relations
     }
 
     pub fn get_concepts(&self) -> Vec<(String, usize)> {
@@ -1513,6 +1526,143 @@ mod port_reservation_tests {
         assert_ne!(first_tetra.vertex_ids, second_tetra.vertex_ids);
         assert!(space.neighbors_of(first.id).contains(&second.id));
         assert_eq!(space.port_stats().0, 1);
+    }
+}
+
+/// 同样的数据, 每次启动答案顺序都一样(#468): 关系表的存储顺序、哈希表的
+/// 遍历顺序每次启动都不同, 这几条把检索结果与它们脱钩。
+#[cfg(test)]
+mod retrieval_order_tests {
+    use super::*;
+    use crate::domain::tetra::Tetrahedron;
+    use crate::engine::knowledge::RelationType;
+    use crate::engine::search_engine::{by_score_then_id, SearchFilters, SearchMode};
+
+    /// 直接放进空间的一批记忆(不走入库流程, 不自动建链), 编号 1..=n; 内容形状
+    /// 相同、标签各不相同, 所以同一条查询对它们的分数相同。
+    fn plain_memories(space: &Arc<Space>, n: u64) -> Vec<TetraId> {
+        (1..=n)
+            .map(|i| {
+                let core = Point3::new(i as f64 * 5.0, 0.0, 0.0);
+                let data = MemoryPayload {
+                    content: format!("plain note number {i}"),
+                    labels: vec![format!("note-{i}")],
+                    importance: 1.0,
+                    ..Default::default()
+                };
+                space
+                    .add_tetrahedron(
+                        &Tetrahedron {
+                            id: 0,
+                            vertex_ids: [0; 4],
+                            core,
+                            data,
+                            mass: 1.0,
+                        },
+                        &Tetrahedron::compute_vertices(core),
+                    )
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// 一个种子 → 三个中间节点(边强度 0.9 / 0.6 / 0.3)→ 每个中间节点各 45 个
+    /// 叶子。扩展名额是 80 个, 三组叶子(135 个)容不下, 所以“先走谁”会改变
+    /// 结果。返回种子的编号。
+    fn fan_out_graph(space: &Arc<Space>, gateway: &GatewayCenter, reverse: bool) -> TetraId {
+        let ids = plain_memories(space, 139);
+        let seed = ids[0];
+        let mids = [ids[1], ids[2], ids[3]];
+        let mut links: Vec<(TetraId, TetraId, f64)> = Vec::new();
+        for (mi, &mid) in mids.iter().enumerate() {
+            links.push((seed, mid, 0.9 - mi as f64 * 0.3));
+            for &leaf in &ids[4 + mi * 45..4 + (mi + 1) * 45] {
+                links.push((mid, leaf, 0.8));
+            }
+        }
+        if reverse {
+            links.reverse();
+        }
+        for (a, b, strength) in links {
+            gateway
+                .knowledge
+                .add_relation(a, b, RelationType::SimilarTo, strength);
+        }
+        seed
+    }
+
+    #[test]
+    fn exact_search_breaks_equal_scores_by_id() {
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let ids = plain_memories(&space, 12);
+        let filters = SearchFilters {
+            mode: SearchMode::Exact,
+            ..Default::default()
+        };
+        let hits = gateway
+            .search_filtered_with_mode("plain", 20, Some(&filters))
+            .unwrap();
+        assert_eq!(hits.len(), 12, "{hits:?}");
+        assert!(
+            hits.windows(2).all(|w| (w[0].1 - w[1].1).abs() < 1e-12),
+            "the twelve scores are equal: {hits:?}"
+        );
+        assert_eq!(hits.iter().map(|h| h.0).collect::<Vec<_>>(), ids);
+    }
+
+    #[test]
+    fn hybrid_search_breaks_equal_scores_by_id() {
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let ids = plain_memories(&space, 12);
+        let hits = gateway.search("plain", 20).unwrap();
+        assert_eq!(hits.len(), 12, "{hits:?}");
+        let mut expected = ids;
+        expected.sort_by(|a, b| {
+            let score = |id: &TetraId| hits.iter().find(|h| h.0 == *id).unwrap().1;
+            by_score_then_id((*a, score(a)), (*b, score(b)))
+        });
+        assert_eq!(hits.iter().map(|h| h.0).collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn relations_are_listed_strongest_link_first() {
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let ids = plain_memories(&space, 5);
+        for (target, strength) in [(1usize, 0.2), (2, 0.9), (3, 0.5)] {
+            gateway
+                .knowledge
+                .add_relation(ids[0], ids[target], RelationType::SimilarTo, strength);
+        }
+        let listed: Vec<(TetraId, f64)> = gateway
+            .get_relations(ids[0])
+            .into_iter()
+            .map(|(target, _, strength)| (target, strength))
+            .collect();
+        assert_eq!(listed, vec![(ids[2], 0.9), (ids[3], 0.5), (ids[1], 0.2)]);
+    }
+
+    #[test]
+    fn recall_expansion_does_not_follow_relation_storage_order() {
+        let (space_a, gateway_a) = super::port_reservation_tests::test_gateway();
+        let seed = fan_out_graph(&space_a, &gateway_a, false);
+        let (space_b, gateway_b) = super::port_reservation_tests::test_gateway();
+        let seed_b = fan_out_graph(&space_b, &gateway_b, true);
+        assert_eq!(seed, seed_b);
+
+        let expand = |space: &Arc<Space>, gateway: &GatewayCenter| {
+            let payload = space.get_tetrahedron(seed).unwrap().data;
+            let seeds = vec![(seed, 0.8, 1.0, payload)];
+            gateway.expand_from_seeds_with_clusters(&seeds, 2, &[])
+        };
+        let a = expand(&space_a, &gateway_a);
+        let b = expand(&space_b, &gateway_b);
+        assert_eq!(a, b, "same graph, different storage order");
+        // 名额用完: 种子 + 3 个中间节点 + 两组叶子(各 45), 第三组进不来
+        assert_eq!(a.len(), 1 + 3 + 90, "{}", a.len());
+        assert!(
+            a.windows(2).all(|w| w[0].0 < w[1].0),
+            "results are listed by id: {a:?}"
+        );
     }
 }
 
