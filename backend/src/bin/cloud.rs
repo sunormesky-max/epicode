@@ -279,6 +279,10 @@ async fn main() {
             post(admin::admin_set_plan),
         )
         .route(
+            "/admin/users/:user_id/space4-ppr",
+            post(admin::admin_space4_ppr),
+        )
+        .route(
             "/admin/users/:user_id/delete",
             post(admin::admin_delete_user),
         )

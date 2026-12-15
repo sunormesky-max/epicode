@@ -1218,3 +1218,47 @@ fn large_scale_100_memories() {
         "clusters should still exist with 100 memories"
     );
 }
+
+#[test]
+fn the_diffusion_dial_is_persisted_and_reaches_a_loaded_mirror() {
+    let (sched, space, _knowledge) = build_scheduler();
+    // 4D off: nothing applies it now, but it is on record for the next engine load
+    assert!(!sched.set_space4_ppr(0.25).unwrap());
+    assert_eq!(
+        sched.storage_handle().get_meta("space4_ppr").as_deref(),
+        Some("0.25")
+    );
+    assert!(
+        sched.set_space4_ppr(f64::NAN).is_err(),
+        "a NaN weight is refused"
+    );
+    sched.set_space4_ppr(7.0).unwrap();
+    assert_eq!(
+        sched.storage_handle().get_meta("space4_ppr").as_deref(),
+        Some("1"),
+        "the weight is clamped, not stored out of range"
+    );
+
+    // a loaded mirror takes the dial at once
+    let mirror = Arc::new(crate::engine::space4_mirror::Space4Mirror::build(
+        &space,
+        1.0,
+        1_767_225_600,
+    ));
+    sched
+        .gateway_handle()
+        .attach_space4_mirror(Arc::clone(&mirror));
+    assert_eq!(
+        mirror.fusion_ppr(),
+        crate::domain::space4_search::FUSION_PPR
+    );
+    assert!(
+        sched.set_space4_ppr(0.0).unwrap(),
+        "the loaded mirror takes it"
+    );
+    assert_eq!(mirror.fusion_ppr(), 0.0);
+    assert_eq!(
+        sched.storage_handle().get_meta("space4_ppr").as_deref(),
+        Some("0")
+    );
+}
