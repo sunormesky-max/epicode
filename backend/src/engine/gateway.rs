@@ -1122,23 +1122,18 @@ impl GatewayCenter {
             .collect()
     }
 
-    /// 一个节点的全部关系, 按强度降序、同强度按对端编号排好。
-    /// 关系表的存储顺序每次启动都不一样(落盘时是按哈希顺序写的), 而扩展
-    /// 名额有限、先走到谁谁占住——所以这里给出一个每次启动都一样的顺序。
+    /// 一个节点的全部关系, 按关系表的存储顺序给出。
+    ///
+    /// 召回的扩展名额有限、先走到谁谁占住, 这里的顺序就是答案的一部分:
+    /// 同一份数据每次启动的行序相同。改成“最强的先走”会换掉一大批结果
+    /// (3.2.0 的回放对比: 召回通道新旧只剩 6% 一致, 没过闸门, 没有上线)。
+    /// 要换顺序, 先有质量尺子。
     pub fn get_relations(&self, id: TetraId) -> Vec<(TetraId, String, f64)> {
-        let mut relations: Vec<(TetraId, String, f64)> = self
-            .knowledge
+        self.knowledge
             .query_relations(id)
             .into_iter()
             .map(|(tid, rt, s)| (tid, format!("{}", rt), s))
-            .collect();
-        relations.sort_by(|a, b| {
-            b.2.partial_cmp(&a.2)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.0.cmp(&b.0))
-                .then_with(|| a.1.cmp(&b.1))
-        });
-        relations
+            .collect()
     }
 
     pub fn get_concepts(&self) -> Vec<(String, usize)> {
@@ -1542,8 +1537,9 @@ mod port_reservation_tests {
     }
 }
 
-/// 同样的数据, 每次启动答案顺序都一样(#468): 关系表的存储顺序、哈希表的
-/// 遍历顺序每次启动都不同, 这几条把检索结果与它们脱钩。
+/// 同样的数据, 每次启动答案顺序都一样(#468): 哈希表的遍历顺序每次启动都
+/// 不同, 这几条让并列的条目按编号定下来。关系的存储顺序不动——扩展名额
+/// 有限, 先走谁就是答案的一部分(见 get_relations)。
 #[cfg(test)]
 mod retrieval_order_tests {
     use super::*;
@@ -1638,7 +1634,8 @@ mod retrieval_order_tests {
     }
 
     #[test]
-    fn relations_are_listed_strongest_link_first() {
+    fn relations_are_listed_in_stored_order() {
+        // 故意不按强度存: 列表跟着存储顺序走, 不按强度重排。
         let (space, gateway) = super::port_reservation_tests::test_gateway();
         let ids = plain_memories(&space, 5);
         for (target, strength) in [(1usize, 0.2), (2, 0.9), (3, 0.5)] {
@@ -1651,11 +1648,14 @@ mod retrieval_order_tests {
             .into_iter()
             .map(|(target, _, strength)| (target, strength))
             .collect();
-        assert_eq!(listed, vec![(ids[2], 0.9), (ids[3], 0.5), (ids[1], 0.2)]);
+        assert_eq!(listed, vec![(ids[1], 0.2), (ids[2], 0.9), (ids[3], 0.5)]);
     }
 
     #[test]
-    fn recall_expansion_does_not_follow_relation_storage_order() {
+    fn recall_expansion_follows_the_stored_order_of_the_relations() {
+        // 同一个图、两种存储顺序: 名额(80)容不下三组叶子, 进来的是哪两组由存储
+        // 顺序决定——这是今天答案的一部分(3.2.0 把它改成“最强的先走”, 回放
+        // 对比里召回通道新旧只剩 6% 一致)。这里不改它, 只钉住“结果按编号列出”。
         let (space_a, gateway_a) = super::port_reservation_tests::test_gateway();
         let seed = fan_out_graph(&space_a, &gateway_a, false);
         let (space_b, gateway_b) = super::port_reservation_tests::test_gateway();
@@ -1669,13 +1669,21 @@ mod retrieval_order_tests {
         };
         let a = expand(&space_a, &gateway_a);
         let b = expand(&space_b, &gateway_b);
-        assert_eq!(a, b, "same graph, different storage order");
         // 名额用完: 种子 + 3 个中间节点 + 两组叶子(各 45), 第三组进不来
-        assert_eq!(a.len(), 1 + 3 + 90, "{}", a.len());
-        assert!(
-            a.windows(2).all(|w| w[0].0 < w[1].0),
-            "results are listed by id: {a:?}"
-        );
+        for got in [&a, &b] {
+            assert_eq!(got.len(), 1 + 3 + 90, "{}", got.len());
+            assert!(
+                got.windows(2).all(|w| w[0].0 < w[1].0),
+                "results are listed by id: {got:?}"
+            );
+        }
+        // 名额从种子的最后一条关系那头开始花(待走名单是后进先出): 先存的那组
+        // 叶子反而进不来。编号连着排: 第一组的第一片叶子, 第三组的最后一片。
+        let (first_leaf, last_leaf) = (seed + 4, seed + 138);
+        let in_a = |id: TetraId| a.iter().any(|item| item.0 == id);
+        let in_b = |id: TetraId| b.iter().any(|item| item.0 == id);
+        assert!(in_a(last_leaf) && !in_a(first_leaf), "{a:?}");
+        assert!(in_b(first_leaf) && !in_b(last_leaf), "{b:?}");
     }
 }
 
