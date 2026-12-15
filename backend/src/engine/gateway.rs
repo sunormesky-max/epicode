@@ -1040,6 +1040,24 @@ impl GatewayCenter {
         depth: usize,
         clusters: &[crate::domain::space::Cluster],
     ) -> Vec<(TetraId, f64, f64, Vec<String>, String, i64)> {
+        self.expand_ordered(
+            seed_results,
+            depth,
+            clusters,
+            super::walk_order::recall_seeds(),
+            super::walk_order::recall_links(),
+        )
+    }
+
+    /// [`Self::expand_from_seeds_with_clusters`] with both orders given.
+    fn expand_ordered(
+        &self,
+        seed_results: &[(TetraId, f64, f64, MemoryPayload)],
+        depth: usize,
+        clusters: &[crate::domain::space::Cluster],
+        seed_order: super::walk_order::SeedOrder,
+        links: super::walk_order::LinkOrder,
+    ) -> Vec<(TetraId, f64, f64, Vec<String>, String, i64)> {
         // 按编号有序: 结果里并列的条目落在截断线上时留下谁, 不能取决于哈希表的
         // 遍历顺序(每次启动都不一样)。每一步先走哪条关系见 get_relations。
         let mut collected: BTreeMap<u64, (f64, Vec<String>, String, i64, f64)> = BTreeMap::new();
@@ -1070,14 +1088,15 @@ impl GatewayCenter {
 
         let max_expand = 80;
         let mut expanded = 0;
-        while let Some((current_id, d, inherited_sim)) = frontier.pop() {
+        while let Some((current_id, d, inherited_sim)) = pop_next(&mut frontier, seed_order) {
             if expanded >= max_expand {
                 break;
             }
             if d >= depth {
                 continue;
             }
-            for (target_id, _rel_type, strength) in self.get_relations(current_id) {
+            for (target_id, _rel_type, strength) in self.recall_links(current_id, links, seed_order)
+            {
                 if visited.contains(&target_id) {
                     if let Some(entry) = collected.get_mut(&target_id) {
                         let new_assoc = inherited_sim * strength.clamp(0.0, 1.0);
@@ -1132,13 +1151,40 @@ impl GatewayCenter {
     /// 召回的扩展名额有限、先走到谁谁占住, 这里的顺序就是答案的一部分:
     /// 同一份数据每次启动的行序相同。改成“最强的先走”会换掉一大批结果
     /// (3.2.0 的回放对比: 召回通道新旧只剩 6% 一致, 没过闸门, 没有上线)。
-    /// 要换顺序, 先有质量尺子。
+    /// 那个走法留在 `EPICODE_RECALL_LINK_ORDER` 里, 默认不启。
     pub fn get_relations(&self, id: TetraId) -> Vec<(TetraId, String, f64)> {
         self.knowledge
             .query_relations(id)
             .into_iter()
             .map(|(tid, rt, s)| (tid, format!("{}", rt), s))
             .collect()
+    }
+
+    /// The relations the recall expansion walks out of one node. A stack
+    /// frontier leaves on the last relation pushed, so for it "the strongest
+    /// link is walked first" means the list runs weak to strong (among equals
+    /// the higher id first). The best-first frontier picks by inherited score
+    /// and does not care; it gets the plain strong-to-weak list.
+    fn recall_links(
+        &self,
+        id: TetraId,
+        links: super::walk_order::LinkOrder,
+        seed_order: super::walk_order::SeedOrder,
+    ) -> Vec<(TetraId, String, f64)> {
+        let mut relations = self.get_relations(id);
+        if links == super::walk_order::LinkOrder::StrongestFirst {
+            let strong_to_weak = |a: &(TetraId, String, f64), b: &(TetraId, String, f64)| {
+                a.2.partial_cmp(&b.2)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.0.cmp(&b.0))
+            };
+            if seed_order == super::walk_order::SeedOrder::Stack {
+                relations.sort_by(|a, b| strong_to_weak(a, b).reverse());
+            } else {
+                relations.sort_by(strong_to_weak);
+            }
+        }
+        relations
     }
 
     pub fn get_concepts(&self) -> Vec<(String, usize)> {
@@ -1584,6 +1630,27 @@ mod port_reservation_tests {
     }
 }
 
+/// The next node the recall expansion leaves on: the last one pushed, or —
+/// best first — the one with the highest inherited score, ties by id.
+fn pop_next(
+    frontier: &mut Vec<(u64, usize, f64)>,
+    seed_order: super::walk_order::SeedOrder,
+) -> Option<(u64, usize, f64)> {
+    if seed_order == super::walk_order::SeedOrder::Stack {
+        return frontier.pop();
+    }
+    let best = frontier
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| {
+            a.2.partial_cmp(&b.2)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| b.0.cmp(&a.0))
+        })
+        .map(|(i, _)| i)?;
+    Some(frontier.swap_remove(best))
+}
+
 /// 同样的数据, 每次启动答案顺序都一样(#468): 哈希表的遍历顺序每次启动都
 /// 不同, 这几条让并列的条目按编号定下来。关系的存储顺序不动——扩展名额
 /// 有限, 先走谁就是答案的一部分(见 get_relations)。
@@ -1593,6 +1660,7 @@ mod retrieval_order_tests {
     use crate::domain::tetra::Tetrahedron;
     use crate::engine::knowledge::RelationType;
     use crate::engine::search_engine::{by_score_then_id, SearchFilters, SearchMode};
+    use crate::engine::walk_order::{LinkOrder, SeedOrder};
 
     /// 直接放进空间的一批记忆(不走入库流程, 不自动建链), 编号 1..=n; 内容形状
     /// 相同、标签各不相同, 所以同一条查询对它们的分数相同。
@@ -1731,6 +1799,73 @@ mod retrieval_order_tests {
         let in_b = |id: TetraId| b.iter().any(|item| item.0 == id);
         assert!(in_a(last_leaf) && !in_a(first_leaf), "{a:?}");
         assert!(in_b(first_leaf) && !in_b(last_leaf), "{b:?}");
+    }
+
+    #[test]
+    fn the_switches_spend_the_recall_budget_on_the_strongest_links() {
+        // 同一张扇出图(链强度 0.9 / 0.6 / 0.3): 默认走法把名额花在后两条链
+        // 的叶子上, 最强那条链一片叶子都进不来。两个开关各自都能翻过来;
+        // 都不启, 结果与上面的测试相同。
+        let leaves_of = |seed: TetraId, group: usize| {
+            seed + 4 + (group * 45) as u64..seed + 4 + ((group + 1) * 45) as u64
+        };
+        let count =
+            |got: &[(TetraId, f64, f64, Vec<String>, String, i64)], seed: TetraId, group: usize| {
+                leaves_of(seed, group)
+                    .filter(|id| got.iter().any(|item| item.0 == *id))
+                    .count()
+            };
+        let run = |seeds: SeedOrder, links: LinkOrder| {
+            let (space, gateway) = super::port_reservation_tests::test_gateway();
+            let seed = fan_out_graph(&space, &gateway, false);
+            let payload = space.get_tetrahedron(seed).unwrap().data;
+            let rows = vec![(seed, 0.8, 1.0, payload)];
+            let got = gateway.expand_ordered(&rows, 2, &[], seeds, links);
+            (0..3)
+                .map(|group| count(&got, seed, group))
+                .collect::<Vec<usize>>()
+        };
+        assert_eq!(run(SeedOrder::Stack, LinkOrder::Stored), vec![0, 45, 45]);
+        assert_eq!(
+            run(SeedOrder::Stack, LinkOrder::StrongestFirst),
+            vec![45, 45, 0],
+            "strongest link first"
+        );
+        assert_eq!(
+            run(SeedOrder::BestFirst, LinkOrder::Stored),
+            vec![45, 45, 0],
+            "the best-inherited node leaves first"
+        );
+        assert_eq!(
+            run(SeedOrder::BestFirst, LinkOrder::StrongestFirst),
+            vec![45, 45, 0]
+        );
+    }
+
+    #[test]
+    fn best_first_leaves_on_the_best_inherited_seed() {
+        // 种子按检索排名给入: 栈走法先走最后一个(排名最低的), 先扩排名高的
+        // 那个走法先走分数最高的; 分数相同时编号小的先走。
+        let ranked = || vec![(10u64, 0usize, 0.9f64), (11, 0, 0.5), (12, 0, 0.5)];
+        let mut frontier = ranked();
+        assert_eq!(
+            pop_next(&mut frontier, SeedOrder::Stack),
+            Some((12, 0, 0.5))
+        );
+        let mut frontier = ranked();
+        assert_eq!(
+            pop_next(&mut frontier, SeedOrder::BestFirst),
+            Some((10, 0, 0.9))
+        );
+        assert_eq!(
+            pop_next(&mut frontier, SeedOrder::BestFirst),
+            Some((11, 0, 0.5))
+        );
+        assert_eq!(
+            pop_next(&mut frontier, SeedOrder::BestFirst),
+            Some((12, 0, 0.5))
+        );
+        assert_eq!(pop_next(&mut frontier, SeedOrder::BestFirst), None);
     }
 }
 
