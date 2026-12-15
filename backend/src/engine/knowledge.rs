@@ -764,6 +764,12 @@ impl KnowledgeGraph {
         removed
     }
 
+    /// A neighbour takes the score of the first path that reaches it, so the
+    /// order the relations are walked in is part of the answer. The walk keeps
+    /// their storage order on purpose: walking the strongest link first
+    /// re-ranked 137 of 149 hybrid queries against the previous build (the
+    /// 3.2.0 replay gate). Fixed across restarts only for a relation table
+    /// that keeps its row order — see `GatewayCenter::get_relations`.
     pub fn multi_hop(&self, seeds: &[TetraId], max_hops: usize) -> Vec<(TetraId, f64)> {
         let relations = self.relations.read();
         let adj = self.adj_index.read();
@@ -776,53 +782,35 @@ impl KnowledgeGraph {
         for _hop in 0..max_hops {
             let mut next_frontier = Vec::new();
             for &(current, accumulated) in &frontier {
-                let Some(indices) = adj.get(&current) else {
-                    continue;
-                };
-                // 同一跳里一个邻居只认最先走到它的那条路。原先先走谁取决于关系表的
-                // 存储顺序(每次启动都不一样); 现在先走最强的边, 同强度按邻居编号。
-                let mut steps: Vec<(TetraId, f64, bool, u8, usize)> =
-                    Vec::with_capacity(indices.len());
-                for &i in indices {
-                    let Some(r) = relations.get(i) else {
-                        continue;
-                    };
-                    let (neighbor, outgoing) = if r.source == current {
-                        (r.target, true)
-                    } else if r.target == current {
-                        (r.source, false)
-                    } else {
-                        continue;
-                    };
-                    steps.push((
-                        neighbor,
-                        r.strength,
-                        outgoing,
-                        r.relation_type.discriminant(),
-                        i,
-                    ));
-                }
-                steps.sort_by(|a, b| {
-                    b.1.partial_cmp(&a.1)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| a.0.cmp(&b.0))
-                        .then_with(|| b.2.cmp(&a.2))
-                        .then_with(|| a.3.cmp(&b.3))
-                });
-                for (neighbor, strength, _outgoing, _kind, i) in steps {
-                    if visited.contains(&neighbor) {
-                        continue;
-                    }
+                if let Some(indices) = adj.get(&current) {
+                    for &i in indices {
+                        let r = match relations.get(i) {
+                            Some(r) => r,
+                            None => continue,
+                        };
+                        let neighbor = if r.source == current {
+                            r.target
+                        } else if r.target == current {
+                            r.source
+                        } else {
+                            continue;
+                        };
 
-                    let score = accumulated * strength;
-                    if score < 0.1 {
-                        continue;
-                    }
+                        if visited.contains(&neighbor) {
+                            continue;
+                        }
 
-                    traversed.push(i);
-                    visited.insert(neighbor);
-                    scored.insert(neighbor, score);
-                    next_frontier.push((neighbor, score));
+                        let score = accumulated * r.strength;
+                        if score < 0.1 {
+                            continue;
+                        }
+
+                        traversed.push(i);
+                        visited.insert(neighbor);
+                        let entry = scored.entry(neighbor).or_insert(0.0);
+                        *entry = (*entry).max(score);
+                        next_frontier.push((neighbor, score));
+                    }
                 }
             }
             frontier = next_frontier;
@@ -842,6 +830,7 @@ impl KnowledgeGraph {
             self.reinforce_edges(&pairs);
         }
 
+        // 同分按编号: 并列的条目落在截断线上时留下谁, 不能取决于哈希顺序
         let mut result: Vec<(TetraId, f64)> = scored.into_iter().collect();
         result.sort_by(|a, b| {
             b.1.partial_cmp(&a.1)
@@ -1922,9 +1911,12 @@ mod tests {
     }
 
     #[test]
-    fn multi_hop_takes_the_same_path_whatever_order_relations_were_stored() {
-        // 两条强度不同的路通到同一个节点 9, 9 只认最先走到它的那条路。关系表
-        // 的存储顺序每次启动都不一样, 走法不能跟着它变。
+    fn multi_hop_follows_the_stored_order_of_the_relations() {
+        // 两条路通到同一个节点 9, 9 只认最先走到它的那条路——所以“先走谁”是
+        // 答案的一部分。走法跟着关系的存储顺序, 不按强度重排: 同一份数据每次
+        // 启动的行序相同, 答案就相同。按强度重排会改掉一大批分数(3.2.0 的
+        // 回放对比: 149 条混合检索里 137 条变了, 没过闸门, 没有上线); 要换成
+        // “最强的先走”, 先有质量尺子, 再当成排序改动来称。
         let links = [(0u64, 1u64, 0.9), (0, 3, 0.3), (1, 9, 0.8), (3, 9, 0.8)];
         let build = |strong_link_first: bool| {
             let kg = KnowledgeGraph::new();
@@ -1939,15 +1931,21 @@ mod tests {
             }
             kg
         };
+        let score = |result: &[(TetraId, f64)], id: TetraId| {
+            result.iter().find(|(reached, _)| *reached == id).unwrap().1
+        };
         let strong_first = build(true).multi_hop(&[0], 2);
-        let weak_first = build(false).multi_hop(&[0], 2);
-        assert_eq!(
-            strong_first, weak_first,
-            "{strong_first:?} vs {weak_first:?}"
+        // 强边先存: 9 走 0 → 1 → 9, 拿 0.9 × 0.8
+        assert!(
+            (score(&strong_first, 9) - 0.72).abs() < 1e-9,
+            "{strong_first:?}"
         );
-        // 最强的边先走: 节点 9 拿 0.9 × 0.8
-        let reached = strong_first.iter().find(|(id, _)| *id == 9).unwrap().1;
-        assert!((reached - 0.72).abs() < 1e-9, "{strong_first:?}");
+        let weak_first = build(false).multi_hop(&[0], 2);
+        // 弱边先存: 9 走 0 → 3 → 9, 拿 0.3 × 0.8
+        assert!(
+            (score(&weak_first, 9) - 0.24).abs() < 1e-9,
+            "{weak_first:?}"
+        );
     }
 
     #[test]
