@@ -107,7 +107,6 @@ pub fn search(space: &Space4, q_labels: &[String], as_of_secs: i64, k: usize) ->
     // 2) bounded BFS over the sharing graph from the seeds (FIFO, neighbours
     //    in id order — the frontier cut at PPR_FRONTIER is deterministic)
     let adj_all = space.sharing_adjacency_cached();
-    let mut subgraph: HashMap<PentaId, Vec<(PentaId, f64)>> = HashMap::new();
     let mut seen: Vec<PentaId> = Vec::new();
     let mut seen_set: HashMap<PentaId, bool> = HashMap::new();
     let mut roots: Vec<PentaId> = seeds.keys().copied().collect();
@@ -132,38 +131,54 @@ pub fn search(space: &Space4, q_labels: &[String], as_of_secs: i64, k: usize) ->
             }
         }
     }
-    // adjacency restricted to the frontier
-    for &a in &seen {
-        if let Some(nbrs) = adj_all.get(&a) {
-            let filt: Vec<(PentaId, f64)> = nbrs
-                .iter()
-                .filter(|(b, _)| seen_set.get(b).copied().unwrap_or(false))
-                .copied()
+    // adjacency restricted to the frontier, indexed in cell-id order: the
+    // sources are the cells the BFS popped; a source's neighbours are the
+    // frontier cells it shares a vertex with
+    let mut order: Vec<PentaId> = seen_set
+        .keys()
+        .copied()
+        .chain(seeds.keys().copied())
+        .collect();
+    order.sort_unstable();
+    order.dedup();
+    let at: HashMap<PentaId, usize> = order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    let mut sources: Vec<usize> = seen.iter().map(|id| at[id]).collect();
+    sources.sort_unstable();
+    let edges: Vec<Vec<(usize, f64)>> = sources
+        .iter()
+        .map(|&a| {
+            let mut filt: Vec<(usize, f64)> = adj_all
+                .get(&order[a])
+                .into_iter()
+                .flatten()
+                .filter_map(|(b, w)| at.get(b).map(|&j| (j, *w)))
                 .collect();
-            if !filt.is_empty() {
-                subgraph.insert(a, filt);
-            }
-        }
-    }
+            filt.sort_by_key(|(j, _)| *j);
+            filt
+        })
+        .collect();
 
-    // 3) power iteration: rank = 0.15·seed + 0.85·Mᵀ·rank (row-normalized M)
-    let mut rank: HashMap<PentaId, f64> = HashMap::new();
-    for &id in &seen {
-        rank.insert(id, *seeds.get(&id).unwrap_or(&0.0));
-    }
+    // 3) power iteration: rank = 0.15·seed + 0.85·Mᵀ·rank (row-normalized M).
+    //    Both loops walk the frontier in cell-id order, never in HashMap
+    //    order: a floating-point sum depends on the order it is made in, a
+    //    HashMap's order is reseeded per table, and two cells whose ranks are
+    //    equal by construction then traded places from one call to the next
+    //    — "ties by cell id" below never got to decide (#468).
+    let seed_of: Vec<f64> = order
+        .iter()
+        .map(|id| seeds.get(id).copied().unwrap_or(0.0))
+        .collect();
+    let mut rank: Vec<f64> = seed_of.clone();
     for _ in 0..PPR_ITER {
-        let mut next: HashMap<PentaId, f64> = HashMap::new();
-        for (&id, &s) in &seeds {
-            *next.entry(id).or_insert(0.0) += PPR_SEED * s;
-        }
-        for (&src, nbrs) in &subgraph {
-            let r = *rank.get(&src).unwrap_or(&0.0);
+        let mut next: Vec<f64> = seed_of.iter().map(|s| PPR_SEED * s).collect();
+        for (&src, nbrs) in sources.iter().zip(&edges) {
+            let r = rank[src];
             if r <= 0.0 || nbrs.is_empty() {
                 continue;
             }
             let wsum: f64 = nbrs.iter().map(|(_, w)| *w).sum();
-            for (dst, w) in nbrs {
-                *next.entry(*dst).or_insert(0.0) += (1.0 - PPR_SEED) * r * (w / wsum);
+            for &(dst, w) in nbrs {
+                next[dst] += (1.0 - PPR_SEED) * r * (w / wsum);
             }
         }
         rank = next;
@@ -171,19 +186,20 @@ pub fn search(space: &Space4, q_labels: &[String], as_of_secs: i64, k: usize) ->
 
     // 4) fusion + top-k: seeds only — the frontier cells that diffusion
     //    reached without a label relation carry rank but are not hits
-    let ppr_max = rank.values().cloned().fold(0.0_f64, f64::max).max(1e-12);
+    let ppr_max = rank.iter().cloned().fold(0.0_f64, f64::max).max(1e-12);
     let seed_max = seeds.values().cloned().fold(0.0_f64, f64::max).max(1e-12);
-    let mut hits: Vec<Hit> = rank
+    let mut hits: Vec<Hit> = order
         .iter()
-        .filter(|(id, _)| seeds.contains_key(id))
-        .map(|(id, &pr)| {
-            let s = seeds[id];
+        .enumerate()
+        .filter(|(i, _)| seed_of[*i] > 0.0)
+        .map(|(i, &id)| {
+            let s = seed_of[i];
             Hit {
-                id: *id,
-                score: fuse(w_ppr, pr, ppr_max, s, seed_max),
-                ppr: pr,
+                id,
+                score: fuse(w_ppr, rank[i], ppr_max, s, seed_max),
+                ppr: rank[i],
                 seed: s,
-                validity: validity.get(id).copied().unwrap_or(Validity::True),
+                validity: validity.get(&id).copied().unwrap_or(Validity::True),
             }
         })
         .collect();
@@ -273,9 +289,8 @@ mod tests {
         // a lone cell from the era nearest the query has the top seed; five
         // same-label cells from an earlier era, docked so that every pair of
         // them shares a vertex, carry far more diffusion rank. The five are a
-        // clique, not a star: their diffusion ranks are equal, so the test
-        // asks for the set, not for one cell of it — which of equal sums
-        // rounds highest depends on the order they are added in.
+        // clique, not a star, and three of them have equal diffusion ranks,
+        // so the test asks for the set, not for one cell of it.
         let s = Space4::new(1.0, T0);
         assert_eq!(
             s.fusion_ppr(),
@@ -347,6 +362,53 @@ mod tests {
         assert_eq!(s.fusion_ppr(), 0.0);
         s.set_fusion_ppr(f64::NAN);
         assert_eq!(s.fusion_ppr(), FUSION_PPR, "NaN restores the default");
+    }
+
+    #[test]
+    fn tied_cells_keep_one_order_across_calls() {
+        // the dial test's ring: five same-label cells, every pair sharing a
+        // vertex. The hub and the two cells docked along the offsets without
+        // a time component sit on one time coordinate: same seed, same
+        // neighbourhood, diffusion ranks equal by construction — as
+        // floating-point sums, only when every call adds the same terms in
+        // the same order. Walked in HashMap order they differed in the last
+        // bit from call to call and traded places (#468).
+        let s = Space4::new(1.0, T0);
+        let o = canonical_offsets();
+        let hub = core(50.0, 10);
+        let mut ring = vec![s.insert_penta(hub, cell(&["kg"], 10)).unwrap().0];
+        for i in 1..5 {
+            ring.push(
+                s.insert_penta(hub + (o[i] - o[0]), cell(&["kg"], 10))
+                    .unwrap()
+                    .0,
+            );
+        }
+        ring.sort_unstable();
+        s.set_fusion_ppr(1.0);
+        let q = ["kg".to_string()];
+        let mut tied_ranks: Vec<u64> = Vec::new();
+        for _ in 0..200 {
+            let hits = search(&s, &q, T0 + 12 * DAY, 10);
+            assert_eq!(
+                ids(&hits),
+                ring,
+                "ranked by diffusion alone, ties by cell id: {hits:?}"
+            );
+            assert!(
+                hits[0].seed == hits[1].seed && hits[1].seed == hits[2].seed,
+                "the first three share one time coordinate: {hits:?}"
+            );
+            assert!(
+                hits[2].ppr > hits[3].ppr && hits[3].ppr > hits[4].ppr,
+                "the two cells off that coordinate rank below: {hits:?}"
+            );
+            tied_ranks.extend(hits[..3].iter().map(|h| h.ppr.to_bits()));
+        }
+        assert!(
+            tied_ranks.iter().all(|b| *b == tied_ranks[0]),
+            "the tied ranks are equal bit for bit, call after call"
+        );
     }
 
     #[test]

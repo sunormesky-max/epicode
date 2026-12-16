@@ -19,6 +19,7 @@ pub mod index_manager;
 pub mod retrieval;
 pub mod search_engine;
 pub mod vector;
+pub mod walk_order;
 
 // LLM client (classify / rerank / translate on demand)
 pub mod cognitive;

@@ -47,6 +47,42 @@ enum PendingRelationChange {
     Delete,
 }
 
+/// The relations of `current` among `indices`, in the walk order: as stored,
+/// or the strongest first (ties by the id of the other end).
+fn links_of<'a>(
+    relations: &'a [Relation],
+    indices: &'a [usize],
+    current: TetraId,
+    links: super::walk_order::LinkOrder,
+) -> std::borrow::Cow<'a, [usize]> {
+    if links == super::walk_order::LinkOrder::Stored {
+        return std::borrow::Cow::Borrowed(indices);
+    }
+    let other_end = |r: &Relation| {
+        if r.source == current {
+            Some(r.target)
+        } else if r.target == current {
+            Some(r.source)
+        } else {
+            None
+        }
+    };
+    let mut by_strength: Vec<(f64, TetraId, usize)> = indices
+        .iter()
+        .filter_map(|&i| {
+            relations
+                .get(i)
+                .and_then(|r| other_end(r).map(|other| (r.strength, other, i)))
+        })
+        .collect();
+    by_strength.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.cmp(&b.1))
+    });
+    std::borrow::Cow::Owned(by_strength.into_iter().map(|(_, _, i)| i).collect())
+}
+
 #[derive(Default)]
 struct PersistenceState {
     revision: u64,
@@ -769,8 +805,19 @@ impl KnowledgeGraph {
     /// their storage order on purpose: walking the strongest link first
     /// re-ranked 137 of 149 hybrid queries against the previous build (the
     /// 3.2.0 replay gate). Fixed across restarts only for a relation table
-    /// that keeps its row order — see `GatewayCenter::get_relations`.
+    /// that keeps its row order — see `GatewayCenter::get_relations`. The
+    /// order is `EPICODE_GRAPH_LINK_ORDER` (`walk_order`).
     pub fn multi_hop(&self, seeds: &[TetraId], max_hops: usize) -> Vec<(TetraId, f64)> {
+        self.multi_hop_ordered(seeds, max_hops, super::walk_order::graph_links())
+    }
+
+    /// [`Self::multi_hop`] with the link order given.
+    fn multi_hop_ordered(
+        &self,
+        seeds: &[TetraId],
+        max_hops: usize,
+        links: super::walk_order::LinkOrder,
+    ) -> Vec<(TetraId, f64)> {
         let relations = self.relations.read();
         let adj = self.adj_index.read();
         let mut visited: HashSet<TetraId> = seeds.iter().copied().collect();
@@ -783,7 +830,7 @@ impl KnowledgeGraph {
             let mut next_frontier = Vec::new();
             for &(current, accumulated) in &frontier {
                 if let Some(indices) = adj.get(&current) {
-                    for &i in indices {
+                    for &i in links_of(&relations, indices, current, links).iter() {
                         let r = match relations.get(i) {
                             Some(r) => r,
                             None => continue,
@@ -1946,6 +1993,45 @@ mod tests {
             (score(&weak_first, 9) - 0.24).abs() < 1e-9,
             "{weak_first:?}"
         );
+    }
+
+    #[test]
+    fn the_switch_walks_the_strongest_link_whatever_the_storage_order() {
+        // 同一张图、两种存储顺序: 开关启着时 9 都走 0 → 1 → 9。每一遍都新建
+        // 图——走过的关系会被强化, 同一张图上第二遍的分数就不再是 0.72。
+        let links = [(0u64, 1u64, 0.9), (0, 3, 0.3), (1, 9, 0.8), (3, 9, 0.8)];
+        let score = |result: &[(TetraId, f64)], id: TetraId| {
+            result.iter().find(|(reached, _)| *reached == id).unwrap().1
+        };
+        for reversed in [false, true] {
+            let build = || {
+                let kg = KnowledgeGraph::new();
+                let mut rows = links;
+                if reversed {
+                    rows.reverse();
+                }
+                for (a, b, s) in rows {
+                    kg.add_relation(a, b, RelationType::SimilarTo, s);
+                }
+                kg
+            };
+            let switched = build().multi_hop_ordered(
+                &[0],
+                2,
+                super::super::walk_order::LinkOrder::StrongestFirst,
+            );
+            assert!(
+                (score(&switched, 9) - 0.72).abs() < 1e-9,
+                "reversed={reversed}: {switched:?}"
+            );
+            let plain =
+                build().multi_hop_ordered(&[0], 2, super::super::walk_order::LinkOrder::Stored);
+            let expected = if reversed { 0.24 } else { 0.72 };
+            assert!(
+                (score(&plain, 9) - expected).abs() < 1e-9,
+                "reversed={reversed}: {plain:?}"
+            );
+        }
     }
 
     #[test]
