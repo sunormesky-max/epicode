@@ -16,7 +16,7 @@
     "postbuild": "node scripts/check-entry-chunks.mjs"
   },
   "dependencies": {
-    "framer-motion": "^14.10.1",
+    "framer-motion": "^15.0.2",
     "lucide-react": "^0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
