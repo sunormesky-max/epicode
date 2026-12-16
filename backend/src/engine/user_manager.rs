@@ -386,7 +386,7 @@ impl UserManager {
     }
 
     fn generate_invite_code() -> String {
-        use rand::Rng;
+        use rand::RngExt;
         let chars: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
         let mut rng = rand::rng();
         (0..32)

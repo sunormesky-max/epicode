@@ -321,7 +321,7 @@ impl DreamEngine {
                 }
             }
         } else {
-            use rand::Rng;
+            use rand::RngExt;
             let mut rng = rand::rng();
             for _ in 0..max_scan {
                 let wi = rng.random_range(0..non_meta.len());
