@@ -36,7 +36,9 @@ use super::space4::{PentaId, SnapshotCell, Space4, Validity};
 pub const PPR_SEED: f64 = 0.15;
 /// PPR iterations (epicode PPR_ITER = 15).
 pub const PPR_ITER: usize = 15;
-/// BFS frontier cap for the diffusion subgraph (epicode PPR_FRONTIER = 2000).
+/// BFS frontier cap for the diffusion subgraph. 800 is the S1 shadow's value;
+/// the 2000 an earlier comment referred to was the old graph-mode diffusion,
+/// which left with v3.0.0.
 pub const PPR_FRONTIER: usize = 800;
 /// Final fusion weight of the normalized PPR rank; the seed takes the rest.
 pub const FUSION_PPR: f64 = 0.6;

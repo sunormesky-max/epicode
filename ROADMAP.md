@@ -32,7 +32,11 @@ All items from the seven-dimension deep research roadmap landed in production (v
 - [x] Retrieval answers keep one order across restarts: equal scores order by id and relation walks have a fixed order (#480).
 - [x] The diffusion weight of the 4D channel is an account dial (the shipped 0.6 stays the default), so it can be weighed without a rebuild.
 - [x] A rule marked outdated, superseded or quarantined is no longer served as a hard constraint (#483).
-- [ ] Add dashboard screenshot and demo GIF to README.
+- [x] Knowledge saved through the context tools is loadable and gives an agent the current picture: one current state, the decisions in force, the hard constraints (#469–#475).
+- [x] A word match no longer retires saved knowledge or rules in force (#488).
+- [x] The 4D diffusion adds in cell-id order, and the three walk orders are switches whose default is the shipped walk (#490).
+- [x] Add dashboard screenshots to README (#409).
+- [ ] Add a demo GIF to README.
 
 ## Medium term (3–6 months)
 
@@ -40,7 +44,7 @@ All items from the seven-dimension deep research roadmap landed in production (v
 - [x] Support additional embedding providers (OpenAI, local Ollama) beyond ONNX and HTTP fallback.
 - [x] Investigate and fix the single-cluster / fission trigger issue observed in benchmarks.
 - [x] Add concept prototype generation in the knowledge graph.
-- [ ] A ruler for ranking changes: a quality regression set, a switch per ranking signal, one public benchmark and a corpus of real usage.
+- [ ] A ruler for ranking changes: the offline quality regression set and the walk switches exist (December 2026); the public benchmark and a corpus of real usage are still to build.
 
 ## Long term (6+ months)
 
@@ -57,6 +61,7 @@ Tracking issue: [#170 Memory roadmap (Mem0 / Zep / Letta / HippoRAG)](https://gi
 The direction stays on the two parts that are hard to copy: the spatial memory core (store, recall, decay, promote) and the central scheduler. Ranking changes wait for the ruler above, so that each one is measured before it ships:
 
 - [ ] Decide with measurements whether diffusion (the PageRank term of the 4D channel) earns its share, now that its weight is a dial.
+- [ ] Weigh the access-count and edge-reinforcement boosts: they are why a recall answer follows the request history (#504).
 - [ ] One decay rule for retrieval and consolidation alike.
 - [ ] Deterministic placement: the same records give the same space. (Persisting placement is not on the list.)
 - [ ] A deeper time axis.

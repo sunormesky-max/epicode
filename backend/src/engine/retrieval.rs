@@ -2,6 +2,10 @@ use crate::domain::tetra::MemoryPayload;
 use crate::engine::search_engine::by_score_then_id;
 use std::collections::HashMap;
 
+/// What one excluded term costs a result. Both exclude paths apply it and log
+/// it from here (the log line used to carry a literal of its own, 0.3).
+const EXCLUDE_PENALTY: f64 = 0.5;
+
 #[derive(Debug, Clone)]
 pub struct SearchIntent {
     pub temporal_boost: f64,
@@ -368,11 +372,11 @@ impl RetrievalEngine {
                     .filter(|t| content_lower.contains(t.as_str()))
                     .count();
                 if exclude_hits > 0 {
-                    bonus -= 0.5 * exclude_hits as f64;
+                    bonus -= EXCLUDE_PENALTY * exclude_hits as f64;
                     tracing::info!(
                         "[Retrieval] negative filter: id={} penalized -{:.2} (hits={})",
                         _id,
-                        0.3 * exclude_hits as f64,
+                        EXCLUDE_PENALTY * exclude_hits as f64,
                         exclude_hits
                     );
                 }
@@ -407,11 +411,11 @@ impl RetrievalEngine {
                 .filter(|t| content_lower.contains(t.as_str()))
                 .count();
             if exclude_hits > 0 {
-                *score -= 0.5 * exclude_hits as f64;
+                *score -= EXCLUDE_PENALTY * exclude_hits as f64;
                 tracing::info!(
                     "[Retrieval] exact-mode exclude filter: id={} penalized -{:.2} (hits={})",
                     _id,
-                    0.5 * exclude_hits as f64,
+                    EXCLUDE_PENALTY * exclude_hits as f64,
                     exclude_hits
                 );
             }

@@ -1,4 +1,4 @@
-> **⚠ 历史文档 / Historical document** — 记录当时的设计或审计结论，工具名、参数和流程可能已过期，**不要按它操作**。当前权威操作手册是 `backend/system_skills/epicode_system_manual.md`（MCP `epicode_handshake` → `system_skill.content`，或 `skill_get("epicode-system")`）。
+> **⚠ 历史文档 / Historical document** — 记录当时的设计或审计结论，工具名、参数和流程可能已过期，**不要按它操作**。当前的工具与参数以 MCP 的 `tools/list` 为准，说明见 `docs/mcp-protocol.md` 和 `docs/api-reference.md`。
 
 # Epicode 开源仓库成熟度提升 Sprint 1 系统设计
 
