@@ -778,7 +778,7 @@ impl GatewayCenter {
         };
 
         if !in_layer.is_empty() {
-            use rand::Rng;
+            use rand::RngExt;
             let orphan_roll: f64 = rand::rng().random();
             let has_label_anchor = in_layer
                 .iter()
