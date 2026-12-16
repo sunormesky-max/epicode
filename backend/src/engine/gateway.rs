@@ -1173,16 +1173,18 @@ impl GatewayCenter {
     ) -> Vec<(TetraId, String, f64)> {
         let mut relations = self.get_relations(id);
         if links == super::walk_order::LinkOrder::StrongestFirst {
-            let strong_to_weak = |a: &(TetraId, String, f64), b: &(TetraId, String, f64)| {
-                a.2.partial_cmp(&b.2)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.0.cmp(&b.0))
-            };
-            if seed_order == super::walk_order::SeedOrder::Stack {
-                relations.sort_by(|a, b| strong_to_weak(a, b).reverse());
-            } else {
-                relations.sort_by(strong_to_weak);
-            }
+            relations.sort_by(|a, b| {
+                let strength = a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal);
+                let id = a.0.cmp(&b.0);
+                if seed_order == super::walk_order::SeedOrder::Stack {
+                    // the stack leaves on the last one listed: weak to strong,
+                    // and among equals the higher id first
+                    strength.then(id.reverse())
+                } else {
+                    // best-first takes by inherited score: strong to weak
+                    strength.reverse().then(id)
+                }
+            });
         }
         relations
     }
@@ -1809,12 +1811,12 @@ mod retrieval_order_tests {
         let leaves_of = |seed: TetraId, group: usize| {
             seed + 4 + (group * 45) as u64..seed + 4 + ((group + 1) * 45) as u64
         };
-        let count =
-            |got: &[(TetraId, f64, f64, Vec<String>, String, i64)], seed: TetraId, group: usize| {
-                leaves_of(seed, group)
-                    .filter(|id| got.iter().any(|item| item.0 == *id))
-                    .count()
-            };
+        type Item = (TetraId, f64, f64, Vec<String>, String, i64);
+        let count = |got: &[Item], seed: TetraId, group: usize| {
+            leaves_of(seed, group)
+                .filter(|id| got.iter().any(|item| item.0 == *id))
+                .count()
+        };
         let run = |seeds: SeedOrder, links: LinkOrder| {
             let (space, gateway) = super::port_reservation_tests::test_gateway();
             let seed = fan_out_graph(&space, &gateway, false);

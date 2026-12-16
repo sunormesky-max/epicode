@@ -289,9 +289,8 @@ mod tests {
         // a lone cell from the era nearest the query has the top seed; five
         // same-label cells from an earlier era, docked so that every pair of
         // them shares a vertex, carry far more diffusion rank. The five are a
-        // clique, not a star: their diffusion ranks are equal, so the test
-        // asks for the set, not for one cell of it — which of equal sums
-        // rounds highest depends on the order they are added in.
+        // clique, not a star, and three of them have equal diffusion ranks,
+        // so the test asks for the set, not for one cell of it.
         let s = Space4::new(1.0, T0);
         assert_eq!(
             s.fusion_ppr(),
@@ -367,12 +366,13 @@ mod tests {
 
     #[test]
     fn tied_cells_keep_one_order_across_calls() {
-        // the dial test's ring: five same-era cells of one label, every pair
-        // sharing a vertex. Their diffusion ranks are equal by construction —
-        // as floating-point sums, only when every call adds the same terms in
+        // the dial test's ring: five same-label cells, every pair sharing a
+        // vertex. The hub and the two cells docked along the offsets without
+        // a time component sit on one time coordinate: same seed, same
+        // neighbourhood, diffusion ranks equal by construction — as
+        // floating-point sums, only when every call adds the same terms in
         // the same order. Walked in HashMap order they differed in the last
-        // bit from call to call, and the lowest id came first in about nine
-        // calls out of ten.
+        // bit from call to call and traded places (#468).
         let s = Space4::new(1.0, T0);
         let o = canonical_offsets();
         let hub = core(50.0, 10);
@@ -387,7 +387,7 @@ mod tests {
         ring.sort_unstable();
         s.set_fusion_ppr(1.0);
         let q = ["kg".to_string()];
-        let mut ranks: Vec<u64> = Vec::new();
+        let mut tied_ranks: Vec<u64> = Vec::new();
         for _ in 0..200 {
             let hits = search(&s, &q, T0 + 12 * DAY, 10);
             assert_eq!(
@@ -395,11 +395,19 @@ mod tests {
                 ring,
                 "ranked by diffusion alone, ties by cell id: {hits:?}"
             );
-            ranks.extend(hits.iter().map(|h| h.ppr.to_bits()));
+            assert!(
+                hits[0].seed == hits[1].seed && hits[1].seed == hits[2].seed,
+                "the first three share one time coordinate: {hits:?}"
+            );
+            assert!(
+                hits[2].ppr > hits[3].ppr && hits[3].ppr > hits[4].ppr,
+                "the two cells off that coordinate rank below: {hits:?}"
+            );
+            tied_ranks.extend(hits[..3].iter().map(|h| h.ppr.to_bits()));
         }
         assert!(
-            ranks.iter().all(|b| *b == ranks[0]),
-            "the five ranks are equal bit for bit"
+            tied_ranks.iter().all(|b| *b == tied_ranks[0]),
+            "the tied ranks are equal bit for bit, call after call"
         );
     }
 
