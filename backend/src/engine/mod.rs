@@ -16,6 +16,7 @@ pub mod storage;
 pub mod embedding;
 pub mod hnsw;
 pub mod index_manager;
+pub mod read_state;
 pub mod retrieval;
 pub mod search_engine;
 pub mod vector;

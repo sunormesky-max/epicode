@@ -421,8 +421,9 @@ impl SchedulerCenter {
         self.security
             .validate_query(query)
             .map_err(|_| "query validation failed".to_string())?;
-        // 默认通道的前 30 条当召回种子；扩展名额（80）花在它们的关系上。
-        let seed_results = self.gateway.search(query, 30)?;
+        // 默认通道的前 30 条当召回种子（EPICODE_RECALL_SEED_ACCESS=ignore 时不看
+        // 本次会话的访问计数）；扩展名额（80）花在它们的关系上。
+        let seed_results = self.gateway.search_recall_seeds(query, 30)?;
         if seed_results.is_empty() {
             return Ok(
                 serde_json::json!({"query": query, "results": serde_json::Value::Null, "memory_file": serde_json::Value::Null, "seed_count": 0, "associated_count": 0}),

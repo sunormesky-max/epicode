@@ -806,17 +806,25 @@ impl KnowledgeGraph {
     /// re-ranked 137 of 149 hybrid queries against the previous build (the
     /// 3.2.0 replay gate). Fixed across restarts only for a relation table
     /// that keeps its row order — see `GatewayCenter::get_relations`. The
-    /// order is `EPICODE_GRAPH_LINK_ORDER` (`walk_order`).
+    /// order is `EPICODE_GRAPH_LINK_ORDER` (`walk_order`). Whether the walk
+    /// strengthens the links it went through is `EPICODE_GRAPH_REINFORCE`
+    /// (`read_state`).
     pub fn multi_hop(&self, seeds: &[TetraId], max_hops: usize) -> Vec<(TetraId, f64)> {
-        self.multi_hop_ordered(seeds, max_hops, super::walk_order::graph_links())
+        self.multi_hop_ordered(
+            seeds,
+            max_hops,
+            super::walk_order::graph_links(),
+            super::read_state::graph_reinforce(),
+        )
     }
 
-    /// [`Self::multi_hop`] with the link order given.
+    /// [`Self::multi_hop`] with the link order and the reinforcement given.
     fn multi_hop_ordered(
         &self,
         seeds: &[TetraId],
         max_hops: usize,
         links: super::walk_order::LinkOrder,
+        reinforce: super::read_state::Reinforce,
     ) -> Vec<(TetraId, f64)> {
         let relations = self.relations.read();
         let adj = self.adj_index.read();
@@ -866,7 +874,7 @@ impl KnowledgeGraph {
         drop(adj);
 
         // 走过的边回报强化(读锁已释放, reinforce内部自取写锁)
-        if !traversed.is_empty() {
+        if reinforce == super::read_state::Reinforce::On && !traversed.is_empty() {
             let pairs: Vec<(TetraId, TetraId)> = {
                 let relations = self.relations.read();
                 traversed
@@ -2019,18 +2027,55 @@ mod tests {
                 &[0],
                 2,
                 super::super::walk_order::LinkOrder::StrongestFirst,
+                super::super::read_state::Reinforce::On,
             );
             assert!(
                 (score(&switched, 9) - 0.72).abs() < 1e-9,
                 "reversed={reversed}: {switched:?}"
             );
-            let plain =
-                build().multi_hop_ordered(&[0], 2, super::super::walk_order::LinkOrder::Stored);
+            let plain = build().multi_hop_ordered(
+                &[0],
+                2,
+                super::super::walk_order::LinkOrder::Stored,
+                super::super::read_state::Reinforce::On,
+            );
             let expected = if reversed { 0.24 } else { 0.72 };
             assert!(
                 (score(&plain, 9) - expected).abs() < 1e-9,
                 "reversed={reversed}: {plain:?}"
             );
+        }
+    }
+
+    #[test]
+    fn the_switch_leaves_the_walked_links_as_they_were() {
+        // 同一张图走两遍: 出厂的走法强化走过的边, 第二遍的分数变高; 开关启着
+        // (`EPICODE_GRAPH_REINFORCE=off`) 两遍的分数相同。
+        let build = || {
+            let kg = KnowledgeGraph::new();
+            for (a, b, s) in [(0u64, 1u64, 0.9), (1, 9, 0.8)] {
+                kg.add_relation(a, b, RelationType::SimilarTo, s);
+            }
+            kg
+        };
+        let score = |result: &[(TetraId, f64)], id: TetraId| {
+            result.iter().find(|(reached, _)| *reached == id).unwrap().1
+        };
+        let shipped = build();
+        let first = score(&shipped.multi_hop(&[0], 2), 9);
+        let second = score(&shipped.multi_hop(&[0], 2), 9);
+        assert!((first - 0.72).abs() < 1e-9, "{first}");
+        assert!(second > first, "{second}");
+
+        let switched = build();
+        for _ in 0..2 {
+            let walked = switched.multi_hop_ordered(
+                &[0],
+                2,
+                super::super::walk_order::LinkOrder::Stored,
+                super::super::read_state::Reinforce::Off,
+            );
+            assert!((score(&walked, 9) - 0.72).abs() < 1e-9, "{walked:?}");
         }
     }
 

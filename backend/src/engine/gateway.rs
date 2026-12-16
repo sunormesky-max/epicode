@@ -934,6 +934,30 @@ impl GatewayCenter {
         k: usize,
         filters: Option<&super::search_engine::SearchFilters>,
     ) -> Result<Vec<(TetraId, f64, f64, MemoryPayload)>, String> {
+        self.search_with_access(query, k, filters, super::read_state::SeedAccess::Counted)
+    }
+
+    /// The seeds of a recall. Unset switch: the default search. With
+    /// `EPICODE_RECALL_SEED_ACCESS=ignore` it is the same search scored
+    /// without the session access counts, so which memories seed the recall
+    /// no longer depends on what was asked earlier in the session
+    /// (`read_state`).
+    pub fn search_recall_seeds(
+        &self,
+        query: &str,
+        k: usize,
+    ) -> Result<Vec<(TetraId, f64, f64, MemoryPayload)>, String> {
+        self.search_with_access(query, k, None, super::read_state::recall_seed_access())
+    }
+
+    /// [`Self::search_filtered`] with the session access counts given.
+    fn search_with_access(
+        &self,
+        query: &str,
+        k: usize,
+        filters: Option<&super::search_engine::SearchFilters>,
+        seed_access: super::read_state::SeedAccess,
+    ) -> Result<Vec<(TetraId, f64, f64, MemoryPayload)>, String> {
         let mut ctx = RequestContext::new_search(query);
         let decision = self.pipeline.process_search(&mut ctx);
         if !decision.allowed {
@@ -955,7 +979,14 @@ impl GatewayCenter {
             label_index: &self.index.label_index,
             space4_mirror: mirror_guard.as_deref(),
         };
-        super::search_engine::search(&ctx_s, query, k, self.vector.as_deref(), filters)
+        super::search_engine::search_with_access(
+            &ctx_s,
+            query,
+            k,
+            self.vector.as_deref(),
+            filters,
+            seed_access,
+        )
     }
 
     /// Phase 1 检索可信度重建: 带模式的搜索(返回 5-tuple 含 matched_by)
@@ -1661,6 +1692,7 @@ mod retrieval_order_tests {
     use super::*;
     use crate::domain::tetra::Tetrahedron;
     use crate::engine::knowledge::RelationType;
+    use crate::engine::read_state::SeedAccess;
     use crate::engine::search_engine::{by_score_then_id, SearchFilters, SearchMode};
     use crate::engine::walk_order::{LinkOrder, SeedOrder};
 
@@ -1868,6 +1900,31 @@ mod retrieval_order_tests {
             Some((12, 0, 0.5))
         );
         assert_eq!(pop_next(&mut frontier, SeedOrder::BestFirst), None);
+    }
+
+    #[test]
+    fn the_switch_scores_the_recall_seeds_without_the_session_counts() {
+        // 这次会话里一条记忆被反复检索到, 它的分被抬高: 出厂的召回种子跟着变;
+        // 开关启着 (`EPICODE_RECALL_SEED_ACCESS=ignore`) 种子按“还没读过什么”打分。
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let ids = plain_memories(&space, 6);
+        gateway.search.access_counts.lock().insert(ids[3], 40);
+
+        let counted = gateway
+            .search_with_access("plain", 6, None, SeedAccess::Counted)
+            .unwrap();
+        assert_eq!(counted[0].0, ids[3], "{counted:?}");
+        assert!(counted[0].1 > counted[1].1, "{counted:?}");
+
+        let ignored = gateway
+            .search_with_access("plain", 6, None, SeedAccess::Ignored)
+            .unwrap();
+        assert_eq!(ignored.len(), 6, "{ignored:?}");
+        assert!(
+            ignored.windows(2).all(|w| (w[0].1 - w[1].1).abs() < 1e-12),
+            "the six scores are equal: {ignored:?}"
+        );
+        assert_eq!(ignored.iter().map(|h| h.0).collect::<Vec<_>>(), ids);
     }
 }
 

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::domain::space::Space;
 use crate::domain::tetra::{MemoryPayload, TetraId, Tetrahedron};
+use crate::engine::read_state::SeedAccess;
 use crate::engine::vector::VectorLayer;
 
 fn strip_session_prefix(text: &str) -> &str {
@@ -1110,6 +1111,19 @@ pub fn search(
     vector: Option<&crate::engine::vector::VectorLayer>,
     filters: Option<&SearchFilters>,
 ) -> Result<Vec<(TetraId, f64, f64, MemoryPayload)>, String> {
+    search_with_access(ctx, query, k, vector, filters, SeedAccess::Counted)
+}
+
+/// [`search`] with the session access counts given; the seeds of a recall
+/// are the one caller that may leave them out (`read_state::recall_seed_access`).
+pub(crate) fn search_with_access(
+    ctx: &SearchCtx,
+    query: &str,
+    k: usize,
+    vector: Option<&crate::engine::vector::VectorLayer>,
+    filters: Option<&SearchFilters>,
+    seed_access: SeedAccess,
+) -> Result<Vec<(TetraId, f64, f64, MemoryPayload)>, String> {
     let search_query = if ctx.cognitive.enabled() {
         match ctx.cognitive.translate_and_expand(query) {
             Ok((en, _translated)) => en,
@@ -1157,7 +1171,12 @@ pub fn search(
     let state_ref = &ctx.state;
     // P1修复:评分前 clone access_counts 快照后立即释放锁,
     // 避免全程持锁跨评分+排序+LLM rerank 阻塞并发搜索和 flush。
-    let access_counts_snapshot = ctx.state.access_counts.lock().clone();
+    let access_counts_snapshot = if seed_access == SeedAccess::Ignored {
+        // 召回的种子按“这次会话还没读过什么”打分: 读锁都不取。
+        HashMap::new()
+    } else {
+        ctx.state.access_counts.lock().clone()
+    };
     let (candidates, use_bm25) = if !hnsw_candidates.is_empty() {
         // HNSW 路径：只取候选 tetra，避免遍历全部
         let candidate_set: HashSet<TetraId> = hnsw_candidates.iter().map(|(id, _)| *id).collect();
