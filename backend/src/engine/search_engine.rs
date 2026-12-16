@@ -1693,7 +1693,7 @@ fn score_tetra(
     let dl = doc_tokens.len() as f64;
     let bm25 = bm25_score(query_tokens, doc_tokens, dl, avg_dl, doc_count, df_map);
     let has_exact_match = has_exact_keyword_match(query_tokens, &t.data);
-    let bm25_norm = (bm25 / (bm25 + 1.0)) * if has_exact_match { 0.40 } else { 0.30 }; // 检索突破：无精确匹配从0.20→0.35，让BM25能补偿向量失败
+    let bm25_norm = (bm25 / (bm25 + 1.0)) * if has_exact_match { 0.40 } else { 0.30 }; // 检索突破：BM25 饱和分归一到上限 0.40（有精确关键词命中）/ 0.30（无），让 BM25 能补偿向量失败
     let hybrid = vec_sim * 0.55 + bm25_norm;
     let label_boost = compute_label_boost(query_tokens, &t.data.labels);
     let entity_boost = compute_entity_boost(query_tokens, &t.data.labels);
