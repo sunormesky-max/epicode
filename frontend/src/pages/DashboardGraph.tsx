@@ -1068,8 +1068,8 @@ export default function DashboardGraph() {
       if (viewModeRef.current === 'overview') {
         const neighborClusters = new Map<number, number>();
         for (const ed of edgesRef.current) {
-          let oIdx = -1;
-          if (ed.s === node.idx) oIdx = ed.t; else if (ed.t === node.idx) oIdx = ed.s; else continue;
+          const oIdx = ed.s === node.idx ? ed.t : ed.t === node.idx ? ed.s : -1;
+          if (oIdx < 0) continue;
           const oci = nodesRef.current[oIdx]?.cluster;
           if (oci === undefined || oci === node.cluster) continue;
           if (ed.strength > (neighborClusters.get(oci) || 0)) neighborClusters.set(oci, ed.strength);

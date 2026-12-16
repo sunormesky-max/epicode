@@ -425,7 +425,7 @@ async function performRequest<T>(
       return resp;
     } catch (err: unknown) {
       if (requestAuthGeneration !== authGeneration) {
-        throw new Error('Authentication changed while this request was in progress.');
+        throw new Error('Authentication changed while this request was in progress.', { cause: err });
       }
       const errName = err instanceof Error ? err.name : '';
       // 网络错误（非 abort）：GET 幂等请求重试一次
@@ -435,7 +435,7 @@ async function performRequest<T>(
       }
       // 超时
       if (errName === 'AbortError') {
-        throw new Error('请求超时，请检查网络后重试。');
+        throw new Error('请求超时，请检查网络后重试。', { cause: err });
       }
       throw err;
     } finally {
@@ -462,7 +462,7 @@ async function performRequest<T>(
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
     // 友好解析错误：后端可能返回 SMRP 信封或裸 JSON
-    let errJson: { error?: unknown; message?: string; protocol?: { error?: { code?: string; message?: string } } } | null = null;
+    let errJson: { error?: unknown; message?: string; protocol?: { error?: { code?: string; message?: string } } } | null;
     try { errJson = JSON.parse(errorText); } catch { errJson = null; }
     if (errJson && typeof errJson === 'object') {
       // SMRP 信封错误
