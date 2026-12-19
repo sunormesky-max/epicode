@@ -67,8 +67,8 @@ impl SchedulerCenter {
         }
     }
 
-    /// 一个维护 tick: 每 5 次裂变/合并 + 保存 + 检索计数落盘; 每 50 次一个
-    /// 巩固周期; 每 200 次低质量隔离。
+    /// 一个维护 tick: 每 5 次裂变/合并 + 保存 + 检索计数落盘 + 工具调用计数落盘;
+    /// 每 50 次一个巩固周期; 每 200 次低质量隔离。
     pub(in crate::engine::scheduler) fn maintenance_tick(&self) {
         let _timer = self.layers.time(RunLayer::Routine);
         let count = self.tick_count.fetch_add(1, Ordering::SeqCst);
@@ -77,6 +77,7 @@ impl SchedulerCenter {
             self.auto_fission(&snap);
             self.auto_save();
             self.flush_access_counts();
+            self.flush_tool_calls();
         }
         if count.is_multiple_of(50) && count > 0 {
             self.auto_dream();

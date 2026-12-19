@@ -98,6 +98,8 @@ pub struct SchedulerCenter {
     last_dream_tick: AtomicU64,
     security: Arc<SecurityGuard>,
     storage: Arc<super::storage::StorageManager>,
+    /// How often each MCP tool was called on this account (names and counts).
+    call_counts: super::mcp::call_counts::CallCounts,
     last_fission_tick: AtomicU64,
     last_merge_pairs: ParkMutex<HashSet<(usize, usize)>>,
     feedback_agg_cache: ParkMutex<Option<(usize, std::time::Instant, HashSet<u64>)>>,
@@ -162,6 +164,7 @@ impl SchedulerCenter {
             last_dream_tick: AtomicU64::new(0),
             security,
             storage,
+            call_counts: super::mcp::call_counts::CallCounts::new(),
             last_fission_tick: AtomicU64::new(0),
             last_merge_pairs: ParkMutex::new(HashSet::new()),
             feedback_agg_cache: ParkMutex::new(None),
@@ -190,6 +193,35 @@ impl SchedulerCenter {
 
     pub fn gateway_handle(&self) -> Arc<super::gateway::GatewayCenter> {
         self.gateway.clone()
+    }
+
+    /// Count one MCP tool call: the tool's name and a number, nothing else.
+    pub fn record_tool_call(&self, tool: &str) {
+        self.call_counts.record(tool);
+    }
+
+    /// How often each MCP tool was called on this account: `{tool: count}` for
+    /// the tools called at least once, and the total.
+    pub fn tool_call_counts(&self) -> (serde_json::Value, u64) {
+        (self.call_counts.snapshot(), self.call_counts.total())
+    }
+
+    /// Take the stored tool call totals as the starting point of this start.
+    pub fn load_tool_calls(&self, stored: &str) {
+        self.call_counts.load(stored);
+    }
+
+    /// Write the tool call totals to the account's key-value store when they
+    /// changed since the last write.
+    pub fn flush_tool_calls(&self) {
+        if !self.call_counts.is_dirty() {
+            return;
+        }
+        let totals = self.call_counts.snapshot().to_string();
+        match self.storage.save_kv("tool_call_counts", &totals) {
+            Ok(()) => self.call_counts.clear_dirty(),
+            Err(e) => tracing::warn!("[Scheduler] save tool_call_counts failed: {}", e),
+        }
     }
 
     pub fn set_tick_interval(&self, ms: u64) {

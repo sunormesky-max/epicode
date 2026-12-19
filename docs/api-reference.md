@@ -130,7 +130,7 @@ The sections below list the 30 operations by the tool that owns them.
 
 | Operation | Description |
 |------|-------------|
-| `stats` (`space_stats`) | Memory count, vertex count and clusters of the space. |
+| `stats` (`space_stats`) | Memory count, vertex count and clusters of the space, plus `tool_calls`: how often each tool has been called on this account (names and counts only). |
 | `concepts` (`concepts`) | Concept prototypes discovered by the knowledge graph. |
 | `relations` (`knowledge_relations`) | Relations of one memory. |
 | `kg_quality` (`kg_quality`) | Relation density, orphan rate, average strength and cluster connectivity. |

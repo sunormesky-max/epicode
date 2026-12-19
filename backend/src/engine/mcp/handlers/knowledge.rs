@@ -11,6 +11,7 @@ impl McpHandler {
             .try_cluster_count()
             .unwrap_or_else(|| self.engine.scheduler.find_clusters_cached().len());
         // M5修复：cluster_distribution 用 stats.clusters（已缓存），不再做全量遍历
+        let (tool_calls, tool_calls_total) = self.engine.scheduler.tool_call_counts();
         let data = serde_json::json!({
             "memories": stats.tetra_count,
             "vertices": stats.vertex_count,
@@ -26,6 +27,9 @@ impl McpHandler {
                     (ports_assigned as f64 / stats.clusters as f64 * 100.0).round() / 100.0
                 } else { 0.0 },
             },
+            // 每个工具在这个账号上被调用过多少次：只有工具名和次数
+            "tool_calls": tool_calls,
+            "tool_calls_total": tool_calls_total,
         });
         self.smrp_ok("space_stats", data)
     }

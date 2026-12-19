@@ -197,6 +197,7 @@ impl McpHandler {
         let Some(row) = row else {
             return self.error(id, -32601, &format!("unknown tool: {}", name));
         };
+        self.engine.scheduler.record_tool_call(row.name);
         let result = row.call(self, &args);
 
         let is_error = result["protocol"]["ok"].as_bool() == Some(false);

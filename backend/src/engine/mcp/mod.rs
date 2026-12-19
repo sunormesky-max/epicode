@@ -99,6 +99,8 @@ pub struct McpHandler {
     catalog_profile: CatalogProfile,
 }
 
+pub mod call_counts;
+
 mod catalog;
 mod dispatch;
 mod handlers;

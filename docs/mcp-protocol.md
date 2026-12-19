@@ -124,7 +124,7 @@ The `data` object contains the tool-specific payload. Its shape varies by tool:
 - **`memory_search`** — Tier buckets, a flat results list, similarity/metrics, and score notes.
 - **`memory_create`** — Creation status, intake/classification, deduplication, and placement details.
 - **`memory_recall`** — Tier buckets, source sections, relevance counts, and touched clusters.
-- **`space_stats`** — Memory count, vertex count, cluster count and distribution.
+- **`space_stats`** — Memory count, vertex count, cluster count and distribution, and `tool_calls` / `tool_calls_total`: how often each tool has been called on this account (tool names and counts only).
 
 ### Status Layer
 
