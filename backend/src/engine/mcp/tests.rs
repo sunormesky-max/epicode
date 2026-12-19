@@ -1408,3 +1408,49 @@ async fn spike_s1_slim_envelope_beats_baseline_size() {
         srb as f64 * 100.0 / frb as f64
     );
 }
+
+#[test]
+fn space_stats_reports_how_often_each_tool_was_called() {
+    let h = McpHandler::new(Arc::new(isolated_engine()));
+    let first = call_tool(&h, "space_stats", serde_json::json!({}));
+    assert_eq!(first["data"]["tool_calls"]["space_stats"], 1);
+    assert_eq!(first["data"]["tool_calls_total"], 1);
+
+    // a family call is counted under the operation it resolves to
+    let second = call_tool(&h, "space", serde_json::json!({"operation": "stats"}));
+    assert_eq!(second["data"]["tool_calls"]["space_stats"], 2);
+    assert_eq!(second["data"]["tool_calls_total"], 2);
+
+    // a name that is not a tool counts for nothing
+    let unknown = h.handle(McpRequest {
+        jsonrpc: "2.0".into(),
+        id: Some(serde_json::json!(1)),
+        method: "tools/call".into(),
+        params: Some(serde_json::json!({"name": "no_such_tool", "arguments": {}})),
+    });
+    assert!(unknown.error.is_some());
+    let third = call_tool(&h, "space_stats", serde_json::json!({}));
+    assert_eq!(third["data"]["tool_calls"]["space_stats"], 3);
+    assert_eq!(third["data"]["tool_calls_total"], 3);
+    assert_eq!(third["data"]["tool_calls"].as_object().unwrap().len(), 1);
+}
+
+#[test]
+fn tool_call_totals_survive_a_save_and_a_restart() {
+    let dir = std::env::temp_dir().join(format!(
+        "epicode-call-counts-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    ));
+    {
+        let h = McpHandler::new(Arc::new(Engine::with_data_dir(dir.clone())));
+        call_tool(&h, "space_stats", serde_json::json!({}));
+        call_tool(&h, "space_stats", serde_json::json!({}));
+        h.engine().save_all().unwrap();
+    }
+    let h = McpHandler::new(Arc::new(Engine::with_data_dir(dir.clone())));
+    let stats = call_tool(&h, "space_stats", serde_json::json!({}));
+    assert_eq!(stats["data"]["tool_calls"]["space_stats"], 3);
+    assert_eq!(stats["data"]["tool_calls_total"], 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}

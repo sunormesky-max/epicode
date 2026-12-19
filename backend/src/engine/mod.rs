@@ -299,6 +299,10 @@ impl Engine {
         ));
         // 节拍计数跨重启存活(巩固/隔离按固定倍数触发)
         scheduler.restore_tick_state();
+        // 工具调用计数从上次的累计值接着数
+        if let Some(stored) = storage.load_kv("tool_call_counts") {
+            scheduler.load_tool_calls(&stored);
+        }
 
         let restored_project = storage.load_kv("current_project").filter(|s| !s.is_empty());
 
@@ -387,6 +391,7 @@ impl Engine {
     }
 
     pub fn save_all(&self) -> Result<(), String> {
+        self.scheduler.flush_tool_calls();
         let kg = self.scheduler.kg_handle();
         self.storage.save_all(&self.space, &kg)
     }
@@ -432,6 +437,7 @@ impl Engine {
     }
 
     pub fn final_save(&self) {
+        self.scheduler.flush_tool_calls();
         let kg = self.scheduler.kg_handle();
         match self.storage.save_all(&self.space, &kg) {
             Ok(()) => tracing::info!("Final save complete — all data persisted."),
