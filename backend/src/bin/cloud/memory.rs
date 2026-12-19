@@ -344,9 +344,14 @@ pub async fn search(
             let mut flat: Vec<serde_json::Value> = Vec::with_capacity(picked.len());
             let picked_ids: std::collections::HashSet<u64> =
                 picked.iter().map(|(id, _, _, _)| *id).collect();
+            let clusters = epicode::engine::smrp::cluster_index(&engine_for_cb);
             for (id, sim, _mass, p) in &picked {
                 let matched_by = notes.matched_by_map.get(id).map(Vec::as_slice);
                 let tier = epicode::engine::smrp::tier_search(*sim, &p.labels);
+                let topo = clusters.get(id).map(|(cid, sz)| {
+                    let degree = engine_for_cb.scheduler.api_get_relations(*id).len();
+                    serde_json::json!({"cluster_id": cid, "cluster_size": sz, "is_hub": degree >= 10})
+                });
                 let mut item = epicode::engine::smrp::memory_item(
                     &engine_for_cb,
                     *id,
@@ -356,7 +361,7 @@ pub async fn search(
                     tier,
                     epicode::engine::smrp::search_sources(search_mode, matched_by),
                     *sim,
-                    None,
+                    topo,
                 );
                 // Phase 1 收口: REST 端附加 matched_by(与 MCP 端一致, 传输正交承诺)
                 if let Some(matched) = notes.matched_by_map.get(id) {

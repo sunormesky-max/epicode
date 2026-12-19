@@ -185,7 +185,7 @@ pub const TOOLS: &[Tool] = &[
                     "query": { "type": "string", "description": "The recall query" },
                     "depth": { "type": "integer", "description": "Association depth (default 2, max 3)" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 60, "default": 20, "description": "Max items returned, top by score/similarity (default 20; applies to slim and full)" },
-                    "verbosity": { "type": "string", "enum": ["full", "slim"], "default": "slim", "description": "'slim' (default) returns compact items[]+why+budget_spent. 'full' returns SMRP tiers with full content (no sections duplicate), capped by limit; items_total/items_truncated report what was cut." }
+                    "verbosity": { "type": "string", "enum": ["full", "slim"], "default": "full", "description": "'full' (default) returns SMRP tiers with full content (no sections duplicate), capped by limit; items_total/items_truncated report what was cut. 'slim' returns compact items[]+why+budget_spent." }
                 },
                 "required": ["query"]
             })

@@ -130,7 +130,7 @@
           },
           "verbosity": {
             "default": "full",
-            "description": "[search] Spike S1: 'slim' returns compact items[]+why+budget_spent (no tiers/sections/results duplicates); retains valid + timestamp fields when present. Also enabled by EPICODE_SLIM_ENVELOPE=1. | [recall] 'slim' (default) returns compact items[]+why+budget_spent. 'full' returns SMRP tiers with full content (no sections duplicate), capped by limit; items_total/items_truncated report what was cut.",
+            "description": "[search] Spike S1: 'slim' returns compact items[]+why+budget_spent (no tiers/sections/results duplicates); retains valid + timestamp fields when present. Also enabled by EPICODE_SLIM_ENVELOPE=1. | [recall] 'full' (default) returns SMRP tiers with full content (no sections duplicate), capped by limit; items_total/items_truncated report what was cut. 'slim' returns compact items[]+why+budget_spent.",
             "enum": [
               "full",
               "slim"

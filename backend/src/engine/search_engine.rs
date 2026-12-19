@@ -7,6 +7,7 @@ use crate::domain::space::Space;
 use crate::domain::tetra::{MemoryPayload, TetraId, Tetrahedron};
 use crate::engine::vector::VectorLayer;
 
+
 fn strip_session_prefix(text: &str) -> &str {
     let trimmed = text.trim_start();
     if !trimmed.starts_with('[') {
@@ -880,13 +881,67 @@ fn search_space4(
         // bitemporal/superseded filters the other channels honor, and the
         // caller's labels/importance/project/time filters like they do.
         if let Some(t) = ctx.space.get_tetrahedron(id) {
-            let expired = t.data.valid_to.is_some_and(|v| v <= now_filter);
-            let superseded = t.data.labels.iter().any(|l| l == "superseded");
-            if expired || superseded || !passes_filters(&t, filters) {
-                continue;
+            let historical = filters
+                .and_then(|f| f.as_of)
+                .is_some_and(|t| t > 0);
+            // With `as_of`, validity is the point in time, not the current
+            // superseded label or whether `valid_to` has been reached by now.
+            // `passes_filters` already keeps a memory only when it existed by
+            // `as_of` and its `valid_to` is empty or later than `as_of`.
+            if historical {
+                if !passes_filters(&t, filters) {
+                    continue;
+                }
+            } else {
+                let expired = t.data.valid_to.is_some_and(|v| v <= now_filter);
+                let superseded = t.data.labels.iter().any(|l| l == "superseded");
+                if expired || superseded || !passes_filters(&t, filters) {
+                    continue;
+                }
             }
             out.push((id, score, t.mass, t.data, vec!["space4"]));
         }
+    }
+    // Times before `space_t0_secs` are clamped to the origin on the 4D axis.
+    // A memory that was still valid at `as_of` but ended at or before that
+    // origin collapses to an empty window and never enters the slice, even
+    // though unix time says it was valid then. Restore those from the 3D
+    // record, which keeps the original timestamps.
+    let historical = filters
+        .and_then(|f| f.as_of)
+        .is_some_and(|t| t > 0);
+    if historical && as_of < mirror.space().t0_secs {
+        let t0 = mirror.space().t0_secs;
+        let present: HashSet<TetraId> = out.iter().map(|r| r.0).collect();
+        let restore_score = out.iter().map(|r| r.1).fold(0.0_f64, f64::max).max(1.0);
+        for t in ctx.space.all_tetrahedrons() {
+            if present.contains(&t.id) {
+                continue;
+            }
+            let collapsed = t.data.valid_to.is_some_and(|vt| vt <= t0);
+            if !collapsed {
+                continue;
+            }
+            if t.data.labels.iter().any(|l| l == "quarantine") {
+                continue;
+            }
+            if !crate::engine::assembler::valid_at_as_of(&t.data, as_of) {
+                continue;
+            }
+            if !passes_filters(&t, filters) {
+                continue;
+            }
+            let overlap = t
+                .data
+                .labels
+                .iter()
+                .any(|l| q_labels.iter().any(|q| q == l));
+            if !overlap {
+                continue;
+            }
+            out.push((t.id, restore_score, t.mass, t.data, vec!["space4"]));
+        }
+        out.sort_by(|a, b| by_score_then_id((a.0, a.1), (b.0, b.1)));
     }
     Ok(out)
 }
@@ -1064,6 +1119,7 @@ fn search_exact(
                 doc_count,
                 df_map_ref,
                 &doc_tokens,
+                filters.and_then(|f| f.as_of).is_some_and(|t| t > 0),
             )
         })
         .collect();
@@ -1914,6 +1970,7 @@ fn score_tetra_exact(
     doc_count: usize,
     df_map: &HashMap<String, usize>,
     doc_tokens: &[String],
+    historical: bool,
 ) -> (TetraId, f64, f64, MemoryPayload, MatchedBy) {
     let dl = doc_tokens.len() as f64;
     let bm25 = bm25_score(query_tokens, doc_tokens, dl, avg_dl, doc_count, df_map);
@@ -1947,7 +2004,13 @@ fn score_tetra_exact(
     } else {
         0.0
     };
-    let validity_penalty = if t.data.valid_to.is_some() { 0.3 } else { 0.0 };
+    // A memory that only later gained valid_to was still current at as_of.
+    // The 0.3 penalty can clamp a weak exact score to 0, and score > 0 then drops it.
+    let validity_penalty = if !historical && t.data.valid_to.is_some() {
+        0.3
+    } else {
+        0.0
+    };
     score -= noise_penalty + validity_penalty;
     score = score.clamp(0.0, 1.0);
 

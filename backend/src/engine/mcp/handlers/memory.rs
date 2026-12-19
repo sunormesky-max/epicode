@@ -84,9 +84,14 @@ impl McpHandler {
                 let mut primary: Vec<serde_json::Value> = Vec::new();
                 let mut contextual: Vec<serde_json::Value> = Vec::new();
                 let mut experiential: Vec<serde_json::Value> = Vec::new();
+                let clusters = crate::engine::smrp::cluster_index(&self.engine);
                 for (id, sim, _mass, payload) in &picked {
                     let matched_by = notes.matched_by_map.get(id).map(Vec::as_slice);
                     let tier = crate::engine::smrp::tier_search(*sim, &payload.labels);
+                    let topo = clusters.get(id).map(|(cid, sz)| {
+                        let degree = self.engine.scheduler.api_get_relations(*id).len();
+                        serde_json::json!({"cluster_id": cid, "cluster_size": sz, "is_hub": degree >= 10})
+                    });
                     let mut item = self.memory_item(
                         *id,
                         &payload.content,
@@ -95,7 +100,7 @@ impl McpHandler {
                         tier,
                         crate::engine::smrp::search_sources(search_mode, matched_by),
                         *sim,
-                        None,
+                        topo,
                     );
                     // Phase 1: exact 模式附加 matched_by 命中来源
                     if let Some(matched) = notes.matched_by_map.get(id) {
@@ -173,16 +178,15 @@ impl McpHandler {
             Ok(result) => {
                 let mut data =
                     crate::engine::smrp::recall_data(&self.engine, &result, query, depth);
-                // MCP default is slim (full recall can reach 160-270KB on real
-                // spaces); `verbosity:"full"` keeps the tier structure, capped.
+                // Default matches memory_search and REST recall: SMRP tiers,
+                // with each item keeping its tier. `verbosity:"slim"` or
+                // EPICODE_SLIM_ENVELOPE still returns the compact envelope.
+                // Full recall is capped by limit (default 20).
                 let cap = args["limit"]
                     .as_u64()
                     .map(|n| n.clamp(1, 60) as usize)
                     .unwrap_or(crate::engine::smrp::SLIM_RECALL_MAX_ITEMS);
-                let full = args["verbosity"]
-                    .as_str()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("full"))
-                    && !crate::engine::spike_flags::slim_envelope_env();
+                let full = !crate::engine::spike_flags::slim_envelope_requested(args);
                 if full {
                     crate::engine::smrp::cap_full_recall(&mut data, cap);
                 } else {

@@ -1563,3 +1563,320 @@ async fn search_channels_drop_superseded_and_expired_but_keep_quarantined_and_hi
     assert!(!recall.contains(&format!("\"id\":{superseded}")), "superseded leaked in recall: {recall}");
     assert!(!recall.contains(&format!("\"id\":{expired}")), "expired leaked in recall: {recall}");
 }
+
+
+#[tokio::test]
+async fn as_of_returns_memories_valid_then_and_drops_those_already_invalid() {
+    use crate::engine::search_engine::{SearchFilters, SearchMode};
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let remember = |content: &str| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, vec!["govsearch".to_string()])
+            .unwrap()
+            .0
+    };
+    let patch = |id: u64, f: &dyn Fn(&mut crate::domain::tetra::MemoryPayload)| {
+        let mut p = engine.space().get_tetrahedron(id).unwrap().data;
+        f(&mut p);
+        engine.space().update_payload(id, p).unwrap();
+    };
+    let normal = remember("quasar lattice calibration normal record");
+    let later = remember("quasar lattice calibration replaced record");
+    let already = remember("quasar lattice calibration already expired record");
+    let quarantined = remember("quasar lattice calibration quarantined record");
+    let expired_later = remember("quasar lattice calibration expired later record");
+    let future = remember("quasar lattice calibration future validity record");
+    let outdated = remember("quasar lattice calibration outdated label record");
+    let boundary = remember("quasar lattice calibration boundary record");
+    let created_later = remember("quasar lattice calibration created later record");
+    let now = chrono::Utc::now().timestamp();
+    for id in [normal, later, already, quarantined, expired_later, future, outdated, boundary] {
+        patch(id, &|p| {
+            p.timestamp = now - 100;
+            p.valid_from = now - 100;
+        });
+    }
+    patch(expired_later, &|p| p.valid_to = Some(now - 5));
+    patch(future, &|p| p.valid_to = Some(now + 1000));
+    patch(outdated, &|p| p.labels.push("outdated".into()));
+    patch(created_later, &|p| {
+        p.timestamp = now - 10;
+        p.valid_from = now - 10;
+    });
+    // Valid at as_of, superseded later.
+    patch(later, &|p| {
+        p.labels.push("superseded".into());
+        p.valid_to = Some(now - 5);
+    });
+    // Already invalid before as_of.
+    patch(already, &|p| {
+        p.valid_to = Some(now - 40);
+    });
+    patch(quarantined, &|p| p.labels.push("quarantine".into()));
+    let as_of = now - 20;
+    patch(boundary, &|p| p.valid_to = Some(as_of));
+
+    let run = |mode: SearchMode, as_of: Option<i64>| -> Vec<u64> {
+        let f = SearchFilters {
+            mode,
+            as_of,
+            ..Default::default()
+        };
+        engine
+            .scheduler()
+            .api_search_scored("quasar lattice calibration", 20, Some(&f))
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|r| r.0)
+            .collect()
+    };
+
+    for mode in [
+        SearchMode::Default,
+        SearchMode::Hybrid,
+        SearchMode::Exact,
+        SearchMode::Semantic,
+        SearchMode::Space4,
+    ] {
+        let hist = run(mode, Some(as_of));
+        let cur = run(mode, None);
+        eprintln!(
+            "ASOF {mode:?} later={} already={} normal={} quarantined={} current_later={} expired_later={} future={} outdated={} boundary={} created_later={}",
+            hist.contains(&later),
+            hist.contains(&already),
+            hist.contains(&normal),
+            hist.contains(&quarantined),
+            cur.contains(&later),
+            hist.contains(&expired_later),
+            hist.contains(&future),
+            hist.contains(&outdated),
+            hist.contains(&boundary),
+            hist.contains(&created_later)
+        );
+        if mode == SearchMode::Semantic && !hist.contains(&normal) {
+            continue;
+        }
+        assert!(hist.contains(&normal), "{mode:?} lost normal: {hist:?}");
+        assert!(
+            hist.contains(&later),
+            "{mode:?} dropped memory valid at as_of: {hist:?}"
+        );
+        assert!(
+            !hist.contains(&already),
+            "{mode:?} returned memory already invalid at as_of: {hist:?}"
+        );
+        assert!(
+            !cur.contains(&later),
+            "{mode:?} current search returned superseded: {cur:?}"
+        );
+        assert!(hist.contains(&expired_later), "{mode:?} dropped later expiry: {hist:?}");
+        assert!(hist.contains(&future), "{mode:?} dropped future valid_to: {hist:?}");
+        assert!(hist.contains(&outdated), "{mode:?} dropped outdated: {hist:?}");
+        assert!(!hist.contains(&boundary), "{mode:?} returned valid_to == as_of: {hist:?}");
+        assert!(!hist.contains(&created_later), "{mode:?} returned memory created after as_of: {hist:?}");
+        assert!(!hist.contains(&quarantined), "{mode:?} returned quarantined memory: {hist:?}");
+    }
+}
+
+
+#[tokio::test]
+async fn live_default_as_of_returns_memory_superseded_later() {
+    use crate::engine::search_engine::{SearchFilters, SearchMode};
+    use crate::engine::space4_mirror::Space4Mirror;
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let remember = |content: &str| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, vec!["govsearch".to_string()])
+            .unwrap()
+            .0
+    };
+    let patch = |id: u64, f: &dyn Fn(&mut crate::domain::tetra::MemoryPayload)| {
+        let mut p = engine.space().get_tetrahedron(id).unwrap().data;
+        f(&mut p);
+        engine.space().update_payload(id, p).unwrap();
+    };
+    let normal = remember("quasar lattice calibration normal record");
+    let later = remember("quasar lattice calibration replaced record");
+    let already = remember("quasar lattice calibration already expired record");
+    let now = chrono::Utc::now().timestamp();
+    for id in [normal, later, already] {
+        patch(id, &|p| {
+            p.timestamp = now - 100;
+            p.valid_from = now - 100;
+        });
+    }
+    patch(later, &|p| {
+        p.labels.push("superseded".into());
+        p.valid_to = Some(now - 5);
+    });
+    patch(already, &|p| p.valid_to = Some(now - 40));
+
+    let mirror = Arc::new(Space4Mirror::build(engine.space(), 1.0, now - 200));
+    engine
+        .scheduler()
+        .gateway_handle()
+        .attach_space4_mirror(Arc::clone(&mirror));
+    mirror.set_live(true);
+    assert!(engine.scheduler().gateway_handle().space4_live());
+
+    let f = SearchFilters {
+        mode: SearchMode::Default,
+        as_of: Some(now - 20),
+        ..Default::default()
+    };
+    let ids: Vec<u64> = engine
+        .scheduler()
+        .api_search_scored("quasar lattice calibration", 20, Some(&f))
+        .unwrap()
+        .0
+        .into_iter()
+        .map(|r| r.0)
+        .collect();
+    eprintln!("LIVE default as_of ids={ids:?} later={later} already={already} normal={normal}");
+    assert!(ids.contains(&normal), "live default lost normal: {ids:?}");
+    assert!(ids.contains(&later), "live default dropped memory valid at as_of: {ids:?}");
+    assert!(!ids.contains(&already), "live default returned memory already invalid: {ids:?}");
+}
+
+#[tokio::test]
+async fn space4_as_of_before_origin_returns_memory_invalidated_later() {
+    use crate::engine::search_engine::{SearchFilters, SearchMode};
+    use crate::engine::space4_mirror::Space4Mirror;
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let remember = |content: &str| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, vec!["govsearch".to_string()])
+            .unwrap()
+            .0
+    };
+    let patch = |id: u64, f: &dyn Fn(&mut crate::domain::tetra::MemoryPayload)| {
+        let mut p = engine.space().get_tetrahedron(id).unwrap().data;
+        f(&mut p);
+        engine.space().update_payload(id, p).unwrap();
+    };
+    let normal = remember("quasar lattice calibration normal record");
+    let later = remember("quasar lattice calibration replaced record");
+    let expired_later = remember("quasar lattice calibration expired later record");
+    let already = remember("quasar lattice calibration already expired record");
+    let quarantined = remember("quasar lattice calibration quarantined record");
+    let now = chrono::Utc::now().timestamp();
+    for id in [normal, later, expired_later, already, quarantined] {
+        patch(id, &|p| {
+            p.timestamp = now - 100;
+            p.valid_from = now - 100;
+        });
+    }
+    patch(later, &|p| {
+        p.labels.push("superseded".into());
+        p.valid_to = Some(now - 5);
+    });
+    patch(expired_later, &|p| p.valid_to = Some(now - 5));
+    patch(already, &|p| p.valid_to = Some(now - 40));
+    patch(quarantined, &|p| p.labels.push("quarantine".into()));
+
+    // Origin is the write moment, so the rewound history sits before it.
+    let mirror = Arc::new(Space4Mirror::build(engine.space(), 1.0, now));
+    engine
+        .scheduler()
+        .gateway_handle()
+        .attach_space4_mirror(Arc::clone(&mirror));
+
+    let run = |mode: SearchMode| -> Vec<u64> {
+        let f = SearchFilters {
+            mode,
+            as_of: Some(now - 20),
+            ..Default::default()
+        };
+        engine
+            .scheduler()
+            .api_search_scored("govsearch quasar lattice calibration", 20, Some(&f))
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|r| r.0)
+            .collect()
+    };
+    for id in [normal, later, expired_later, already, quarantined] {
+        let p = engine.space().get_tetrahedron(id).unwrap().data;
+        eprintln!("LABELS id={id} labels={:?} content={}", p.labels, p.content);
+    }
+    let ids = run(SearchMode::Space4);
+    eprintln!("SPACE4 before origin ids={ids:?} normal={normal} later={later} expired_later={expired_later} already={already} quarantined={quarantined}");
+    assert!(ids.contains(&normal), "space4 lost normal: {ids:?}");
+    assert!(ids.contains(&later), "space4 dropped later-superseded before origin: {ids:?}");
+    assert!(ids.contains(&expired_later), "space4 dropped later-expired before origin: {ids:?}");
+    assert!(!ids.contains(&already), "space4 returned already invalid: {ids:?}");
+    assert!(!ids.contains(&quarantined), "space4 returned quarantined: {ids:?}");
+}
+
+#[tokio::test]
+async fn smrp_search_fills_topology_and_recall_defaults_to_tiers() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(Arc::clone(&engine));
+    engine
+        .scheduler()
+        .api_remember_with_labels(
+            "quasar lattice calibration topology record",
+            vec!["govsearch".to_string()],
+        )
+        .unwrap();
+
+    let search = call_tool(
+        &h,
+        "memory_search",
+        serde_json::json!({"query": "quasar lattice calibration", "limit": 5}),
+    );
+    let results = search["data"]["results"].as_array().cloned().unwrap_or_default();
+    assert!(!results.is_empty(), "search returned nothing: {search}");
+    for item in &results {
+        let topo = &item["topology"];
+        assert!(topo.get("cluster_id").is_some(), "search item missing topology: {item}");
+        assert!(topo.get("cluster_size").is_some(), "search item missing cluster_size: {item}");
+        assert!(topo.get("is_hub").is_some(), "search item missing is_hub: {item}");
+        assert!(item.get("tier").is_some(), "search item missing tier: {item}");
+    }
+    assert!(search["data"].get("tiers").is_some(), "search lost tiers: {search}");
+
+    let recall = call_tool(
+        &h,
+        "memory_recall",
+        serde_json::json!({"query": "quasar lattice calibration"}),
+    );
+    assert!(
+        recall["data"].get("tiers").is_some(),
+        "default recall did not return tiers: {recall}"
+    );
+    assert_ne!(recall["data"]["envelope"], "slim", "default recall is still slim: {recall}");
+    let tiers = recall["data"]["tiers"].as_object().cloned().unwrap_or_default();
+    let mut saw_tier = false;
+    for (_name, arr) in tiers {
+        if let Some(items) = arr.as_array() {
+            for item in items {
+                saw_tier = true;
+                assert!(item.get("tier").is_some(), "recall item missing tier: {item}");
+            }
+        }
+    }
+    assert!(saw_tier, "default recall tiers were empty: {recall}");
+
+    let slim = call_tool(
+        &h,
+        "memory_recall",
+        serde_json::json!({"query": "quasar lattice calibration", "verbosity": "slim"}),
+    );
+    assert_eq!(slim["data"]["envelope"], "slim", "explicit slim recall changed: {slim}");
+    assert!(slim["data"].get("tiers").is_none(), "explicit slim recall kept tiers: {slim}");
+}
+

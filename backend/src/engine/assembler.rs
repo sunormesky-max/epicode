@@ -379,6 +379,24 @@ pub fn is_list_noise(p: &MemoryPayload, now: i64) -> bool {
             .any(|l| l == "superseded" || l == "quarantine")
 }
 
+/// Whether a memory was valid at `as_of`: it already existed, and it had not
+/// yet been superseded or expired. A `valid_to` after `as_of` still counts as
+/// valid at that moment, even if it has since been reached.
+pub fn valid_at_as_of(p: &MemoryPayload, as_of: i64) -> bool {
+    let from_anchor = if p.valid_from > 0 {
+        p.valid_from
+    } else {
+        p.timestamp
+    };
+    if from_anchor > as_of {
+        return false;
+    }
+    match p.valid_to {
+        Some(vt) if vt <= as_of => false,
+        _ => true,
+    }
+}
+
 /// A memory that a current (not `as_of`) search must not return: labeled
 /// superseded, or expired (`valid_to` reached). Quarantine is deliberately not
 /// part of this check.

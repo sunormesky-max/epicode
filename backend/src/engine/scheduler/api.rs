@@ -558,7 +558,16 @@ impl SchedulerCenter {
                 .search_filtered_with_mode(query, limit * 3, filters)?;
             let (mut results, mut matched_by_map) = split_scored(scored);
             // 与其他通道一致的治理硬过滤: 失效/隔离记忆默认不可见
-            results.retain(|(_, _, _, payload)| governance_visible(payload));
+            // 带 as_of 时按那一刻是否有效判断，后来才失效的记忆要留下。隔离仍排除。
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
+                });
+            } else {
+                results.retain(|(_, _, _, payload)| governance_visible(payload));
+            }
             if let Some(f) = filters {
                 results.retain(|(_, _, _, payload)| {
                     crate::engine::search_engine::passes_filters_pub(payload, f)
@@ -618,9 +627,18 @@ impl SchedulerCenter {
             // exact 模式只做 exclude 负过滤(不 rerank, 不 boost)
             crate::engine::retrieval::RetrievalEngine::apply_exclude_only(&mut results, &intent);
             // valid_to 过滤(与其他模式一致的骨架硬化)
-            results.retain(|(_, _, _, payload)| {
-                payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
-            });
+            // 带 as_of 时不按“valid_to 有值”一律去掉，改按那一刻是否有效。
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
+                });
+            } else {
+                results.retain(|(_, _, _, payload)| {
+                    payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
+                });
+            }
             // P1 搜索硬化: KG 扩展结果也必须通过 filters (D1-D3 修复)
             if let Some(f) = filters {
                 results.retain(|(_, _, _, payload)| {
@@ -654,9 +672,17 @@ impl SchedulerCenter {
                 }
                 results.push((id, sim, mass, payload));
             }
-            results.retain(|(_, _, _, payload)| {
-                payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
-            });
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
+                });
+            } else {
+                results.retain(|(_, _, _, payload)| {
+                    payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
+                });
+            }
             if !historical {
                 results.retain(|(_, _, _, payload)| {
                     !crate::engine::assembler::is_superseded_or_expired(payload, now)
@@ -751,7 +777,13 @@ impl SchedulerCenter {
                 return false;
             }
             // 骨架硬化：完全过滤已失效记忆（valid_to 有值 = superseded/矛盾/去重）
-            if payload.valid_to.is_some() {
+            // 带 as_of 时，后来才失效的记忆在那一刻仍然有效，不能因为现在有 valid_to 就去掉。
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                if !crate::engine::assembler::valid_at_as_of(payload, as_of) {
+                    return false;
+                }
+            } else if payload.valid_to.is_some() {
                 return false;
             }
             if payload.importance < 0.1 && payload.content.len() < 15 {
@@ -809,6 +841,14 @@ impl SchedulerCenter {
             if !historical {
                 results.retain(|(_, _, _, payload)| {
                     !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                });
+            } else if let Some(as_of) = filters.and_then(|f| f.as_of) {
+                // KG expansion can add memories the earlier retain never saw.
+                // Keep the point-in-time rule, including memories that did not
+                // exist yet at as_of.
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
                 });
             }
         results.truncate(limit);
@@ -1349,7 +1389,20 @@ pub(in crate::engine::scheduler) fn backfill_default(
         if results.len() >= limit {
             break;
         }
-        if !seen.insert(id) || !governance_visible(&payload) {
+        if !seen.insert(id) {
+            continue;
+        }
+        let historical = filters
+            .and_then(|f| f.as_of)
+            .is_some_and(|t| t > 0);
+        if historical {
+            let as_of = filters.and_then(|f| f.as_of).unwrap_or(0);
+            if payload.labels.iter().any(|l| l == "quarantine")
+                || !crate::engine::assembler::valid_at_as_of(&payload, as_of)
+            {
+                continue;
+            }
+        } else if !governance_visible(&payload) {
             continue;
         }
         if let Some(f) = filters {
