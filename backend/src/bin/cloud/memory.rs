@@ -1031,11 +1031,32 @@ pub async fn timeline(
         .get("offset")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
+    let include_noise = params
+        .get("include_noise")
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false);
     let result: Result<Result<(usize, Vec<serde_json::Value>), String>, tokio::task::JoinError> = tokio::task::spawn_blocking(move || {
-        let total_count = engine.scheduler.api_stats().tetra_count;
         // 底层是 HashMap,必须先全局按时间倒序排序再分页;
         // 原实现"先取前 offset+limit 条(任意顺序) → skip → 再排序"导致翻页重复/漏项。
-        let page = paginate_timeline(engine.scheduler.api_list_nodes(), offset, limit);
+        // 默认隐藏已取代、已隔离、已过期的记忆(与 memory_list 同一口径);
+        // include_noise=true 恢复旧行为。过滤在分页之前,total 按过滤后计数。
+        // `api_list_nodes` stops at 5000 in storage order, before any sort.
+        // Filtering after that cut would drop visible memories once the store
+        // is larger than 5000, so the default view reads the whole store and
+        // filters first. include_noise keeps the old capped listing.
+        let (all, total_count) = if include_noise {
+            (
+                engine.scheduler.api_list_nodes(),
+                engine.scheduler.api_stats().tetra_count,
+            )
+        } else {
+            let now = chrono::Utc::now().timestamp();
+            let mut all = engine.scheduler.api_list_nodes_limit(usize::MAX);
+            all.retain(|(_, p)| !epicode::engine::assembler::is_list_noise(p, now));
+            let total = all.len();
+            (all, total)
+        };
+        let page = paginate_timeline(all, offset, limit);
         let nodes: Vec<serde_json::Value> = page.into_iter().map(|(id, p)| {
             serde_json::json!({"id": id, "content": p.content, "labels": p.labels, "timestamp": p.timestamp})
         }).collect();

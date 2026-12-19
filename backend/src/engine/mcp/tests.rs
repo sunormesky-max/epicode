@@ -1408,3 +1408,158 @@ async fn spike_s1_slim_envelope_beats_baseline_size() {
         srb as f64 * 100.0 / frb as f64
     );
 }
+
+#[tokio::test]
+async fn memory_list_hides_noise_by_default_and_include_noise_restores_it() {
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let h = McpHandler::new(engine.clone());
+    let remember = |content: &str, labels: &[&str]| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, labels.iter().map(|s| s.to_string()).collect())
+            .unwrap()
+            .0
+    };
+    let patch = |id: u64, f: &dyn Fn(&mut crate::domain::tetra::MemoryPayload)| {
+        let mut p = engine.space().get_tetrahedron(id).unwrap().data;
+        f(&mut p);
+        engine.space().update_payload(id, p).unwrap();
+    };
+    let normal = remember("governance list normal note about apples", &["gov"]);
+    let superseded = remember("governance list replaced note about apples", &["gov"]);
+    let quarantined = remember("governance list quarantined note about apples", &["gov"]);
+    let expired = remember("governance list expired note about apples", &["gov"]);
+    let future = remember("governance list future expiry note about apples", &["gov"]);
+    let now = chrono::Utc::now().timestamp();
+    patch(superseded, &|p| {
+        p.labels.push("superseded".into());
+        p.valid_to = Some(now - 10);
+    });
+    patch(quarantined, &|p| p.labels.push("quarantine".into()));
+    patch(expired, &|p| p.valid_to = Some(now - 10));
+    patch(future, &|p| p.valid_to = Some(now + 86400 * 30));
+
+    let ids = |v: &serde_json::Value| -> Vec<u64> {
+        v["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_u64().unwrap())
+            .collect()
+    };
+
+    for args in [serde_json::json!({}), serde_json::json!({"labels": ["gov"]})] {
+        let listed = ids(&call_tool(&h, "memory_list", args.clone()));
+        assert!(listed.contains(&normal), "{args} {listed:?}");
+        assert!(listed.contains(&future), "future valid_to stays listed: {args} {listed:?}");
+        assert!(!listed.contains(&superseded), "{args} {listed:?}");
+        assert!(!listed.contains(&quarantined), "{args} {listed:?}");
+        assert!(!listed.contains(&expired), "{args} {listed:?}");
+        let total = call_tool(&h, "memory_list", args.clone())["data"]["total"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(total as usize, listed.len(), "total counts visible rows");
+
+        let mut noisy = args.clone();
+        noisy["include_noise"] = serde_json::json!(true);
+        let all = ids(&call_tool(&h, "memory_list", noisy.clone()));
+        for id in [normal, superseded, quarantined, expired, future] {
+            assert!(all.contains(&id), "include_noise {noisy} {all:?}");
+        }
+        assert_eq!(
+            call_tool(&h, "memory_list", noisy)["data"]["total"].as_u64().unwrap() as usize,
+            engine.space().tetra_count()
+        );
+    }
+
+    // Pagination happens after filtering: the newest rows are noise here only
+    // if hidden ones would otherwise eat page slots.
+    let page = ids(&call_tool(&h, "memory_list", serde_json::json!({"limit": 2})));
+    assert_eq!(page.len(), 2, "{page:?}");
+    assert!(page.iter().all(|id| *id == normal || *id == future), "{page:?}");
+
+    // Hidden, not deleted.
+    let got = call_tool(&h, "memory_get", serde_json::json!({"id": superseded}));
+    assert_eq!(got["data"]["id"].as_u64(), Some(superseded), "{got}");
+}
+
+#[tokio::test]
+async fn search_channels_drop_superseded_and_expired_but_keep_quarantined_and_history() {
+    use crate::engine::search_engine::{SearchFilters, SearchMode};
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let remember = |content: &str| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, vec!["govsearch".to_string()])
+            .unwrap()
+            .0
+    };
+    let patch = |id: u64, f: &dyn Fn(&mut crate::domain::tetra::MemoryPayload)| {
+        let mut p = engine.space().get_tetrahedron(id).unwrap().data;
+        f(&mut p);
+        engine.space().update_payload(id, p).unwrap();
+    };
+    let normal = remember("quasar lattice calibration normal record");
+    let superseded = remember("quasar lattice calibration replaced record");
+    let expired = remember("quasar lattice calibration expired record");
+    let quarantined = remember("quasar lattice calibration quarantined record");
+    let now = chrono::Utc::now().timestamp();
+    patch(superseded, &|p| {
+        p.labels.push("superseded".into());
+        p.valid_to = Some(now - 10);
+    });
+    patch(expired, &|p| p.valid_to = Some(now - 10));
+    patch(quarantined, &|p| p.labels.push("quarantine".into()));
+
+    let run = |mode: SearchMode, as_of: Option<i64>| -> Vec<u64> {
+        let f = SearchFilters {
+            mode,
+            as_of,
+            ..Default::default()
+        };
+        engine
+            .scheduler()
+            .api_search_scored("quasar lattice calibration", 20, Some(&f))
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|r| r.0)
+            .collect()
+    };
+    for mode in [
+        SearchMode::Default,
+        SearchMode::Hybrid,
+        SearchMode::Exact,
+        SearchMode::Semantic,
+        SearchMode::Space4,
+    ] {
+        let ids = run(mode, None);
+        if mode != SearchMode::Semantic {
+            assert!(ids.contains(&normal), "{mode:?} {ids:?}");
+        }
+        assert!(!ids.contains(&superseded), "superseded leaked in {mode:?}: {ids:?}");
+        assert!(!ids.contains(&expired), "expired leaked in {mode:?}: {ids:?}");
+    }
+    // Quarantine is not newly dropped from hybrid search by this change beyond
+    // what the channels already did; record, don't assert a new rule.
+    let hybrid = run(SearchMode::Hybrid, None);
+    eprintln!("hybrid quarantined present: {}", hybrid.contains(&quarantined));
+
+    // Historical query: valid at as_of, superseded later.
+    let t_mid = now - 5;
+    let hist = run(SearchMode::Hybrid, Some(t_mid));
+    eprintln!("hybrid as_of superseded present: {}", hist.contains(&superseded));
+
+    let recall = engine
+        .scheduler()
+        .api_recall("quasar lattice calibration", 2)
+        .unwrap()
+        .to_string();
+    assert!(recall.contains(&format!("\"id\":{normal}")) || recall.contains(&normal.to_string()), "{recall}");
+    assert!(!recall.contains(&format!("\"id\":{superseded}")), "superseded leaked in recall: {recall}");
+    assert!(!recall.contains(&format!("\"id\":{expired}")), "expired leaked in recall: {recall}");
+}

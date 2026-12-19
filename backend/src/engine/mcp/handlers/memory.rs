@@ -271,23 +271,45 @@ impl McpHandler {
             .unwrap_or_default();
         let offset = args["offset"].as_u64().unwrap_or(0) as usize;
         let limit = args["limit"].as_u64().unwrap_or(100) as usize;
-        let total = self.engine.space.tetra_count();
+        let include_noise = match &args["include_noise"] {
+            serde_json::Value::Bool(b) => *b,
+            serde_json::Value::String(s) => s.eq_ignore_ascii_case("true"),
+            _ => false,
+        };
+        let now = chrono::Utc::now().timestamp();
+        // Superseded, quarantined and expired memories are hidden unless the
+        // caller asks for them. Filtering happens before pagination so a page
+        // still holds up to `limit` visible memories, and `total` counts the
+        // memories the caller can page through.
+        let visible = |p: &crate::domain::tetra::MemoryPayload| {
+            include_noise || !crate::engine::assembler::is_list_noise(p, now)
+        };
 
-        let items: Vec<serde_json::Value> = if label_filters.is_empty() {
-            self.engine.scheduler().api_list_recent(offset, limit).into_iter()
-                .map(|(id, p)| {
-                    let preview: String = p.content.chars().take(120).collect();
-                    serde_json::json!({"id": id, "content_preview": preview, "labels": p.labels, "timestamp": p.timestamp, "importance": (p.importance * 100.0).round() / 100.0})
-                }).collect()
+        let mut rows: Vec<(u64, crate::domain::tetra::MemoryPayload)> = if label_filters.is_empty() {
+            self.engine.scheduler().api_list_recent(0, usize::MAX)
         } else {
             let refs: Vec<&str> = label_filters.iter().map(|s| s.as_str()).collect();
-            self.engine.scheduler().api_list_by_labels(&refs, offset + limit).into_iter()
-                .skip(offset)
-                .map(|(id, p)| {
-                    let preview: String = p.content.chars().take(120).collect();
-                    serde_json::json!({"id": id, "content_preview": preview, "labels": p.labels, "timestamp": p.timestamp, "importance": (p.importance * 100.0).round() / 100.0})
-                }).collect()
+            // `list_by_labels` already sorts newest first; keep its order.
+            self.engine
+                .scheduler()
+                .api_list_by_labels(&refs, usize::MAX)
         };
+        rows.retain(|(_, p)| visible(p));
+        // With noise included, `total` stays the whole store, as before.
+        let total = if include_noise {
+            self.engine.space.tetra_count()
+        } else {
+            rows.len()
+        };
+        let items: Vec<serde_json::Value> = rows
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|(id, p)| {
+                let preview: String = p.content.chars().take(120).collect();
+                serde_json::json!({"id": id, "content_preview": preview, "labels": p.labels, "timestamp": p.timestamp, "importance": (p.importance * 100.0).round() / 100.0})
+            })
+            .collect();
         let data =
             serde_json::json!({"items": items, "total": total, "offset": offset, "limit": limit});
         self.smrp_ok("memory_list", data)

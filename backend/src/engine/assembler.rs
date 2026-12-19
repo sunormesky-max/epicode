@@ -368,6 +368,24 @@ pub fn is_retired(p: &MemoryPayload) -> bool {
             .any(|l| l == "superseded" || l == "quarantine" || l == "outdated")
 }
 
+/// Noise that the "recent" views (`memory_list`, `/v1/timeline`) hide by
+/// default: labeled superseded or quarantined, or expired (a `valid_to` that
+/// has been reached). Unlike `is_retired`, a `valid_to` still in the future
+/// does not hide the memory, because it is valid now.
+pub fn is_list_noise(p: &MemoryPayload, now: i64) -> bool {
+    p.valid_to.is_some_and(|v| v <= now)
+        || p.labels
+            .iter()
+            .any(|l| l == "superseded" || l == "quarantine")
+}
+
+/// A memory that a current (not `as_of`) search must not return: labeled
+/// superseded, or expired (`valid_to` reached). Quarantine is deliberately not
+/// part of this check.
+pub fn is_superseded_or_expired(p: &MemoryPayload, now: i64) -> bool {
+    p.valid_to.is_some_and(|v| v <= now) || p.labels.iter().any(|l| l == "superseded")
+}
+
 /// Knowledge saved through the context tools is durable by design; unlike
 /// decisions and patterns picked up along the way, it never ages out — here
 /// on the read side, and in the consolidation cycle, which does not weigh it

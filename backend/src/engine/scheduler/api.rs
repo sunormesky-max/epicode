@@ -443,6 +443,14 @@ impl SchedulerCenter {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.0.cmp(&b.0))
         });
+        // Recall has no `as_of`: superseded and expired memories stay out,
+        // including ones reached by walking relations from a seed.
+        let now = chrono::Utc::now().timestamp();
+        sorted_items.retain(|(id, _, _, _, _, _)| {
+            self.space
+                .get_tetrahedron(*id)
+                .is_none_or(|t| !crate::engine::assembler::is_superseded_or_expired(&t.data, now))
+        });
         sorted_items.truncate(60);
 
         let seed_count = sorted_items.iter().filter(|x| x.1 > 0.0).count();
@@ -534,6 +542,10 @@ impl SchedulerCenter {
         let intent = crate::engine::retrieval::RetrievalEngine::parse_intent(query);
 
         // Phase 1 检索可信度重建: exact 模式走专用通道, 短路语义展开 + rerank + KG 扩展
+        let historical = filters
+            .and_then(|f| f.as_of)
+            .is_some_and(|t| t > 0);
+        let now = chrono::Utc::now().timestamp();
         let mode = filters.map(|f| f.mode).unwrap_or_default();
         // M10 (#398): 4D 通道——显式 `space4`, 以及档位为 live 时的账号默认。
         // 4D 排序原样返回(S1 判决量的就是这个排序), 不经 Hybrid 的 rerank/boost 管线。
@@ -552,6 +564,11 @@ impl SchedulerCenter {
                     crate::engine::search_engine::passes_filters_pub(payload, f)
                 });
             }
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                });
+            }
             results.truncate(limit);
             if mode == crate::engine::search_engine::SearchMode::Space4 {
                 // 显式 space4 的空结果是纯 4D 语义(标签桥不到), 不记录。
@@ -564,7 +581,12 @@ impl SchedulerCenter {
             // 账号默认档: 治理过滤之后不足一页, 才由 Hybrid 基础检索补尾——按真实
             // 的 limit 判断, 满页的查询不跑第二次检索。
             if results.len() < limit {
-                let backfill = self.gateway.search_filtered(query, limit * 3, filters)?;
+                let mut backfill = self.gateway.search_filtered(query, limit * 3, filters)?;
+                if !historical {
+                    backfill.retain(|(_, _, _, payload)| {
+                        !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                    });
+                }
                 backfill_default(&mut results, &mut matched_by_map, backfill, limit, filters);
             }
             // 4D 与基础检索都为空: 交给下面的完整 Hybrid 管线(查询扩展 + KG
@@ -605,6 +627,11 @@ impl SchedulerCenter {
                     crate::engine::search_engine::passes_filters_pub(payload, f)
                 });
             }
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                });
+            }
             results.truncate(limit);
             let notes = SearchScoreNotes {
                 matched_by_map,
@@ -630,6 +657,11 @@ impl SchedulerCenter {
             results.retain(|(_, _, _, payload)| {
                 payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
             });
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                });
+            }
             results.truncate(limit);
             let notes = SearchScoreNotes {
                 matched_by_map,
@@ -774,6 +806,11 @@ impl SchedulerCenter {
                 crate::engine::search_engine::passes_filters_pub(payload, f)
             });
         }
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                });
+            }
         results.truncate(limit);
 
         // 骨架硬化：access_count 更新改为内存缓冲，不阻塞搜索热路径
