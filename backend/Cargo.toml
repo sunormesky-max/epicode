@@ -27,7 +27,7 @@ chrono = "0.4"
 ureq = { version = "3", features = ["json"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 ort = { version = "=2.0.0-rc.13", features = ["ndarray"] }
-tokenizers = "0.23"
+tokenizers = "1.0"
 parking_lot = "0.13"
 aes-gcm = "0.10"
 sha2 = "0.10"
