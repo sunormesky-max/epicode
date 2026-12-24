@@ -2046,10 +2046,13 @@ mod tests {
                 .map(|r| r.strength)
                 .unwrap()
         };
-        assert_eq!(
-            strength(0, 5),
-            0.9,
-            "the edge into the invisible node is not reinforced"
+        // The edge into the invisible node is not reinforced. It only takes
+        // the sibling decay (x0.99) that reinforcing the walked edge 0 → 1
+        // applies to the other edges of node 0.
+        assert!(
+            (strength(0, 5) - 0.9 * 0.99).abs() < 1e-9,
+            "the edge into the invisible node was reinforced: {}",
+            strength(0, 5)
         );
         assert!(
             strength(0, 1) > 0.9,
