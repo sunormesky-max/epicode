@@ -499,6 +499,19 @@ impl Space {
         self.inner.read().tetrahedrons.get(&id).cloned()
     }
 
+    /// Read one tetrahedron without cloning it (its embedding alone is 4 KB).
+    /// The closure runs under the read lock and must only look at the
+    /// tetrahedron it is given: a call back into the space from inside it can
+    /// wait on a writer that is waiting for this lock.
+    pub fn with_tetrahedron<R>(
+        &self,
+        id: TetraId,
+        read: impl FnOnce(&Tetrahedron) -> R,
+    ) -> Option<R> {
+        let inner = self.inner.read();
+        inner.tetrahedrons.get(&id).map(read)
+    }
+
     /// Read a candidate set only if the searchable corpus still has this revision.
     pub fn get_tetrahedrons_by_ids_at_search_revision(
         &self,
@@ -1541,6 +1554,18 @@ mod tests {
                 id
             );
         }
+    }
+
+    #[test]
+    fn with_tetrahedron_reads_one_and_reports_a_missing_one() {
+        let space = Space::new();
+        let (tetra, positions) = make_tetra(9, Point3::new(30.0, 30.0, 30.0));
+        space.add_tetrahedron_with_id(&tetra, &positions).unwrap();
+        let (id, has_labels) = space
+            .with_tetrahedron(9, |t| (t.id, t.data.labels.is_empty()))
+            .expect("the tetrahedron is there");
+        assert_eq!((id, has_labels), (9, true));
+        assert!(space.with_tetrahedron(10, |_| ()).is_none());
     }
 
     #[test]

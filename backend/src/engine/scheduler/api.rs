@@ -443,8 +443,10 @@ impl SchedulerCenter {
             self.gateway
                 .expand_from_seeds_with_clusters(&seed_results, depth, &clusters, &|id| {
                     self.space
-                        .get_tetrahedron(id)
-                        .is_some_and(|t| crate::engine::assembler::is_search_visible(&t.data))
+                        .with_tetrahedron(id, |t| {
+                            crate::engine::assembler::is_search_visible(&t.data)
+                        })
+                        .unwrap_or(false)
                 });
 
         let mut sorted_items = all_items;
@@ -813,15 +815,17 @@ impl SchedulerCenter {
             // edge to it is not reinforced; a historical search asks whether
             // the memory was valid at `as_of` instead.
             let visible = |id: TetraId| {
-                self.space.get_tetrahedron(id).is_some_and(|t| {
-                    if historical {
-                        let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
-                        !t.data.labels.iter().any(|l| l == "quarantine")
-                            && crate::engine::assembler::valid_at_as_of(&t.data, as_of)
-                    } else {
-                        crate::engine::assembler::is_search_visible(&t.data)
-                    }
-                })
+                self.space
+                    .with_tetrahedron(id, |t| {
+                        if historical {
+                            let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                            !t.data.labels.iter().any(|l| l == "quarantine")
+                                && crate::engine::assembler::valid_at_as_of(&t.data, as_of)
+                        } else {
+                            crate::engine::assembler::is_search_visible(&t.data)
+                        }
+                    })
+                    .unwrap_or(false)
             };
             let expanded = kg.multi_hop_adaptive(&seed_ids, limit, &visible);
             let existing: std::collections::HashSet<TetraId> =
