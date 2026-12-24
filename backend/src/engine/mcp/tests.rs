@@ -1450,10 +1450,16 @@ async fn memory_list_hides_noise_by_default_and_include_noise_restores_it() {
             .collect()
     };
 
-    for args in [serde_json::json!({}), serde_json::json!({"labels": ["gov"]})] {
+    for args in [
+        serde_json::json!({}),
+        serde_json::json!({"labels": ["gov"]}),
+    ] {
         let listed = ids(&call_tool(&h, "memory_list", args.clone()));
         assert!(listed.contains(&normal), "{args} {listed:?}");
-        assert!(listed.contains(&future), "future valid_to stays listed: {args} {listed:?}");
+        assert!(
+            listed.contains(&future),
+            "future valid_to stays listed: {args} {listed:?}"
+        );
         assert!(!listed.contains(&superseded), "{args} {listed:?}");
         assert!(!listed.contains(&quarantined), "{args} {listed:?}");
         assert!(!listed.contains(&expired), "{args} {listed:?}");
@@ -1469,16 +1475,25 @@ async fn memory_list_hides_noise_by_default_and_include_noise_restores_it() {
             assert!(all.contains(&id), "include_noise {noisy} {all:?}");
         }
         assert_eq!(
-            call_tool(&h, "memory_list", noisy)["data"]["total"].as_u64().unwrap() as usize,
+            call_tool(&h, "memory_list", noisy)["data"]["total"]
+                .as_u64()
+                .unwrap() as usize,
             engine.space().tetra_count()
         );
     }
 
     // Pagination happens after filtering: the newest rows are noise here only
     // if hidden ones would otherwise eat page slots.
-    let page = ids(&call_tool(&h, "memory_list", serde_json::json!({"limit": 2})));
+    let page = ids(&call_tool(
+        &h,
+        "memory_list",
+        serde_json::json!({"limit": 2}),
+    ));
     assert_eq!(page.len(), 2, "{page:?}");
-    assert!(page.iter().all(|id| *id == normal || *id == future), "{page:?}");
+    assert!(
+        page.iter().all(|id| *id == normal || *id == future),
+        "{page:?}"
+    );
 
     // Hidden, not deleted.
     let got = call_tool(&h, "memory_get", serde_json::json!({"id": superseded}));
@@ -1541,29 +1556,49 @@ async fn search_channels_drop_superseded_and_expired_but_keep_quarantined_and_hi
         if mode != SearchMode::Semantic {
             assert!(ids.contains(&normal), "{mode:?} {ids:?}");
         }
-        assert!(!ids.contains(&superseded), "superseded leaked in {mode:?}: {ids:?}");
-        assert!(!ids.contains(&expired), "expired leaked in {mode:?}: {ids:?}");
+        assert!(
+            !ids.contains(&superseded),
+            "superseded leaked in {mode:?}: {ids:?}"
+        );
+        assert!(
+            !ids.contains(&expired),
+            "expired leaked in {mode:?}: {ids:?}"
+        );
     }
     // Quarantine is not newly dropped from hybrid search by this change beyond
     // what the channels already did; record, don't assert a new rule.
     let hybrid = run(SearchMode::Hybrid, None);
-    eprintln!("hybrid quarantined present: {}", hybrid.contains(&quarantined));
+    eprintln!(
+        "hybrid quarantined present: {}",
+        hybrid.contains(&quarantined)
+    );
 
     // Historical query: valid at as_of, superseded later.
     let t_mid = now - 5;
     let hist = run(SearchMode::Hybrid, Some(t_mid));
-    eprintln!("hybrid as_of superseded present: {}", hist.contains(&superseded));
+    eprintln!(
+        "hybrid as_of superseded present: {}",
+        hist.contains(&superseded)
+    );
 
     let recall = engine
         .scheduler()
         .api_recall("quasar lattice calibration", 2)
         .unwrap()
         .to_string();
-    assert!(recall.contains(&format!("\"id\":{normal}")) || recall.contains(&normal.to_string()), "{recall}");
-    assert!(!recall.contains(&format!("\"id\":{superseded}")), "superseded leaked in recall: {recall}");
-    assert!(!recall.contains(&format!("\"id\":{expired}")), "expired leaked in recall: {recall}");
+    assert!(
+        recall.contains(&format!("\"id\":{normal}")) || recall.contains(&normal.to_string()),
+        "{recall}"
+    );
+    assert!(
+        !recall.contains(&format!("\"id\":{superseded}")),
+        "superseded leaked in recall: {recall}"
+    );
+    assert!(
+        !recall.contains(&format!("\"id\":{expired}")),
+        "expired leaked in recall: {recall}"
+    );
 }
-
 
 #[tokio::test]
 async fn as_of_returns_memories_valid_then_and_drops_those_already_invalid() {
@@ -1593,7 +1628,16 @@ async fn as_of_returns_memories_valid_then_and_drops_those_already_invalid() {
     let boundary = remember("quasar lattice calibration boundary record");
     let created_later = remember("quasar lattice calibration created later record");
     let now = chrono::Utc::now().timestamp();
-    for id in [normal, later, already, quarantined, expired_later, future, outdated, boundary] {
+    for id in [
+        normal,
+        later,
+        already,
+        quarantined,
+        expired_later,
+        future,
+        outdated,
+        boundary,
+    ] {
         patch(id, &|p| {
             p.timestamp = now - 100;
             p.valid_from = now - 100;
@@ -1673,15 +1717,32 @@ async fn as_of_returns_memories_valid_then_and_drops_those_already_invalid() {
             !cur.contains(&later),
             "{mode:?} current search returned superseded: {cur:?}"
         );
-        assert!(hist.contains(&expired_later), "{mode:?} dropped later expiry: {hist:?}");
-        assert!(hist.contains(&future), "{mode:?} dropped future valid_to: {hist:?}");
-        assert!(hist.contains(&outdated), "{mode:?} dropped outdated: {hist:?}");
-        assert!(!hist.contains(&boundary), "{mode:?} returned valid_to == as_of: {hist:?}");
-        assert!(!hist.contains(&created_later), "{mode:?} returned memory created after as_of: {hist:?}");
-        assert!(!hist.contains(&quarantined), "{mode:?} returned quarantined memory: {hist:?}");
+        assert!(
+            hist.contains(&expired_later),
+            "{mode:?} dropped later expiry: {hist:?}"
+        );
+        assert!(
+            hist.contains(&future),
+            "{mode:?} dropped future valid_to: {hist:?}"
+        );
+        assert!(
+            hist.contains(&outdated),
+            "{mode:?} dropped outdated: {hist:?}"
+        );
+        assert!(
+            !hist.contains(&boundary),
+            "{mode:?} returned valid_to == as_of: {hist:?}"
+        );
+        assert!(
+            !hist.contains(&created_later),
+            "{mode:?} returned memory created after as_of: {hist:?}"
+        );
+        assert!(
+            !hist.contains(&quarantined),
+            "{mode:?} returned quarantined memory: {hist:?}"
+        );
     }
 }
-
 
 #[tokio::test]
 async fn live_default_as_of_returns_memory_superseded_later() {
@@ -1741,8 +1802,14 @@ async fn live_default_as_of_returns_memory_superseded_later() {
         .collect();
     eprintln!("LIVE default as_of ids={ids:?} later={later} already={already} normal={normal}");
     assert!(ids.contains(&normal), "live default lost normal: {ids:?}");
-    assert!(ids.contains(&later), "live default dropped memory valid at as_of: {ids:?}");
-    assert!(!ids.contains(&already), "live default returned memory already invalid: {ids:?}");
+    assert!(
+        ids.contains(&later),
+        "live default dropped memory valid at as_of: {ids:?}"
+    );
+    assert!(
+        !ids.contains(&already),
+        "live default returned memory already invalid: {ids:?}"
+    );
 }
 
 #[tokio::test]
@@ -1813,10 +1880,22 @@ async fn space4_as_of_before_origin_returns_memory_invalidated_later() {
     let ids = run(SearchMode::Space4);
     eprintln!("SPACE4 before origin ids={ids:?} normal={normal} later={later} expired_later={expired_later} already={already} quarantined={quarantined}");
     assert!(ids.contains(&normal), "space4 lost normal: {ids:?}");
-    assert!(ids.contains(&later), "space4 dropped later-superseded before origin: {ids:?}");
-    assert!(ids.contains(&expired_later), "space4 dropped later-expired before origin: {ids:?}");
-    assert!(!ids.contains(&already), "space4 returned already invalid: {ids:?}");
-    assert!(!ids.contains(&quarantined), "space4 returned quarantined: {ids:?}");
+    assert!(
+        ids.contains(&later),
+        "space4 dropped later-superseded before origin: {ids:?}"
+    );
+    assert!(
+        ids.contains(&expired_later),
+        "space4 dropped later-expired before origin: {ids:?}"
+    );
+    assert!(
+        !ids.contains(&already),
+        "space4 returned already invalid: {ids:?}"
+    );
+    assert!(
+        !ids.contains(&quarantined),
+        "space4 returned quarantined: {ids:?}"
+    );
 }
 
 #[tokio::test]
@@ -1838,16 +1917,34 @@ async fn smrp_search_fills_topology_and_recall_defaults_to_tiers() {
         "memory_search",
         serde_json::json!({"query": "quasar lattice calibration", "limit": 5}),
     );
-    let results = search["data"]["results"].as_array().cloned().unwrap_or_default();
+    let results = search["data"]["results"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert!(!results.is_empty(), "search returned nothing: {search}");
     for item in &results {
         let topo = &item["topology"];
-        assert!(topo.get("cluster_id").is_some(), "search item missing topology: {item}");
-        assert!(topo.get("cluster_size").is_some(), "search item missing cluster_size: {item}");
-        assert!(topo.get("is_hub").is_some(), "search item missing is_hub: {item}");
-        assert!(item.get("tier").is_some(), "search item missing tier: {item}");
+        assert!(
+            topo.get("cluster_id").is_some(),
+            "search item missing topology: {item}"
+        );
+        assert!(
+            topo.get("cluster_size").is_some(),
+            "search item missing cluster_size: {item}"
+        );
+        assert!(
+            topo.get("is_hub").is_some(),
+            "search item missing is_hub: {item}"
+        );
+        assert!(
+            item.get("tier").is_some(),
+            "search item missing tier: {item}"
+        );
     }
-    assert!(search["data"].get("tiers").is_some(), "search lost tiers: {search}");
+    assert!(
+        search["data"].get("tiers").is_some(),
+        "search lost tiers: {search}"
+    );
 
     let recall = call_tool(
         &h,
@@ -1858,14 +1955,23 @@ async fn smrp_search_fills_topology_and_recall_defaults_to_tiers() {
         recall["data"].get("tiers").is_some(),
         "default recall did not return tiers: {recall}"
     );
-    assert_ne!(recall["data"]["envelope"], "slim", "default recall is still slim: {recall}");
-    let tiers = recall["data"]["tiers"].as_object().cloned().unwrap_or_default();
+    assert_ne!(
+        recall["data"]["envelope"], "slim",
+        "default recall is still slim: {recall}"
+    );
+    let tiers = recall["data"]["tiers"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     let mut saw_tier = false;
     for (_name, arr) in tiers {
         if let Some(items) = arr.as_array() {
             for item in items {
                 saw_tier = true;
-                assert!(item.get("tier").is_some(), "recall item missing tier: {item}");
+                assert!(
+                    item.get("tier").is_some(),
+                    "recall item missing tier: {item}"
+                );
             }
         }
     }
@@ -1876,7 +1982,12 @@ async fn smrp_search_fills_topology_and_recall_defaults_to_tiers() {
         "memory_recall",
         serde_json::json!({"query": "quasar lattice calibration", "verbosity": "slim"}),
     );
-    assert_eq!(slim["data"]["envelope"], "slim", "explicit slim recall changed: {slim}");
-    assert!(slim["data"].get("tiers").is_none(), "explicit slim recall kept tiers: {slim}");
+    assert_eq!(
+        slim["data"]["envelope"], "slim",
+        "explicit slim recall changed: {slim}"
+    );
+    assert!(
+        slim["data"].get("tiers").is_none(),
+        "explicit slim recall kept tiers: {slim}"
+    );
 }
-

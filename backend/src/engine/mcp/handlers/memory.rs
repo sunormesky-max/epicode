@@ -289,7 +289,8 @@ impl McpHandler {
             include_noise || !crate::engine::assembler::is_list_noise(p, now)
         };
 
-        let mut rows: Vec<(u64, crate::domain::tetra::MemoryPayload)> = if label_filters.is_empty() {
+        let mut rows: Vec<(u64, crate::domain::tetra::MemoryPayload)> = if label_filters.is_empty()
+        {
             self.engine.scheduler().api_list_recent(0, usize::MAX)
         } else {
             let refs: Vec<&str> = label_filters.iter().map(|s| s.as_str()).collect();

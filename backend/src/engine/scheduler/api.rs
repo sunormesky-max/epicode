@@ -542,9 +542,7 @@ impl SchedulerCenter {
         let intent = crate::engine::retrieval::RetrievalEngine::parse_intent(query);
 
         // Phase 1 检索可信度重建: exact 模式走专用通道, 短路语义展开 + rerank + KG 扩展
-        let historical = filters
-            .and_then(|f| f.as_of)
-            .is_some_and(|t| t > 0);
+        let historical = filters.and_then(|f| f.as_of).is_some_and(|t| t > 0);
         let now = chrono::Utc::now().timestamp();
         let mode = filters.map(|f| f.mode).unwrap_or_default();
         // M10 (#398): 4D 通道——显式 `space4`, 以及档位为 live 时的账号默认。
@@ -838,19 +836,19 @@ impl SchedulerCenter {
                 crate::engine::search_engine::passes_filters_pub(payload, f)
             });
         }
-            if !historical {
-                results.retain(|(_, _, _, payload)| {
-                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
-                });
-            } else if let Some(as_of) = filters.and_then(|f| f.as_of) {
-                // KG expansion can add memories the earlier retain never saw.
-                // Keep the point-in-time rule, including memories that did not
-                // exist yet at as_of.
-                results.retain(|(_, _, _, payload)| {
-                    !payload.labels.iter().any(|l| l == "quarantine")
-                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
-                });
-            }
+        if !historical {
+            results.retain(|(_, _, _, payload)| {
+                !crate::engine::assembler::is_superseded_or_expired(payload, now)
+            });
+        } else if let Some(as_of) = filters.and_then(|f| f.as_of) {
+            // KG expansion can add memories the earlier retain never saw.
+            // Keep the point-in-time rule, including memories that did not
+            // exist yet at as_of.
+            results.retain(|(_, _, _, payload)| {
+                !payload.labels.iter().any(|l| l == "quarantine")
+                    && crate::engine::assembler::valid_at_as_of(payload, as_of)
+            });
+        }
         results.truncate(limit);
 
         // 骨架硬化：access_count 更新改为内存缓冲，不阻塞搜索热路径
@@ -1392,9 +1390,7 @@ pub(in crate::engine::scheduler) fn backfill_default(
         if !seen.insert(id) {
             continue;
         }
-        let historical = filters
-            .and_then(|f| f.as_of)
-            .is_some_and(|t| t > 0);
+        let historical = filters.and_then(|f| f.as_of).is_some_and(|t| t > 0);
         if historical {
             let as_of = filters.and_then(|f| f.as_of).unwrap_or(0);
             if payload.labels.iter().any(|l| l == "quarantine")

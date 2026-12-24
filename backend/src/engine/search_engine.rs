@@ -7,7 +7,6 @@ use crate::domain::space::Space;
 use crate::domain::tetra::{MemoryPayload, TetraId, Tetrahedron};
 use crate::engine::vector::VectorLayer;
 
-
 fn strip_session_prefix(text: &str) -> &str {
     let trimmed = text.trim_start();
     if !trimmed.starts_with('[') {
@@ -881,9 +880,7 @@ fn search_space4(
         // bitemporal/superseded filters the other channels honor, and the
         // caller's labels/importance/project/time filters like they do.
         if let Some(t) = ctx.space.get_tetrahedron(id) {
-            let historical = filters
-                .and_then(|f| f.as_of)
-                .is_some_and(|t| t > 0);
+            let historical = filters.and_then(|f| f.as_of).is_some_and(|t| t > 0);
             // With `as_of`, validity is the point in time, not the current
             // superseded label or whether `valid_to` has been reached by now.
             // `passes_filters` already keeps a memory only when it existed by
@@ -907,9 +904,7 @@ fn search_space4(
     // origin collapses to an empty window and never enters the slice, even
     // though unix time says it was valid then. Restore those from the 3D
     // record, which keeps the original timestamps.
-    let historical = filters
-        .and_then(|f| f.as_of)
-        .is_some_and(|t| t > 0);
+    let historical = filters.and_then(|f| f.as_of).is_some_and(|t| t > 0);
     if historical && as_of < mirror.space().t0_secs {
         let t0 = mirror.space().t0_secs;
         let present: HashSet<TetraId> = out.iter().map(|r| r.0).collect();
