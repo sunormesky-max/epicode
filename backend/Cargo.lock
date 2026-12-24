@@ -729,7 +729,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "epicode"
-version = "3.2.3"
+version = "3.2.4"
 dependencies = [
  "aes-gcm",
  "argon2",
