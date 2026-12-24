@@ -27,7 +27,9 @@ chrono = "0.4"
 ureq = { version = "3", features = ["json"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 ort = { version = "=2.0.0-rc.13", features = ["ndarray"] }
-tokenizers = "1.0"
+# `regex`: 1.0 leaves the regex backend out of its defaults, and the model's
+# tokenizer.json has a regex pattern in a pre-tokenizer (0.23.2 shipped onig).
+tokenizers = { version = "1.0", features = ["regex"] }
 parking_lot = "0.13"
 aes-gcm = "0.10"
 sha2 = "0.10"

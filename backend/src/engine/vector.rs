@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use parking_lot::Mutex;
-use tokenizers::Tokenizer;
+use tokenizers::{EncodeOptions, Tokenizer};
 
 pub const EMBEDDING_DIM: usize = 1024;
 const MAX_INPUT_CHARS: usize = 2000;
@@ -37,6 +37,9 @@ pub struct VectorLayer {
     /// 当前活跃的 ONNX 推理线程数（防止死锁时线程无限累积）
     active_inference_threads: Arc<std::sync::atomic::AtomicUsize>,
     tokenizer: Tokenizer,
+    /// Truncation became a per-call option in tokenizers 1.0: every encode goes
+    /// through `tokenize`, which passes these.
+    encode_options: EncodeOptions,
     dim: usize,
     use_cls_pool: bool,
     first_output: String,
@@ -71,14 +74,10 @@ impl VectorLayer {
             .commit_from_file(&model_path)
             .map_err(|e| format!("ONNX session: {}", e))?;
 
-        let mut tokenizer =
-            Tokenizer::from_file(&tokenizer_path).map_err(|e| format!("tokenizer load: {}", e))?;
-        tokenizer
-            .with_truncation(Some(tokenizers::TruncationParams {
-                max_length: MAX_INPUT_TOKENS,
-                ..Default::default()
-            }))
-            .map_err(|e| format!("tokenizer truncation: {}", e))?;
+        let tokenizer =
+            tokenizers::from_file(&tokenizer_path).map_err(|e| format!("tokenizer load: {}", e))?;
+        let encode_options = EncodeOptions::default()
+            .with_truncation(tokenizers::TruncationParams::new(MAX_INPUT_TOKENS));
 
         let input_names: Vec<String> = session
             .inputs()
@@ -88,20 +87,16 @@ impl VectorLayer {
         let has_token_type_ids = input_names.iter().any(|n| n == "token_type_ids");
         let first_output = session.outputs()[0].name().to_string();
 
-        let dummy = tokenizer
-            .encode("x", true)
-            .map_err(|e| format!("tokenize: {}", e))?;
-        let dummy_ids = dummy.get_ids();
-        let dummy_mask = dummy.get_attention_mask();
+        let (dummy_ids, dummy_mask, dummy_types) = tokenize(&tokenizer, &encode_options, "x")?;
         let dummy_len = dummy_ids.len();
         let mut dummy_inputs = HashMap::from([
-            ("input_ids", make_int64_tensor(dummy_ids, dummy_len)?),
-            ("attention_mask", make_int64_tensor(dummy_mask, dummy_len)?),
+            ("input_ids", make_int64_tensor(&dummy_ids, dummy_len)?),
+            ("attention_mask", make_int64_tensor(&dummy_mask, dummy_len)?),
         ]);
         if has_token_type_ids {
             dummy_inputs.insert(
                 "token_type_ids",
-                make_int64_tensor(dummy.get_type_ids(), dummy_len)?,
+                make_int64_tensor(&dummy_types, dummy_len)?,
             );
         }
         let dummy_out = session
@@ -131,6 +126,7 @@ impl VectorLayer {
             onnx_disabled_until: std::sync::atomic::AtomicU64::new(0),
             active_inference_threads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             tokenizer,
+            encode_options,
             first_output,
             input_names: input_names.clone(),
             has_token_type_ids,
@@ -223,14 +219,11 @@ impl VectorLayer {
         // 先全部分词, 按长度升序: 同一窗口里的文本等长, 短文本不为最长的那条付 padding
         let mut rows: Vec<(usize, Vec<i64>, Vec<i64>)> = Vec::with_capacity(need.len());
         for &i in &need {
-            let e = self
-                .tokenizer
-                .encode(truncated[i].as_str(), true)
-                .map_err(|er| format!("tokenize: {}", er))?;
+            let (ids, mask, _) = tokenize(&self.tokenizer, &self.encode_options, &truncated[i])?;
             rows.push((
                 i,
-                e.get_ids().iter().map(|&x| x as i64).collect(),
-                e.get_attention_mask().iter().map(|&x| x as i64).collect(),
+                ids.iter().map(|&x| x as i64).collect(),
+                mask.iter().map(|&x| x as i64).collect(),
             ));
         }
         rows.sort_by_key(|(_, ids, _)| ids.len());
@@ -367,13 +360,13 @@ impl VectorLayer {
             self.active_inference_threads
                 .store(0, std::sync::atomic::Ordering::Relaxed);
         }
-        let encoding = self
-            .tokenizer
-            .encode(truncated.as_str(), true)
-            .map_err(|e| format!("tokenize: {}", e))?;
-
-        let ids = encoding.get_ids();
-        let mask = encoding.get_attention_mask();
+        let (ids, mask, type_ids) = tokenize(&self.tokenizer, &self.encode_options, &truncated)?;
+        // Only a model that takes token_type_ids gets them.
+        let type_ids = if self.has_token_type_ids {
+            Some(type_ids)
+        } else {
+            None
+        };
         let len = ids.len();
 
         let raw = {
@@ -400,13 +393,8 @@ impl VectorLayer {
             let first_output_name = self.first_output.clone();
             let input_names_clone = self.input_names.clone();
             let active_counter = self.active_inference_threads.clone();
-            let type_ids = if self.has_token_type_ids {
-                Some(encoding.get_type_ids().to_vec())
-            } else {
-                None
-            };
-            let ids_vec = ids.to_vec();
-            let mask_vec = mask.to_vec();
+            let ids_vec = ids.clone();
+            let mask_vec = mask.clone();
 
             std::thread::spawn(move || {
                 let result: Result<Vec<f32>, String> = (|| {
@@ -461,7 +449,7 @@ impl VectorLayer {
         let embedding = if self.use_cls_pool {
             cls_pool(&raw, self.dim)
         } else {
-            mean_pool(&raw, mask, len, self.dim)
+            mean_pool(&raw, &mask, len, self.dim)
         };
         let normalized = l2_normalize(&embedding);
 
@@ -590,6 +578,36 @@ fn pack_windows(lengths: &[usize]) -> Vec<Range<usize>> {
         start = end;
     }
     windows
+}
+
+/// What 0.23 returned for one text: token ids, attention mask, type ids.
+type TokenTriple = (Vec<u32>, Vec<u32>, Vec<u32>);
+
+/// One text through the tokenizer under the given options: token ids, attention
+/// mask and type ids, all `u32` (what 0.23 returned for all three). 1.0 leaves
+/// the mask and the type ids out when they are all ones / all zeros, so they
+/// are filled in here.
+fn tokenize(
+    tokenizer: &Tokenizer,
+    options: &EncodeOptions,
+    text: &str,
+) -> Result<TokenTriple, String> {
+    let mut encodings = tokenizer
+        .encode(text, options)
+        .wait()
+        .map_err(|e| format!("tokenize: {}", e))?;
+    let encoding = encodings.pop().ok_or("tokenize: no encoding")?;
+    let len = encoding.len();
+    let ids = encoding.ids().to_vec();
+    let mask = encoding
+        .attention_mask()
+        .map(|m| m.iter().map(|&x| x as u32).collect())
+        .unwrap_or_else(|| vec![1; len]);
+    let types = encoding
+        .type_ids()
+        .map(|t| t.iter().map(|&x| x as u32).collect())
+        .unwrap_or_else(|| vec![0; len]);
+    Ok((ids, mask, types))
 }
 
 fn make_int64_tensor(data: &[u32], len: usize) -> Result<ort::value::Value, String> {
@@ -742,8 +760,9 @@ mod tests {
         let long = sentence.repeat(100);
         let over: String = sentence.repeat(61);
         let within: String = sentence.repeat(16);
-        let plain = Tokenizer::from_file(model_dir.join("tokenizer.json")).expect("tokenizer");
-        let tokens = |t: &str| plain.encode(t, true).expect("encode").get_ids().len();
+        let plain = tokenizers::from_file(model_dir.join("tokenizer.json")).expect("tokenizer");
+        let plain_options = EncodeOptions::default();
+        let tokens = |t: &str| tokenize(&plain, &plain_options, t).expect("encode").0.len();
         assert!(
             tokens(&over) > MAX_INPUT_TOKENS && tokens(&within) < MAX_INPUT_TOKENS,
             "fixture: over={} within={} tokens",
