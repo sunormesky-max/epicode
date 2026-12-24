@@ -128,6 +128,10 @@ All automatic demotion paths of live memories respect a floor of 0.3. "Memories 
 
 Maintenance paths only demote and tombstone: superseded memories keep their row with a `valid_to`, quarantined memories are labelled and demoted, and rows that leave the memory space through maintenance are preserved in `tetrahedrons_archive` rather than hard-deleted. Only an explicit delete (`DELETE /v1/memories/:id`, MCP `memory` operation `delete`) removes a memory from the space, the knowledge graph and the search index, and it refuses enforced rules and identity anchors.
 
+### What Reads Leave Out
+
+A current search, a recall and the walks over relations behind them do not return a memory that carries the quarantine or the superseded label, or that has a valid end (reached or still ahead). One rule decides it, and the walks carry it: such a memory is not entered, so it takes no answer slot, spends no expansion slot, and no edge to it is reinforced. A recall takes its seeds from the first visible hits of the base search. A search with an as-of time asks instead whether the memory was valid at that moment; quarantine stays out either way. The list and the timeline hide the same memories by default and show them on request.
+
 ### CJK Entity Extraction
 
 Chinese content produces zero entities with ASCII-only pattern matching (PascalCase, snake_case). Epicode extracts stopchar-filtered adjacent CJK-pair bigrams (frequency-ranked, capped at 24/memory) — enabling SameEntity edges and concept prototypes for the predominantly Chinese production corpus.
