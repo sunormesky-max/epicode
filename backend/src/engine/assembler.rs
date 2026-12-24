@@ -391,10 +391,7 @@ pub fn valid_at_as_of(p: &MemoryPayload, as_of: i64) -> bool {
     if from_anchor > as_of {
         return false;
     }
-    match p.valid_to {
-        Some(vt) if vt <= as_of => false,
-        _ => true,
-    }
+    !matches!(p.valid_to, Some(vt) if vt <= as_of)
 }
 
 /// A memory that a current (not `as_of`) search must not return: labeled

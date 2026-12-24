@@ -1457,21 +1457,12 @@ fn passes_filters(t: &crate::domain::tetra::Tetrahedron, filters: Option<&Search
             return false;
         }
     }
-    // D4: 时点有效性 — 存在锚点 = valid_from>0 ? valid_from : timestamp(旧数据valid_from恒0, timestamp即故事时间)
-    if let Some(as_of) = f.as_of {
-        let from_anchor = if t.data.valid_from > 0 {
-            t.data.valid_from
-        } else {
-            t.data.timestamp
-        };
-        if from_anchor > as_of {
-            return false;
-        }
-        if let Some(vt) = t.data.valid_to {
-            if vt <= as_of {
-                return false;
-            }
-        }
+    // D4: 时点有效性 — one rule for every channel: `assembler::valid_at_as_of`
+    // (the existence anchor is valid_from when set, else the timestamp)
+    if f.as_of
+        .is_some_and(|as_of| !crate::engine::assembler::valid_at_as_of(&t.data, as_of))
+    {
+        return false;
     }
     if let Some(ref project) = f.project {
         let has_project = t
