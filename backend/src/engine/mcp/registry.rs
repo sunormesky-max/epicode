@@ -127,7 +127,7 @@ pub const TOOLS: &[Tool] = &[
         name: "memory_list",
         family: "memory",
         op: "list",
-        description: "List memories with optional filtering and pagination. Returns id + content preview for each.",
+        description: "List memories newest first, with optional label filtering and pagination. By default superseded, quarantined and expired memories are hidden; pass include_noise=true to include them. Returns id + content preview for each.",
         permission: Permission::MemoryRead,
         class: ToolClass::ReadOnly,
         input_schema: || {
@@ -136,7 +136,8 @@ pub const TOOLS: &[Tool] = &[
                 "properties": {
                     "labels": { "type": "array", "items": { "type": "string" }, "description": "Filter by labels (OR match — returns memories that have ANY of these labels)" },
                     "offset": { "type": "integer", "description": "Pagination offset (default: 0)" },
-                    "limit": { "type": "integer", "description": "Max results to return (default: 100)" }
+                    "limit": { "type": "integer", "description": "Max results to return (default: 100)" },
+                    "include_noise": { "type": "boolean", "description": "Include superseded, quarantined and expired memories (default: false)" }
                 }
             })
         },
@@ -146,7 +147,7 @@ pub const TOOLS: &[Tool] = &[
         name: "memory_search",
         family: "memory",
         op: "search",
-        description: "Search personal memories and inspect ranked evidence with tier and retrieval provenance. Use memory_recall for associative context. Supports pagination and default, hybrid, exact, semantic, and space4 modes.",
+        description: "Search personal memories and inspect ranked evidence with tier and retrieval provenance. For the most recent memories, use memory_list (list), because search ranks by relevance, not by time. Use memory_recall for associative context. Supports pagination and default, hybrid, exact, semantic, and space4 modes.",
         permission: Permission::MemoryRead,
         class: ToolClass::ReadOnly,
         input_schema: || {
@@ -184,7 +185,7 @@ pub const TOOLS: &[Tool] = &[
                     "query": { "type": "string", "description": "The recall query" },
                     "depth": { "type": "integer", "description": "Association depth (default 2, max 3)" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 60, "default": 20, "description": "Max items returned, top by score/similarity (default 20; applies to slim and full)" },
-                    "verbosity": { "type": "string", "enum": ["full", "slim"], "default": "slim", "description": "'slim' (default) returns compact items[]+why+budget_spent. 'full' returns SMRP tiers with full content (no sections duplicate), capped by limit; items_total/items_truncated report what was cut." }
+                    "verbosity": { "type": "string", "enum": ["full", "slim"], "default": "full", "description": "'full' (default) returns SMRP tiers with full content (no sections duplicate), capped by limit; items_total/items_truncated report what was cut. 'slim' returns compact items[]+why+budget_spent." }
                 },
                 "required": ["query"]
             })

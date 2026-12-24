@@ -421,8 +421,16 @@ impl SchedulerCenter {
         self.security
             .validate_query(query)
             .map_err(|_| "query validation failed".to_string())?;
-        // 默认通道的前 30 条当召回种子；扩展名额（80）花在它们的关系上。
-        let seed_results = self.gateway.search(query, 30)?;
+        // 基础检索里当前检索可见的前 30 条当召回种子；扩展名额（80）花在它们的
+        // 关系上。候选取 3 倍再过治理——每个检索通道都这样吸收治理过滤：不可见的
+        // 记忆（已失效 / 已取代 / 已隔离）不占种子名额，也不把扩展带进它们的关系。
+        let seed_results: Vec<(TetraId, f64, f64, MemoryPayload)> = self
+            .gateway
+            .search(query, RECALL_SEEDS * 3)?
+            .into_iter()
+            .filter(|(_, _, _, payload)| crate::engine::assembler::is_search_visible(payload))
+            .take(RECALL_SEEDS)
+            .collect();
         if seed_results.is_empty() {
             return Ok(
                 serde_json::json!({"query": query, "results": serde_json::Value::Null, "memory_file": serde_json::Value::Null, "seed_count": 0, "associated_count": 0}),
@@ -430,9 +438,16 @@ impl SchedulerCenter {
         }
 
         let clusters = self.find_clusters_cached();
+        // Recall has no `as_of`. 扩展不进入不可见的记忆（同一条规则），名额留给可见的。
         let all_items =
             self.gateway
-                .expand_from_seeds_with_clusters(&seed_results, depth, &clusters);
+                .expand_from_seeds_with_clusters(&seed_results, depth, &clusters, &|id| {
+                    self.space
+                        .with_tetrahedron(id, |t| {
+                            crate::engine::assembler::is_search_visible(&t.data)
+                        })
+                        .unwrap_or(false)
+                });
 
         let mut sorted_items = all_items;
         // 同分按编号: 并列的条目落在第 60 名的边上时留下谁, 不能取决于启动后的
@@ -534,6 +549,8 @@ impl SchedulerCenter {
         let intent = crate::engine::retrieval::RetrievalEngine::parse_intent(query);
 
         // Phase 1 检索可信度重建: exact 模式走专用通道, 短路语义展开 + rerank + KG 扩展
+        let historical = filters.and_then(|f| f.as_of).is_some_and(|t| t > 0);
+        let now = chrono::Utc::now().timestamp();
         let mode = filters.map(|f| f.mode).unwrap_or_default();
         // M10 (#398): 4D 通道——显式 `space4`, 以及档位为 live 时的账号默认。
         // 4D 排序原样返回(S1 判决量的就是这个排序), 不经 Hybrid 的 rerank/boost 管线。
@@ -546,10 +563,24 @@ impl SchedulerCenter {
                 .search_filtered_with_mode(query, limit * 3, filters)?;
             let (mut results, mut matched_by_map) = split_scored(scored);
             // 与其他通道一致的治理硬过滤: 失效/隔离记忆默认不可见
-            results.retain(|(_, _, _, payload)| governance_visible(payload));
+            // 带 as_of 时按那一刻是否有效判断，后来才失效的记忆要留下。隔离仍排除。
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
+                });
+            } else {
+                results.retain(|(_, _, _, payload)| governance_visible(payload));
+            }
             if let Some(f) = filters {
                 results.retain(|(_, _, _, payload)| {
                     crate::engine::search_engine::passes_filters_pub(payload, f)
+                });
+            }
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
                 });
             }
             results.truncate(limit);
@@ -564,7 +595,12 @@ impl SchedulerCenter {
             // 账号默认档: 治理过滤之后不足一页, 才由 Hybrid 基础检索补尾——按真实
             // 的 limit 判断, 满页的查询不跑第二次检索。
             if results.len() < limit {
-                let backfill = self.gateway.search_filtered(query, limit * 3, filters)?;
+                let mut backfill = self.gateway.search_filtered(query, limit * 3, filters)?;
+                if !historical {
+                    backfill.retain(|(_, _, _, payload)| {
+                        !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                    });
+                }
                 backfill_default(&mut results, &mut matched_by_map, backfill, limit, filters);
             }
             // 4D 与基础检索都为空: 交给下面的完整 Hybrid 管线(查询扩展 + KG
@@ -596,13 +632,27 @@ impl SchedulerCenter {
             // exact 模式只做 exclude 负过滤(不 rerank, 不 boost)
             crate::engine::retrieval::RetrievalEngine::apply_exclude_only(&mut results, &intent);
             // valid_to 过滤(与其他模式一致的骨架硬化)
-            results.retain(|(_, _, _, payload)| {
-                payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
-            });
+            // 带 as_of 时不按“valid_to 有值”一律去掉，改按那一刻是否有效。
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
+                });
+            } else {
+                results.retain(|(_, _, _, payload)| {
+                    payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
+                });
+            }
             // P1 搜索硬化: KG 扩展结果也必须通过 filters (D1-D3 修复)
             if let Some(f) = filters {
                 results.retain(|(_, _, _, payload)| {
                     crate::engine::search_engine::passes_filters_pub(payload, f)
+                });
+            }
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
                 });
             }
             results.truncate(limit);
@@ -627,9 +677,22 @@ impl SchedulerCenter {
                 }
                 results.push((id, sim, mass, payload));
             }
-            results.retain(|(_, _, _, payload)| {
-                payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
-            });
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                results.retain(|(_, _, _, payload)| {
+                    !payload.labels.iter().any(|l| l == "quarantine")
+                        && crate::engine::assembler::valid_at_as_of(payload, as_of)
+                });
+            } else {
+                results.retain(|(_, _, _, payload)| {
+                    payload.valid_to.is_none() && !payload.labels.iter().any(|l| l == "quarantine")
+                });
+            }
+            if !historical {
+                results.retain(|(_, _, _, payload)| {
+                    !crate::engine::assembler::is_superseded_or_expired(payload, now)
+                });
+            }
             results.truncate(limit);
             let notes = SearchScoreNotes {
                 matched_by_map,
@@ -719,7 +782,13 @@ impl SchedulerCenter {
                 return false;
             }
             // 骨架硬化：完全过滤已失效记忆（valid_to 有值 = superseded/矛盾/去重）
-            if payload.valid_to.is_some() {
+            // 带 as_of 时，后来才失效的记忆在那一刻仍然有效，不能因为现在有 valid_to 就去掉。
+            if historical {
+                let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                if !crate::engine::assembler::valid_at_as_of(payload, as_of) {
+                    return false;
+                }
+            } else if payload.valid_to.is_some() {
                 return false;
             }
             if payload.importance < 0.1 && payload.content.len() < 15 {
@@ -741,7 +810,24 @@ impl SchedulerCenter {
         {
             let kg = self.kg_handle();
             let seed_ids: Vec<TetraId> = results.iter().take(10).map(|(id, _, _, _)| *id).collect();
-            let expanded = kg.multi_hop_adaptive(&seed_ids, limit);
+            // The walk enters only what this search may return. A neighbour
+            // that is superseded, quarantined or expired takes no slot and the
+            // edge to it is not reinforced; a historical search asks whether
+            // the memory was valid at `as_of` instead.
+            let visible = |id: TetraId| {
+                self.space
+                    .with_tetrahedron(id, |t| {
+                        if historical {
+                            let as_of = filters.and_then(|f| f.as_of).unwrap_or(now);
+                            !t.data.labels.iter().any(|l| l == "quarantine")
+                                && crate::engine::assembler::valid_at_as_of(&t.data, as_of)
+                        } else {
+                            crate::engine::assembler::is_search_visible(&t.data)
+                        }
+                    })
+                    .unwrap_or(false)
+            };
+            let expanded = kg.multi_hop_adaptive(&seed_ids, limit, &visible);
             let existing: std::collections::HashSet<TetraId> =
                 results.iter().map(|(id, _, _, _)| *id).collect();
             let mut kg_results: Vec<(TetraId, f64, f64, MemoryPayload)> = Vec::new();
@@ -772,6 +858,20 @@ impl SchedulerCenter {
         if let Some(f) = filters {
             results.retain(|(_, _, _, payload)| {
                 crate::engine::search_engine::passes_filters_pub(payload, f)
+            });
+        }
+        if !historical {
+            // Seeds and walk already asked the same rule; the direct hits
+            // reach it here for the superseded label (penalized, not dropped, above).
+            results
+                .retain(|(_, _, _, payload)| crate::engine::assembler::is_search_visible(payload));
+        } else if let Some(as_of) = filters.and_then(|f| f.as_of) {
+            // KG expansion can add memories the earlier retain never saw.
+            // Keep the point-in-time rule, including memories that did not
+            // exist yet at as_of.
+            results.retain(|(_, _, _, payload)| {
+                !payload.labels.iter().any(|l| l == "quarantine")
+                    && crate::engine::assembler::valid_at_as_of(payload, as_of)
             });
         }
         results.truncate(limit);
@@ -1291,6 +1391,9 @@ fn split_scored(
     (results, matched_by_map)
 }
 
+/// 召回的种子数: 基础检索按治理过滤后的前 30 条。候选取它的 3 倍。
+const RECALL_SEEDS: usize = 30;
+
 /// 治理可见性, 各检索通道一致: 已失效(valid_to 有值)或带 quarantine 标签的
 /// 记忆默认不可见。
 pub(in crate::engine::scheduler) fn governance_visible(payload: &MemoryPayload) -> bool {
@@ -1312,7 +1415,18 @@ pub(in crate::engine::scheduler) fn backfill_default(
         if results.len() >= limit {
             break;
         }
-        if !seen.insert(id) || !governance_visible(&payload) {
+        if !seen.insert(id) {
+            continue;
+        }
+        let historical = filters.and_then(|f| f.as_of).is_some_and(|t| t > 0);
+        if historical {
+            let as_of = filters.and_then(|f| f.as_of).unwrap_or(0);
+            if payload.labels.iter().any(|l| l == "quarantine")
+                || !crate::engine::assembler::valid_at_as_of(&payload, as_of)
+            {
+                continue;
+            }
+        } else if !governance_visible(&payload) {
             continue;
         }
         if let Some(f) = filters {

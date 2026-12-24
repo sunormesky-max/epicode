@@ -368,6 +368,52 @@ pub fn is_retired(p: &MemoryPayload) -> bool {
             .any(|l| l == "superseded" || l == "quarantine" || l == "outdated")
 }
 
+/// Noise that the "recent" views (`memory_list`, `/v1/timeline`) hide by
+/// default: labeled superseded or quarantined, or expired (a `valid_to` that
+/// has been reached). Unlike `is_retired`, a `valid_to` still in the future
+/// does not hide the memory, because it is valid now.
+pub fn is_list_noise(p: &MemoryPayload, now: i64) -> bool {
+    p.valid_to.is_some_and(|v| v <= now)
+        || p.labels
+            .iter()
+            .any(|l| l == "superseded" || l == "quarantine")
+}
+
+/// Whether a memory was valid at `as_of`: it already existed, and it had not
+/// yet been superseded or expired. A `valid_to` after `as_of` still counts as
+/// valid at that moment, even if it has since been reached.
+pub fn valid_at_as_of(p: &MemoryPayload, as_of: i64) -> bool {
+    let from_anchor = if p.valid_from > 0 {
+        p.valid_from
+    } else {
+        p.timestamp
+    };
+    if from_anchor > as_of {
+        return false;
+    }
+    !matches!(p.valid_to, Some(vt) if vt <= as_of)
+}
+
+/// A memory that a current (not `as_of`) search must not return: labeled
+/// superseded, or expired (`valid_to` reached). Quarantine is deliberately not
+/// part of this check.
+pub fn is_superseded_or_expired(p: &MemoryPayload, now: i64) -> bool {
+    p.valid_to.is_some_and(|v| v <= now) || p.labels.iter().any(|l| l == "superseded")
+}
+
+/// Whether a current (not `as_of`) search may return a memory: no `valid_to`
+/// at all (reached or still in the future — the rule every search channel
+/// already applied) and neither the `superseded` nor the `quarantine` label.
+/// The walks over relations ask this too: what it rejects is not entered, so
+/// it takes no answer slot and spends no expansion slot.
+pub fn is_search_visible(p: &MemoryPayload) -> bool {
+    p.valid_to.is_none()
+        && !p
+            .labels
+            .iter()
+            .any(|l| l == "superseded" || l == "quarantine")
+}
+
 /// Knowledge saved through the context tools is durable by design; unlike
 /// decisions and patterns picked up along the way, it never ages out — here
 /// on the read side, and in the consolidation cycle, which does not weigh it

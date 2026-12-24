@@ -808,73 +808,94 @@ impl KnowledgeGraph {
     /// that keeps its row order — see `GatewayCenter::get_relations`. The
     /// order is `EPICODE_GRAPH_LINK_ORDER` (`walk_order`).
     pub fn multi_hop(&self, seeds: &[TetraId], max_hops: usize) -> Vec<(TetraId, f64)> {
-        self.multi_hop_ordered(seeds, max_hops, super::walk_order::graph_links())
+        self.multi_hop_ordered(seeds, max_hops, super::walk_order::graph_links(), &|_| true)
     }
 
-    /// [`Self::multi_hop`] with the link order given.
+    /// [`Self::multi_hop`] that only enters the nodes `visible` accepts. A
+    /// neighbour it rejects is not scored, is not walked through, and the edge
+    /// to it is not reinforced; the result slots go to what is visible.
+    pub fn multi_hop_visible(
+        &self,
+        seeds: &[TetraId],
+        max_hops: usize,
+        visible: &dyn Fn(TetraId) -> bool,
+    ) -> Vec<(TetraId, f64)> {
+        self.multi_hop_ordered(seeds, max_hops, super::walk_order::graph_links(), visible)
+    }
+
+    /// [`Self::multi_hop`] with the link order and the visibility given.
     fn multi_hop_ordered(
         &self,
         seeds: &[TetraId],
         max_hops: usize,
         links: super::walk_order::LinkOrder,
+        visible: &dyn Fn(TetraId) -> bool,
     ) -> Vec<(TetraId, f64)> {
-        let relations = self.relations.read();
-        let adj = self.adj_index.read();
         let mut visited: HashSet<TetraId> = seeds.iter().copied().collect();
         let mut scored: HashMap<TetraId, f64> = HashMap::new();
         let mut frontier: Vec<(TetraId, f64)> = seeds.iter().map(|&s| (s, 1.0)).collect();
         // 检索强化: 记录本轮真正走过的关系(GraphRAG local expansion的主干道)
-        let mut traversed: Vec<usize> = Vec::new();
+        let mut traversed: Vec<(TetraId, TetraId)> = Vec::new();
 
         for _hop in 0..max_hops {
-            let mut next_frontier = Vec::new();
-            for &(current, accumulated) in &frontier {
-                if let Some(indices) = adj.get(&current) {
-                    for &i in links_of(&relations, indices, current, links).iter() {
-                        let r = match relations.get(i) {
-                            Some(r) => r,
-                            None => continue,
-                        };
-                        let neighbor = if r.source == current {
-                            r.target
-                        } else if r.target == current {
-                            r.source
-                        } else {
-                            continue;
-                        };
+            // One hop lists the neighbours under the graph's read locks;
+            // visibility is resolved afterwards, so the walk never holds the
+            // graph while it asks the space about a memory.
+            let mut reached: Vec<(TetraId, f64, (TetraId, TetraId))> = Vec::new();
+            {
+                let relations = self.relations.read();
+                let adj = self.adj_index.read();
+                for &(current, accumulated) in &frontier {
+                    if let Some(indices) = adj.get(&current) {
+                        for &i in links_of(&relations, indices, current, links).iter() {
+                            let r = match relations.get(i) {
+                                Some(r) => r,
+                                None => continue,
+                            };
+                            let neighbor = if r.source == current {
+                                r.target
+                            } else if r.target == current {
+                                r.source
+                            } else {
+                                continue;
+                            };
 
-                        if visited.contains(&neighbor) {
-                            continue;
+                            if visited.contains(&neighbor) {
+                                continue;
+                            }
+
+                            let score = accumulated * r.strength;
+                            if score < 0.1 {
+                                continue;
+                            }
+
+                            reached.push((neighbor, score, (r.source, r.target)));
                         }
-
-                        let score = accumulated * r.strength;
-                        if score < 0.1 {
-                            continue;
-                        }
-
-                        traversed.push(i);
-                        visited.insert(neighbor);
-                        let entry = scored.entry(neighbor).or_insert(0.0);
-                        *entry = (*entry).max(score);
-                        next_frontier.push((neighbor, score));
                     }
                 }
             }
+            let mut next_frontier = Vec::new();
+            for (neighbor, score, edge) in reached {
+                // the first path that reaches a neighbour gives it its score
+                if visited.contains(&neighbor) {
+                    continue;
+                }
+                if !visible(neighbor) {
+                    continue;
+                }
+
+                traversed.push(edge);
+                visited.insert(neighbor);
+                let entry = scored.entry(neighbor).or_insert(0.0);
+                *entry = (*entry).max(score);
+                next_frontier.push((neighbor, score));
+            }
             frontier = next_frontier;
         }
-        drop(relations);
-        drop(adj);
 
         // 走过的边回报强化(读锁已释放, reinforce内部自取写锁)
         if !traversed.is_empty() {
-            let pairs: Vec<(TetraId, TetraId)> = {
-                let relations = self.relations.read();
-                traversed
-                    .iter()
-                    .filter_map(|&i| relations.get(i).map(|r| (r.source, r.target)))
-                    .collect()
-            };
-            self.reinforce_edges(&pairs);
+            self.reinforce_edges(&traversed);
         }
 
         // 同分按编号: 并列的条目落在截断线上时留下谁, 不能取决于哈希顺序
@@ -894,8 +915,13 @@ impl KnowledgeGraph {
     /// - Dense graph (avg_degree > 20): 1 hop to avoid explosion
     /// - Default: 2 hops (balanced)
     ///
-    /// Then trims to max_results.
-    pub fn multi_hop_adaptive(&self, seeds: &[TetraId], max_results: usize) -> Vec<(TetraId, f64)> {
+    /// Then trims to max_results. Only the nodes `visible` accepts are entered.
+    pub fn multi_hop_adaptive(
+        &self,
+        seeds: &[TetraId],
+        max_results: usize,
+        visible: &dyn Fn(TetraId) -> bool,
+    ) -> Vec<(TetraId, f64)> {
         if seeds.is_empty() {
             return Vec::new();
         }
@@ -926,7 +952,7 @@ impl KnowledgeGraph {
             max_results
         );
 
-        let mut results = self.multi_hop(seeds, depth);
+        let mut results = self.multi_hop_visible(seeds, depth, visible);
         if results.len() > max_results {
             results.truncate(max_results);
         }
@@ -1996,6 +2022,45 @@ mod tests {
     }
 
     #[test]
+    fn multi_hop_does_not_enter_what_is_not_visible() {
+        // 5 不可见: 不计分, 也不从它往外走(它后面的 6 只能从 1 那条路拿到分),
+        // 通向它的边也不强化。可见部分走的路和分数不变。
+        let kg = KnowledgeGraph::new();
+        kg.add_relation(0, 1, RelationType::SimilarTo, 0.9);
+        kg.add_relation(0, 5, RelationType::SimilarTo, 0.9);
+        kg.add_relation(5, 6, RelationType::SimilarTo, 0.9);
+        kg.add_relation(1, 6, RelationType::SimilarTo, 0.5);
+        let results = kg.multi_hop_visible(&[0], 2, &|id| id != 5);
+        assert!(!results.iter().any(|(id, _)| *id == 5), "{results:?}");
+        let six = results
+            .iter()
+            .find(|(id, _)| *id == 6)
+            .map(|(_, s)| *s)
+            .expect("6 is reached through 1");
+        assert!((six - 0.45).abs() < 1e-9, "{results:?}");
+        let strength = |a: TetraId, b: TetraId| {
+            kg.relations
+                .read()
+                .iter()
+                .find(|r| r.source == a && r.target == b)
+                .map(|r| r.strength)
+                .unwrap()
+        };
+        // The edge into the invisible node is not reinforced. It only takes
+        // the sibling decay (x0.99) that reinforcing the walked edge 0 → 1
+        // applies to the other edges of node 0.
+        assert!(
+            (strength(0, 5) - 0.9 * 0.99).abs() < 1e-9,
+            "the edge into the invisible node was reinforced: {}",
+            strength(0, 5)
+        );
+        assert!(
+            strength(0, 1) > 0.9,
+            "the edge that was walked is reinforced"
+        );
+    }
+
+    #[test]
     fn the_switch_walks_the_strongest_link_whatever_the_storage_order() {
         // 同一张图、两种存储顺序: 开关启着时 9 都走 0 → 1 → 9。每一遍都新建
         // 图——走过的关系会被强化, 同一张图上第二遍的分数就不再是 0.72。
@@ -2019,13 +2084,18 @@ mod tests {
                 &[0],
                 2,
                 super::super::walk_order::LinkOrder::StrongestFirst,
+                &|_| true,
             );
             assert!(
                 (score(&switched, 9) - 0.72).abs() < 1e-9,
                 "reversed={reversed}: {switched:?}"
             );
-            let plain =
-                build().multi_hop_ordered(&[0], 2, super::super::walk_order::LinkOrder::Stored);
+            let plain = build().multi_hop_ordered(
+                &[0],
+                2,
+                super::super::walk_order::LinkOrder::Stored,
+                &|_| true,
+            );
             let expected = if reversed { 0.24 } else { 0.72 };
             assert!(
                 (score(&plain, 9) - expected).abs() < 1e-9,

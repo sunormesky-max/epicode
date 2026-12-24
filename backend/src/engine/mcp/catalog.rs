@@ -64,7 +64,7 @@ impl McpHandler {
                     "- `{}` → {}: {} Params: {}",
                     tool.op,
                     tool.name,
-                    first_sentence(tool.description),
+                    catalog_summary(tool),
                     if names.is_empty() {
                         "none".to_string()
                     } else {
@@ -162,6 +162,28 @@ impl McpHandler {
             )),
         }
     }
+}
+
+/// The one-liner shown for a tool in the family operation list.
+/// `memory_search` keeps its recent-memories hint, which is its second
+/// sentence, by joining that sentence with a semicolon. The tool's own
+/// description stays two sentences. Other tools stay on the first sentence.
+fn catalog_summary(tool: &Tool) -> String {
+    if tool.name == "memory_search" {
+        let joined = tool.description.replacen(". For ", "; for ", 1);
+        return first_sentence_or_two(&joined);
+    }
+    first_sentence(tool.description)
+}
+
+/// Like `first_sentence`, but the discovery line may be long enough to keep
+/// the recent-memories hint. The shared 160-character cap would cut it.
+fn first_sentence_or_two(text: &str) -> String {
+    let cut = text
+        .find(". ")
+        .or_else(|| text.find('\n'))
+        .unwrap_or(text.len());
+    text[..cut].trim().trim_end_matches('.').to_string()
 }
 
 /// First sentence of a tool description, capped — the one-liner in an op list.

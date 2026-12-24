@@ -1034,11 +1034,15 @@ impl GatewayCenter {
         )
     }
 
+    /// `visible` decides which memories the walk may enter (see
+    /// `expand_ordered`). The seeds are the caller's to choose; they are not
+    /// checked again.
     pub fn expand_from_seeds_with_clusters(
         &self,
         seed_results: &[(TetraId, f64, f64, MemoryPayload)],
         depth: usize,
         clusters: &[crate::domain::space::Cluster],
+        visible: &dyn Fn(TetraId) -> bool,
     ) -> Vec<(TetraId, f64, f64, Vec<String>, String, i64)> {
         self.expand_ordered(
             seed_results,
@@ -1046,10 +1050,17 @@ impl GatewayCenter {
             clusters,
             super::walk_order::recall_seeds(),
             super::walk_order::recall_links(),
+            visible,
         )
     }
 
     /// [`Self::expand_from_seeds_with_clusters`] with both orders given.
+    ///
+    /// A memory `visible` rejects is skipped like a missing one: it is not
+    /// collected, not walked through and does not spend an expansion slot, so
+    /// the order of the memories that are collected is the order the same walk
+    /// reaches them in when nothing is rejected. The check runs outside the
+    /// relation table's lock.
     fn expand_ordered(
         &self,
         seed_results: &[(TetraId, f64, f64, MemoryPayload)],
@@ -1057,6 +1068,7 @@ impl GatewayCenter {
         clusters: &[crate::domain::space::Cluster],
         seed_order: super::walk_order::SeedOrder,
         links: super::walk_order::LinkOrder,
+        visible: &dyn Fn(TetraId) -> bool,
     ) -> Vec<(TetraId, f64, f64, Vec<String>, String, i64)> {
         // 按编号有序: 结果里并列的条目落在截断线上时留下谁, 不能取决于哈希表的
         // 遍历顺序(每次启动都不一样)。每一步先走哪条关系见 get_relations。
@@ -1106,6 +1118,9 @@ impl GatewayCenter {
                     }
                     continue;
                 }
+                if !visible(target_id) {
+                    continue;
+                }
                 visited.insert(target_id);
                 if let Some(payload) = self.get_node(target_id) {
                     let assoc = inherited_sim * strength.clamp(0.0, 1.0);
@@ -1127,7 +1142,11 @@ impl GatewayCenter {
             if let Some(&ci) = cluster_map.get(&current_id) {
                 if d + 1 < depth && ci < clusters.len() {
                     for &nid in &clusters[ci].tetra_ids {
-                        if nid != current_id && !visited.contains(&nid) && expanded < max_expand {
+                        if nid != current_id
+                            && !visited.contains(&nid)
+                            && expanded < max_expand
+                            && visible(nid)
+                        {
                             visited.insert(nid);
                             if let Some(p) = self.get_node(nid) {
                                 let cs = inherited_sim * 0.5;
@@ -1782,7 +1801,7 @@ mod retrieval_order_tests {
         let expand = |space: &Arc<Space>, gateway: &GatewayCenter| {
             let payload = space.get_tetrahedron(seed).unwrap().data;
             let seeds = vec![(seed, 0.8, 1.0, payload)];
-            gateway.expand_from_seeds_with_clusters(&seeds, 2, &[])
+            gateway.expand_from_seeds_with_clusters(&seeds, 2, &[], &|_| true)
         };
         let a = expand(&space_a, &gateway_a);
         let b = expand(&space_b, &gateway_b);
@@ -1804,6 +1823,43 @@ mod retrieval_order_tests {
     }
 
     #[test]
+    fn recall_expansion_skips_what_is_not_visible_and_keeps_the_order_of_the_rest() {
+        // 第二组叶子不可见: 它们不进来, 也不花名额——名额于是轮到默认走法下进不来的
+        // 第一组。可见的记忆之间, 先后与关联分同“什么都不拒绝”的那一遍相同。
+        type Item = (TetraId, f64, f64, Vec<String>, String, i64);
+        let (space, gateway) = super::port_reservation_tests::test_gateway();
+        let seed = fan_out_graph(&space, &gateway, false);
+        let leaves_of =
+            |group: usize| seed + 4 + (group * 45) as u64..seed + 4 + ((group + 1) * 45) as u64;
+        let payload = space.get_tetrahedron(seed).unwrap().data;
+        let seeds = vec![(seed, 0.8, 1.0, payload)];
+        let everything = gateway.expand_from_seeds_with_clusters(&seeds, 2, &[], &|_| true);
+        let hidden: std::collections::HashSet<TetraId> = leaves_of(1).collect();
+        let got =
+            gateway.expand_from_seeds_with_clusters(&seeds, 2, &[], &|id| !hidden.contains(&id));
+        let count = |run: &[Item], group: usize| {
+            leaves_of(group)
+                .filter(|id| run.iter().any(|item| item.0 == *id))
+                .count()
+        };
+        let per_group = |run: &[Item]| (0..3).map(|g| count(run, g)).collect::<Vec<_>>();
+        assert_eq!(per_group(&everything), vec![0, 45, 45], "{everything:?}");
+        assert_eq!(per_group(&got), vec![45, 0, 45], "{got:?}");
+        assert_eq!(got.len(), everything.len());
+        assert!(
+            got.windows(2).all(|w| w[0].0 < w[1].0),
+            "results are listed by id: {got:?}"
+        );
+        let third = |run: &[Item]| {
+            run.iter()
+                .filter(|item| leaves_of(2).contains(&item.0))
+                .map(|item| (item.0, item.2))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(third(&got), third(&everything));
+    }
+
+    #[test]
     fn the_switches_spend_the_recall_budget_on_the_strongest_links() {
         // 同一张扇出图(链强度 0.9 / 0.6 / 0.3): 默认走法把名额花在后两条链
         // 的叶子上, 最强那条链一片叶子都进不来。两个开关各自都能翻过来;
@@ -1822,7 +1878,7 @@ mod retrieval_order_tests {
             let seed = fan_out_graph(&space, &gateway, false);
             let payload = space.get_tetrahedron(seed).unwrap().data;
             let rows = vec![(seed, 0.8, 1.0, payload)];
-            let got = gateway.expand_ordered(&rows, 2, &[], seeds, links);
+            let got = gateway.expand_ordered(&rows, 2, &[], seeds, links, &|_| true);
             (0..3)
                 .map(|group| count(&got, seed, group))
                 .collect::<Vec<usize>>()
