@@ -1501,7 +1501,7 @@ async fn memory_list_hides_noise_by_default_and_include_noise_restores_it() {
 }
 
 #[tokio::test]
-async fn search_channels_drop_superseded_and_expired_but_keep_quarantined_and_history() {
+async fn search_channels_and_recall_drop_noise_but_keep_history() {
     use crate::engine::search_engine::{SearchFilters, SearchMode};
     let mut eng = isolated_engine();
     eng.start();
@@ -1564,39 +1564,102 @@ async fn search_channels_drop_superseded_and_expired_but_keep_quarantined_and_hi
             !ids.contains(&expired),
             "expired leaked in {mode:?}: {ids:?}"
         );
+        assert!(
+            !ids.contains(&quarantined),
+            "quarantined leaked in {mode:?}: {ids:?}"
+        );
     }
-    // Quarantine is not newly dropped from hybrid search by this change beyond
-    // what the channels already did; record, don't assert a new rule.
-    let hybrid = run(SearchMode::Hybrid, None);
-    eprintln!(
-        "hybrid quarantined present: {}",
-        hybrid.contains(&quarantined)
-    );
 
-    // Historical query: valid at as_of, superseded later.
+    // Historical query: valid at as_of, superseded later. (What the walk and
+    // the channels do with it is asserted by the next test.)
     let t_mid = now - 5;
     let hist = run(SearchMode::Hybrid, Some(t_mid));
     eprintln!(
         "hybrid as_of superseded present: {}",
         hist.contains(&superseded)
     );
+    assert!(
+        !hist.contains(&quarantined),
+        "quarantined leaked in an as_of hybrid search: {hist:?}"
+    );
 
     let recall = engine
         .scheduler()
         .api_recall("quasar lattice calibration", 2)
-        .unwrap()
-        .to_string();
+        .unwrap();
+    let mut recalled = Vec::new();
+    if let Some(sections) = recall["results"].as_object() {
+        for section in sections.values() {
+            for item in section.as_array().into_iter().flatten() {
+                if let Some(id) = item["id"].as_u64() {
+                    recalled.push(id);
+                }
+            }
+        }
+    }
     assert!(
-        recall.contains(&format!("\"id\":{normal}")) || recall.contains(&normal.to_string()),
-        "{recall}"
+        recalled.contains(&normal),
+        "the normal memory is not recalled: {recalled:?}"
+    );
+    for (what, id) in [
+        ("superseded", superseded),
+        ("expired", expired),
+        ("quarantined", quarantined),
+    ] {
+        assert!(
+            !recalled.contains(&id),
+            "{what} leaked in recall: {recalled:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn recall_seeds_are_the_first_visible_hits_not_the_first_hits() {
+    // 基础检索的前 30 条全是已隔离的记录时, 种子不能因此空掉: 候选取 3 倍、
+    // 过治理之后再取前 30——排在第 31 位之后的那条可见记忆就是种子。
+    let mut eng = isolated_engine();
+    eng.start();
+    let engine = Arc::new(eng);
+    let remember = |content: &str| {
+        engine
+            .scheduler()
+            .api_remember_with_labels(content, vec!["govseed".to_string()])
+            .unwrap()
+            .0
+    };
+    let mut noise = Vec::new();
+    for i in 0..31 {
+        noise.push(remember(&format!("xebatroid condenser tuning record {i}")));
+    }
+    // the longest of them: last in a keyword ranking, after the first 30
+    let visible = remember("xebatroid condenser tuning record that stays visible");
+    for id in &noise {
+        let mut p = engine.space().get_tetrahedron(*id).unwrap().data;
+        p.labels.push("quarantine".into());
+        engine.space().update_payload(*id, p).unwrap();
+    }
+
+    let recall = engine
+        .scheduler()
+        .api_recall("xebatroid condenser tuning", 2)
+        .unwrap();
+    let mut recalled = Vec::new();
+    if let Some(sections) = recall["results"].as_object() {
+        for section in sections.values() {
+            for item in section.as_array().into_iter().flatten() {
+                if let Some(id) = item["id"].as_u64() {
+                    recalled.push(id);
+                }
+            }
+        }
+    }
+    assert!(
+        recalled.contains(&visible),
+        "the visible memory behind 31 quarantined ones is not recalled: {recalled:?}"
     );
     assert!(
-        !recall.contains(&format!("\"id\":{superseded}")),
-        "superseded leaked in recall: {recall}"
-    );
-    assert!(
-        !recall.contains(&format!("\"id\":{expired}")),
-        "expired leaked in recall: {recall}"
+        recalled.iter().all(|id| !noise.contains(id)),
+        "quarantined memories leaked in recall: {recalled:?}"
     );
 }
 

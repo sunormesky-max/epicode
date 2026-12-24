@@ -401,6 +401,19 @@ pub fn is_superseded_or_expired(p: &MemoryPayload, now: i64) -> bool {
     p.valid_to.is_some_and(|v| v <= now) || p.labels.iter().any(|l| l == "superseded")
 }
 
+/// Whether a current (not `as_of`) search may return a memory: no `valid_to`
+/// at all (reached or still in the future — the rule every search channel
+/// already applied) and neither the `superseded` nor the `quarantine` label.
+/// The walks over relations ask this too: what it rejects is not entered, so
+/// it takes no answer slot and spends no expansion slot.
+pub fn is_search_visible(p: &MemoryPayload) -> bool {
+    p.valid_to.is_none()
+        && !p
+            .labels
+            .iter()
+            .any(|l| l == "superseded" || l == "quarantine")
+}
+
 /// Knowledge saved through the context tools is durable by design; unlike
 /// decisions and patterns picked up along the way, it never ages out — here
 /// on the read side, and in the consolidation cycle, which does not weigh it
